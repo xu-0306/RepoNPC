@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import shutil
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+import yaml
 
 from reponpc.bundles import index_reader
 from reponpc.bundles.index_reader import (
@@ -16,8 +18,16 @@ from reponpc.bundles.index_reader import (
     ReadOnlyIndex,
     RetrievalFilters,
 )
+from reponpc.config.models import load_public_config
+from reponpc.indexing.index_database import IndexDatabaseBuilder
 from reponpc.retrieval.vector import VectorMatch
-from tests.integration.test_index_build import DeterministicEmbeddingProvider, _build
+from tests.integration.test_index_build import (
+    FIXTURE_CONFIG,
+    DeterministicEmbeddingProvider,
+    _build,
+    _configuration_source,
+    _fixture_snapshot,
+)
 
 
 def _mutated_index(tmp_path: Path, mutation: str) -> tuple[Path, DeterministicEmbeddingProvider]:
@@ -193,6 +203,66 @@ def test_lexical_recovers_unspaced_non_ascii_question_without_relaxing_paths(
         reader.close()
 
 
+def test_named_repository_filters_both_channels_before_candidate_limits(tmp_path: Path) -> None:
+    provider = DeterministicEmbeddingProvider()
+    config = load_public_config(FIXTURE_CONFIG)
+    slugs = ("alpha/first", "zeta/second")
+    config = config.model_copy(
+        update={
+            "repositories": tuple(
+                config.repositories[0].model_copy(update={"slug": slug, "claims": ()})
+                for slug in slugs
+            )
+        }
+    )
+    built = IndexDatabaseBuilder(provider).build(
+        config=config,
+        configuration_source=replace(
+            _configuration_source(),
+            content=yaml.safe_dump(
+                config.model_dump(mode="json"), sort_keys=False, allow_unicode=True
+            ),
+        ),
+        repositories=tuple(
+            replace(_fixture_snapshot(), slug=slug, github_html_url=f"https://github.com/{slug}")
+            for slug in slugs
+        ),
+        output_path=tmp_path / "index.sqlite",
+    )
+    reader = ReadOnlyIndex.open(built.database_path, expected_embedding=provider.identity())
+    try:
+        for slug in slugs:
+            lexical = reader.lexical_candidates("retrieval", limit=1, repository_slug=slug)
+            assert len(lexical) == 1
+            assert reader.evidence(lexical[0]).repository_slug == slug
+            ids = reader.hybrid_candidates(
+                "retrieval",
+                query_vector=reader.vectors.values[0],
+                lexical_limit=1,
+                vector_limit=1,
+                final_limit=1,
+                filters=RetrievalFilters(repository_slug=slug),
+            )
+            assert len(ids) == 1
+            assert reader.evidence(ids[0]).repository_slug == slug
+        assert (
+            reader.hybrid_candidates(
+                "retrieval",
+                query_vector=reader.vectors.values[0],
+                filters=RetrievalFilters(repository_slug="missing/repo"),
+            )
+            == []
+        )
+        assert (
+            reader.lexical_candidates(
+                "retrieval", limit=1, repository_slug="zeta/second' OR 1=1 --"
+            )
+            == []
+        )
+    finally:
+        reader.close()
+
+
 def _evidence(
     evidence_id: str,
     *,
@@ -237,8 +307,14 @@ def _set_ranked_evidence(
 ) -> list[str]:
     fetched: list[str] = []
 
-    def lexical_candidates(question: str, *, limit: int) -> list[str]:
-        return lexical[:limit]
+    def lexical_candidates(
+        question: str, *, limit: int, repository_slug: str | None = None
+    ) -> list[str]:
+        return [
+            key
+            for key in lexical
+            if repository_slug is None or evidence[key].repository_slug == repository_slug
+        ][:limit]
 
     def vector_candidates(*args: object, limit: int) -> list[VectorMatch]:
         return [VectorMatch(evidence_id=evidence_id, score=1.0) for evidence_id in vector[:limit]]
@@ -463,7 +539,7 @@ def _context_reader(
     return reader, looked_up
 
 
-def test_pack_context_includes_exact_budget_and_stops_at_first_overage(
+def test_pack_context_includes_exact_budget_and_continues_after_overage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     reader, _ = _context_reader(
@@ -476,15 +552,17 @@ def test_pack_context_includes_exact_budget_and_stops_at_first_overage(
 
         def counter(text: str) -> int:
             calls.append(text)
-            return [5, 6][len(calls) - 1]
+            return [4, 6, 5][len(calls) - 1]
 
         packed = reader.pack_context(
             ["one", "two", "three"], max_context_tokens=5, token_counter=counter
         )
 
-        assert packed.evidence_ids == ("one",)
+        assert packed.evidence_ids == ("one", "three")
         assert packed.token_count == 5
-        assert len(calls) == 2
+        assert len(calls) == 3
+        assert "S2 " in packed.text
+        assert "S3 " not in packed.text
     finally:
         reader.close()
 

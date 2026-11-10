@@ -97,6 +97,36 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("retains cited projects after six follow-ups without changing the displayed answer", async () => {
+  const send = vi.fn().mockImplementation(
+    async () =>
+      new Response(
+        frame("metadata", {}) +
+          frame("token", { delta: "It has a reader and a writer. [S1]" }) +
+          frame("citations", {
+            items: [
+              { id: "S1", repository: "sample/river-tools", url: "/source" },
+            ],
+          }) +
+          frame("complete", { insufficient_evidence: false }),
+      ),
+  );
+  vi.stubGlobal("fetch", send);
+  const view = await app("en", []);
+  for (let n = 0; n < 6; n += 1)
+    await view.submit(n === 0 ? "Explain river-tools" : "How does it work?");
+  await view.submit("What are its main parts?");
+  const history = JSON.parse(send.mock.calls[6][1].body).history;
+  expect(history).toHaveLength(10);
+  expect(history[0].content).toBe("How does it work?");
+  expect(history[9].content).toBe(
+    "It has a reader and a writer. [S1]\n\nSources: sample/river-tools",
+  );
+  expect(view.render().turns.at(-1)?.content).toBe(
+    "It has a reader and a writer. [S1]",
+  );
+});
+
 async function app(
   locale: LanguageTag,
   suggestions: string[],

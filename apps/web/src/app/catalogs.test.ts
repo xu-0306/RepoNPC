@@ -40,4 +40,33 @@ describe("visitor catalogs", () => {
     expect(messages.es).toBe(messages[chromeLocale("es")]);
     expect(messageLocale("es")).toBe("en");
   });
+
+  it.each([
+    [
+      "zh-TW",
+      "例如：這些專案能幫我做什麼？",
+      "RepoNPC 會根據這裡的專案資料回答。",
+    ],
+    [
+      "zh-CN",
+      "例如：这些项目能帮我做什么？",
+      "RepoNPC 会根据这里的项目数据回答。",
+    ],
+    [
+      "en",
+      "For example: What can these projects help me do?",
+      "RepoNPC answers using the project information here.",
+    ],
+    [
+      "es",
+      "For example: What can these projects help me do?",
+      "RepoNPC answers using the project information here.",
+    ],
+  ] as const)(
+    "offers everyday questions and guidance in %s",
+    (locale, question, hint) => {
+      expect(messages[locale].inputPlaceholder).toBe(question);
+      expect(messages[locale].questionEvidenceHint).toBe(hint);
+    },
+  );
 });

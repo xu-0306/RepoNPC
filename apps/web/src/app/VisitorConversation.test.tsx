@@ -136,7 +136,7 @@ describe("VisitorConversation", () => {
     expect(markup).toContain('aria-live="polite"');
     expect(markup).toContain('<details class="citations">');
     expect(markup).toContain("<summary>Sources</summary>");
-    expect(markup).toContain("Evidence class");
+    expect(markup).toContain("Source type");
     expect(markup).toContain("Ada Lovelace");
     expect(markup).toContain("own words");
     expect(markup).toContain("GitHub participation");
@@ -161,7 +161,7 @@ describe("VisitorConversation", () => {
       />,
     );
 
-    expect(markup).toContain("證據類別");
+    expect(markup).toContain("來源類型");
     expect(markup).toContain("來源位置");
     expect(markup).toMatch(/<button[^>]*disabled/);
   });

@@ -204,6 +204,9 @@ html[data-visitor-mode="dark"] .visitor-page,
   display: inline-flex;
   font-size: 17px;
   gap: 10px;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
   text-decoration: none;
   white-space: nowrap;
 }
@@ -607,7 +610,8 @@ html[data-visitor-mode="dark"]
   max-width: 100%;
 }
 
-.visitor-page .turn > p {
+.visitor-page .turn > p,
+.visitor-page .turn__body {
   background: var(--px-surface);
   border: 4px double var(--px-line);
   box-shadow: 3px 3px 0 var(--px-shadow);
@@ -616,7 +620,8 @@ html[data-visitor-mode="dark"]
   padding: 14px 16px;
 }
 
-.visitor-page .turn--user > p {
+.visitor-page .turn--user > p,
+.visitor-page .turn--user > .turn__body {
   background: var(--px-accent);
   color: var(--px-accent-ink);
   border: 2px solid var(--px-line);
@@ -632,8 +637,23 @@ html[data-visitor-mode="dark"]
   width: 64px;
 }
 
-.visitor-page .turn--assistant > p {
+.visitor-page .turn--assistant > p,
+.visitor-page .turn--assistant > .turn__body {
   min-height: 64px;
+}
+
+.visitor-page .turn__body {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+
+.visitor-page .turn__body > :first-child {
+  margin-top: 0;
+}
+
+.visitor-page .turn__body > :last-child {
+  margin-bottom: 0;
 }
 
 .visitor-page .answer-suggestions {

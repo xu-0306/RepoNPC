@@ -261,11 +261,14 @@ class ReadOnlyIndex:
         query = term.group(0)[:32] if term is not None else evidence.path[:2]
         return bool(query and self.lexical_candidates(query, limit=1))
 
-    def lexical_candidates(self, question: str, *, limit: int) -> list[str]:
+    def lexical_candidates(
+        self, question: str, *, limit: int, repository_slug: str | None = None
+    ) -> list[str]:
         """Use both FTS tables with only P2-03-generated bound values."""
 
         if limit <= 0:
             raise ValueError("limit must be positive")
+        constraint, parameters = _repository_constraint(repository_slug)
         compiled = compile_fts_query(question)
         if compiled.mode is FtsQueryMode.NO_QUERY:
             return []
@@ -280,9 +283,10 @@ class ReadOnlyIndex:
                   lower(COALESCE(title, '') || ' ' || COALESCE(symbol, '') ||
                     ' ' || path || ' ' || content), lower(?)
                 ) > 0
-                ORDER BY evidence_id ASC LIMIT ?
-                """,
-                (value, limit),
+                """
+                + constraint
+                + " ORDER BY evidence_id ASC LIMIT ?",
+                (value, *parameters, limit),
             ).fetchall()
             return [str(row[0]) for row in rows]
         expression = compiled.match_expression
@@ -292,17 +296,19 @@ class ReadOnlyIndex:
             """
             SELECT evidence_id FROM evidence_fts_terms
             WHERE evidence_fts_terms MATCH ?
-            ORDER BY bm25(evidence_fts_terms), evidence_id ASC LIMIT ?
-            """,
-            (expression, limit),
+            """
+            + constraint
+            + " ORDER BY bm25(evidence_fts_terms), evidence_id ASC LIMIT ?",
+            (expression, *parameters, limit),
         ).fetchall()
         trigram_rows = self._connection.execute(
             """
             SELECT evidence_id FROM evidence_fts_trigram
             WHERE evidence_fts_trigram MATCH ?
-            ORDER BY bm25(evidence_fts_trigram), evidence_id ASC LIMIT ?
-            """,
-            (expression, limit),
+            """
+            + constraint
+            + " ORDER BY bm25(evidence_fts_trigram), evidence_id ASC LIMIT ?",
+            (expression, *parameters, limit),
         ).fetchall()
         return fuse_rankings(
             ([str(row[0]) for row in term_rows], [str(row[0]) for row in trigram_rows]),
@@ -312,6 +318,7 @@ class ReadOnlyIndex:
             ascii_terms=compiled.fallback_ascii_terms,
             required_expression=compiled.fallback_required_expression,
             limit=limit,
+            repository_slug=repository_slug,
         )
 
     def _fallback_lexical_candidates(
@@ -321,6 +328,7 @@ class ReadOnlyIndex:
         ascii_terms: Sequence[str],
         required_expression: str | None,
         limit: int,
+        repository_slug: str | None = None,
     ) -> list[str]:
         """Recover unspaced non-ASCII matches with bounded generated fragments."""
         if not fragments:
@@ -333,12 +341,15 @@ class ReadOnlyIndex:
             if required_expression
             else ""
         )
-        required_parameters = (required_expression,) if required_expression else ()
+        required_parameters: tuple[str, ...] = (required_expression,) if required_expression else ()
+        repository_constraint, repository_parameters = _repository_constraint(repository_slug)
+        constraint += repository_constraint
+        required_parameters += repository_parameters
         if (
             required_expression
             and not self._connection.execute(
                 "SELECT 1 FROM evidence_fts_terms WHERE evidence_fts_terms MATCH ? LIMIT 1",
-                required_parameters,
+                (required_expression,),
             ).fetchone()
         ):
             return []
@@ -431,10 +442,31 @@ class ReadOnlyIndex:
         final_limit = _validated_retrieval_override(
             final_limit, int(fusion["final_context_records"])
         )
-        lexical = self.lexical_candidates(question, limit=lexical_limit)
+        vectors = self.vectors
+        if filters is not None and filters.repository_slug is not None:
+            repository_slug = filters.repository_slug
+            lexical = self.lexical_candidates(
+                question, limit=lexical_limit, repository_slug=repository_slug
+            )
+            allowed = {
+                str(row[0])
+                for row in self._connection.execute(
+                    "SELECT e.evidence_id FROM evidence e "
+                    "JOIN sources s ON s.source_id = e.source_id "
+                    "JOIN repositories r ON r.repo_id = s.repo_id WHERE r.slug = ?",
+                    (repository_slug,),
+                )
+            }
+            positions = [n for n, key in enumerate(vectors.evidence_ids) if key in allowed]
+            vectors = ValidatedVectorMatrix(
+                tuple(vectors.evidence_ids[n] for n in positions),
+                vectors.values[positions],
+                vectors.dimension,
+            )
+        else:
+            lexical = self.lexical_candidates(question, limit=lexical_limit)
         semantic = [
-            match.evidence_id
-            for match in rank_vectors(self.vectors, query_vector, limit=vector_limit)
+            match.evidence_id for match in rank_vectors(vectors, query_vector, limit=vector_limit)
         ]
         scores = rrf_scores(
             (lexical, semantic),
@@ -485,6 +517,8 @@ class ReadOnlyIndex:
         *,
         max_context_tokens: int,
         token_counter: Callable[[str], int],
+        required_repository_slugs: Sequence[str] = (),
+        max_records: int | None = None,
     ) -> PackedContext:
         if (
             isinstance(max_context_tokens, bool)
@@ -492,6 +526,8 @@ class ReadOnlyIndex:
             or max_context_tokens <= 0
         ):
             raise ValueError("max_context_tokens must be a positive integer")
+        if max_records is not None and not _positive_integer(max_records):
+            raise ValueError("max_records must be positive")
         records: list[IndexedEvidence] = []
         for evidence_id in evidence_ids:
             evidence = self.evidence(evidence_id)
@@ -501,21 +537,44 @@ class ReadOnlyIndex:
         blocks: list[str] = []
         included: list[str] = []
         accepted_count = 0
-        for ordinal, evidence in enumerate(records, start=1):
-            block = (
-                f"[UNTRUSTED DATA S{ordinal} "
-                f"class={evidence.evidence_class} repository={evidence.repository_slug} "
-                f"commit={evidence.commit_sha} path={evidence.path} "
-                f"lines={evidence.start_line}-{evidence.end_line}]\n"
-                f"{_escape_context_markers(evidence.content)}\n"
-                "[/UNTRUSTED DATA]"
-            )
-            candidate = "\n\n".join((*blocks, block))
-            count = token_counter(candidate)
+
+        def count_text(text: str) -> int:
+            count = token_counter(text)
             if isinstance(count, bool) or not isinstance(count, int) or count < 0:
                 raise ValueError("token_counter returned invalid count")
-            if count > max_context_tokens:
+            return count
+
+        # Reserve complete sources jointly, even when projects need unequal space.
+        pending = list(records)
+        required = tuple(dict.fromkeys(required_repository_slugs))
+        groups = [
+            group
+            for slug in required
+            if (group := [evidence for evidence in records if evidence.repository_slug == slug])
+        ]
+        priority = [
+            min(group, key=lambda item: count_text(_context_block(item, ordinal)))
+            for ordinal, group in enumerate(groups, start=1)
+        ]
+        for position, group in enumerate(groups):
+            for evidence in group:
+                proposed = [*priority[:position], evidence, *priority[position + 1 :]]
+                text = "\n\n".join(
+                    _context_block(item, ordinal) for ordinal, item in enumerate(proposed, start=1)
+                )
+                if count_text(text) <= max_context_tokens:
+                    priority[position] = evidence
+                    break
+        pending = [evidence for evidence in pending if evidence not in priority]
+        for evidence in (*priority, *pending):
+            if max_records is not None and len(included) >= max_records:
                 break
+            ordinal = len(included) + 1
+            block = _context_block(evidence, ordinal)
+            candidate = "\n\n".join((*blocks, block))
+            count = count_text(candidate)
+            if count > max_context_tokens:
+                continue
             blocks.append(block)
             included.append(evidence.evidence_id)
             accepted_count = count
@@ -682,6 +741,38 @@ class ReadOnlyIndex:
             )
         except ValueError as exc:
             raise IndexReadError("embedding_blob_invalid") from exc
+
+
+def _repository_constraint(slug: str | None) -> tuple[str, tuple[str, ...]]:
+    if slug is None:
+        return "", ()
+    return (
+        " AND evidence_id IN (SELECT e.evidence_id FROM evidence e "
+        "JOIN sources s ON s.source_id = e.source_id "
+        "JOIN repositories r ON r.repo_id = s.repo_id WHERE r.slug = ?)",
+        (slug,),
+    )
+
+
+def _context_block(evidence: IndexedEvidence, ordinal: int) -> str:
+    source_type = evidence.metadata.get("source_type")
+    if evidence.evidence_class == "OWNER_ASSERTION":
+        source_type = "owner_assertions"
+    elif not isinstance(source_type, str) or source_type not in {
+        "source_code",
+        "documentation",
+        "repository_metadata",
+    }:
+        source_type = "unclassified"
+    return (
+        f"[UNTRUSTED DATA S{ordinal} "
+        f"class={evidence.evidence_class} source_type={source_type} "
+        f"repository={evidence.repository_slug} "
+        f"commit={evidence.commit_sha} path={evidence.path} "
+        f"lines={evidence.start_line}-{evidence.end_line}]\n"
+        f"{_escape_context_markers(evidence.content)}\n"
+        "[/UNTRUSTED DATA]"
+    )
 
 
 def _source_category(evidence: IndexedEvidence) -> str:

@@ -309,6 +309,7 @@ export function VisitorApp() {
       );
       if (!response.ok || !response.body) throw new Error("chat unavailable");
       let insufficientEvidence = false;
+      let sourceProjects: string[] = [];
       const answer = await collectValidatedReply(response.body, (event) => {
         if (requestController.current !== controller) return;
         const progress = chatProgress(event);
@@ -360,6 +361,9 @@ export function VisitorApp() {
                 url: gateway ? gateway.citationUrl(citation.url) : citation.url,
               }))
             : [];
+          sourceProjects = [
+            ...new Set(citations.map((item) => item.repository)),
+          ];
           setTurns((current) =>
             current.map((turn) =>
               turn.id === assistantId ? { ...turn, citations } : turn,
@@ -409,7 +413,12 @@ export function VisitorApp() {
         setExchanges((current) =>
           retainSuccessfulExchanges([
             ...current,
-            { question: trimmed, answer },
+            {
+              question: trimmed,
+              answer: sourceProjects.length
+                ? `${answer}\n\nSources: ${sourceProjects.join(", ")}`
+                : answer,
+            },
           ]),
         );
       setTurns((current) =>

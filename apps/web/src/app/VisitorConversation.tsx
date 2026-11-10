@@ -1,6 +1,7 @@
 import { messageLocale, messages } from "../i18n/messages";
 import type { LanguageTag } from "../i18n/languages";
 import { useEffect, useState } from "react";
+import { AnswerText } from "./AnswerText";
 import type { ChatProcess } from "./visitorChat";
 import {
   CharacterRenderer,
@@ -124,18 +125,28 @@ export function VisitorConversation({
               contentLocale={turn.locale ?? locale}
             />
           )}
-          <p
+          <div
+            className="turn__body"
             lang={
               turn.contentKey ? messageLocale(locale) : (turn.locale ?? locale)
             }
           >
-            {turn.contentKey
-              ? copy[turn.contentKey]
-              : turn.content ||
-                (turn.role === "assistant" && pending && !turn.process
-                  ? copy.streamingAnswer
-                  : "")}
-          </p>
+            <AnswerText
+              lang={
+                turn.contentKey
+                  ? messageLocale(locale)
+                  : (turn.locale ?? locale)
+              }
+              text={
+                turn.contentKey
+                  ? copy[turn.contentKey]
+                  : turn.content ||
+                    (turn.role === "assistant" && pending && !turn.process
+                      ? copy.streamingAnswer
+                      : "")
+              }
+            />
+          </div>
           {turn.suggestedQuestions && turn.suggestedQuestions.length > 0 && (
             <ul className="answer-suggestions">
               {[...new Set(turn.suggestedQuestions)].map((suggestion) => (

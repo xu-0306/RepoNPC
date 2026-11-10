@@ -175,6 +175,8 @@ All of them remain not-run.
 
 ### AC-013 — Unsupported questions abstain
 
+2026-11-10 F13 regression: after six exchanges, a project-pronoun follow-up still receives relevant sources when complete records fit. Two comparison questions cover both named bundle projects with one query embedding and one answer generation per question. An oversized leading record cannot hide later fitting records; all-oversized input has no invented source. Long history loses only oldest whole exchanges and cannot exhaust the source reserve. Salary/age questions without owner support still abstain. Existing HTTP 413 limits and automatic client history shortening remain verified under AC-018.
+
 **Maps to:** FR-009, FR-011, NFR-007
 
 - **Given** questions about unselected repositories, private work, technologies absent from evidence, unasserted personal contributions, and unrelated topics,
@@ -230,6 +232,8 @@ All of them remain not-run.
 ## 5. Visitor, character, card, and locale
 
 ### AC-019 — Visitor journey works on desktop and mobile
+
+2026-11-10 F15–F18 regression (also AC-012/023/033/034): documentation-only statements about plans/designs are attributed to the document rather than presented as implemented. Offline checks verify source provenance labels and equivalent audience/safety instructions in every site language; actual prose quality still requires the real-model rerun. Visitor examples and helper text use everyday language in all existing chrome catalogs (Spanish retains the existing English chrome fallback). Chat text preserves paragraphs, line breaks, numbered and unordered lists as semantic DOM; raw HTML/scripts stay literal text, long URLs wrap, and source controls remain keyboard/screen-reader accessible. At 1440 and 390 px the home link has at least a 44 by 44 px target and the 390 px page has no horizontal overflow.
 
 **Maps to:** FR-014, FR-022, FR-023, NFR-003, NFR-009
 
