@@ -62,7 +62,7 @@ class BatchRuntimeError(RuntimeError):
 
 
 class SQLiteGitHubResolutionCache:
-    """Persist safe partial/exact anonymous resolution across rate resets."""
+    """Persist resolution, omitting optional language/counts/topics on cache hits."""
 
     def __init__(
         self,

@@ -34,6 +34,7 @@ from reponpc.indexing.sources import (
     RepositoryBlob,
     optional_repository_count,
     optional_repository_language,
+    repository_topics,
 )
 from reponpc.indexing.sources import ResolvedRepository as IndexedRepository
 
@@ -92,6 +93,7 @@ class ResolvedRepository:
     language: str | None = None
     stars: int | None = None
     forks: int | None = None
+    topics: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +105,7 @@ class RepositoryMetadataHint:
     language: str | None = None
     stars: int | None = None
     forks: int | None = None
+    topics: tuple[str, ...] = ()
 
 
 class GitHubResolutionCache(Protocol):
@@ -617,6 +620,10 @@ class GitHubRESTMetadataResolver:
                         or not isinstance(archived, bool)
                     ):
                         raise BatchResolverError("NOT_FOUND")
+                    try:
+                        topics = repository_topics(metadata.get("topics", []))
+                    except ValueError as exc:
+                        raise BatchResolverError("NOT_FOUND") from exc
                     hint = RepositoryMetadataHint(
                         selection.slug,
                         str(node_id),
@@ -625,6 +632,7 @@ class GitHubRESTMetadataResolver:
                         optional_repository_language(metadata.get("language")),
                         optional_repository_count(metadata.get("stargazers_count")),
                         optional_repository_count(metadata.get("forks_count")),
+                        topics,
                     )
                     if self._cache is not None:
                         self._cache.save_metadata(hint)
@@ -653,6 +661,7 @@ class GitHubRESTMetadataResolver:
                         language=hint.language,
                         stars=hint.stars,
                         forks=hint.forks,
+                        topics=hint.topics,
                     )
                 )
                 if self._cache is not None:
@@ -924,6 +933,7 @@ class GitHubArchiveSource:
                 language=repository.language,
                 stars=repository.stars,
                 forks=repository.forks,
+                topics=repository.topics,
             )
         finally:
             cleanup_staged_archive(staged, staging_root=self._staging_root)
