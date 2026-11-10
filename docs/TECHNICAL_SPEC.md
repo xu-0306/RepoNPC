@@ -1056,6 +1056,17 @@ Superseded by ADR-071; GitHub writeback routes were removed in Stage A. Full his
 
 All routes below are authenticated same-origin admin routes with `Cache-Control: no-store`; provider-consuming operations also require the current CSRF token.
 
+**2026-11-11 N02 correction (AC-108; FR-025/033, NFR-003/009):** Whenever an
+unfinished batch locks guided navigation, every step displays the existing batch
+panel below the navigation explanation. Reuse the same snapshot, pending/error
+state and cancel action; mount only one panel. Queued, running and paused batches
+offer cancellation. Pending cancellation and `cancelling` remain visible and
+announced; failures retain actionable safe feedback. A terminal snapshot unlocks
+navigation automatically. Preflight-only and terminal recovery panels remain in
+the analysis step. Preserve keyboard access, 44-by-44 CSS-pixel control targets,
+reduced motion and no horizontal scrolling at 390/1440 pixels. This changes no
+API, storage, model, index or cache contract.
+
 #### Repository discovery and manual resolution
 
 - `POST /api/admin/onboarding/repositories/discover` accepts `{account,page}` where `account` is a GitHub username or `https://github.com/{owner}` profile URL, `page` is 1–5, and the fixed page size is 50. It returns normalized public metadata only: slug, name, description, primary language, default branch, fork/archived flags, updated time, HTML URL, and optional `size_kb` (whole repository including history, in KB), plus `{page,has_more}`.

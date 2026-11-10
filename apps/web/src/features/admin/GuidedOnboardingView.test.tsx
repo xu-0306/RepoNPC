@@ -31,6 +31,10 @@ import {
 } from "./GuidedOnboardingView";
 import { ConfirmButton } from "./ConfirmDialog";
 import { localPreviewLabel } from "./localPreview";
+import {
+  BatchAnalysisPanel,
+  type BatchAnalysisPanelProps,
+} from "./BatchAnalysisPanel";
 import { ProfileTranslationFields } from "./ProfileTranslationFields";
 import {
   PROFILE_FIELDS,
@@ -902,6 +906,187 @@ const confirmedModels: AnalysisSelectionView = {
     tested: true,
   },
 };
+
+function recoveredBatch(overrides: Partial<BatchAnalysisPanelProps> = {}) {
+  return (
+    <BatchAnalysisPanel
+      locale="en"
+      preflight={{ status: "idle" }}
+      job={{ id: "recovered-batch", status: "running", items: [] }}
+      recovery={false}
+      progress={null}
+      stream={{
+        connection: "connected",
+        reconnectAttempts: 0,
+        lastEventId: null,
+      }}
+      actions={{ pending: null, error: null }}
+      onPause={vi.fn()}
+      onResume={vi.fn()}
+      onCancel={vi.fn()}
+      onRetry={vi.fn()}
+      onReanalyze={vi.fn()}
+      onDismissRecovery={vi.fn()}
+      onReconcile={vi.fn()}
+      onRetryPreflight={vi.fn()}
+      {...overrides}
+    />
+  );
+}
+
+describe.each(LANGUAGES)("AC-108 batch recovery in $tag", ({ tag, chrome }) => {
+  it.each([
+    "intro",
+    "models",
+    "repositories",
+    "analysis",
+    "contributions",
+    "profile",
+    "review",
+    "draft",
+  ] as const)("keeps one usable batch panel at the %s step", (step) => {
+    const cancel = chrome === "en" ? "Cancel batch" : "取消批次";
+    for (const status of [
+      "queued",
+      "running",
+      "paused",
+      "cancelling",
+    ] as const) {
+      const markup = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale: tag,
+            state: state({ step }),
+            batchAnalysisActive: true,
+            batchAnalysisView: recoveredBatch({
+              locale: tag,
+              job: { id: "restored-work", status, items: [] },
+            }),
+          })}
+        />,
+      );
+      expect(markup.match(/id="batch-analysis-heading"/g)).toHaveLength(1);
+      const button = markup.match(
+        new RegExp(`<button[^>]*>${cancel}</button>`),
+      )![0];
+      expect(button.includes("disabled")).toBe(status === "cancelling");
+      if (status === "cancelling") {
+        expect(markup).toMatch(
+          /<p[^>]*aria-live="polite"[^>]*data-batch-status="cancelling"[^>]*role="status"/,
+        );
+        expect(markup).toContain(chrome === "en" ? "Cancelling" : "取消中");
+      }
+      if (step !== "intro") {
+        expect(markup).toMatch(
+          /<button[^>]*disabled[^>]*>(Back|返回)<\/button>/,
+        );
+        expect(markup).toMatch(
+          /<button[^>]*disabled[^>]*>(Start over|重新開始)<\/button>/,
+        );
+        expect(
+          markup.indexOf('id="guided-navigation-batch-reason"'),
+        ).toBeLessThan(markup.indexOf('id="batch-analysis-heading"'));
+      }
+    }
+  });
+
+  it.each([
+    "cancelled",
+    "completed",
+    "completed_with_errors",
+    "failed",
+  ] as const)(
+    "unlocks navigation after the %s snapshot without a stale cancellation panel",
+    (status) => {
+      for (const step of [
+        "models",
+        "repositories",
+        "analysis",
+        "contributions",
+        "profile",
+        "review",
+        "draft",
+      ] as const) {
+        const markup = renderToStaticMarkup(
+          <GuidedOnboardingView
+            {...props({
+              locale: tag,
+              state: state({ step }),
+              batchAnalysisActive: false,
+              batchAnalysisTerminal: true,
+              batchAnalysisView: recoveredBatch({
+                locale: tag,
+                job: { id: "finished-work", status, items: [] },
+              }),
+            })}
+          />,
+        );
+        expect(markup).not.toContain('id="guided-navigation-batch-reason"');
+        expect(markup).not.toMatch(
+          /<button[^>]*disabled[^>]*>(Back|返回|Start over|重新開始)<\/button>/,
+        );
+        expect(markup.includes('id="batch-analysis-heading"')).toBe(
+          step === "analysis",
+        );
+      }
+    },
+  );
+
+  it("keeps cancellation failures visible and safe beside the locked navigation", () => {
+    const markup = renderToStaticMarkup(
+      <GuidedOnboardingView
+        {...props({
+          locale: tag,
+          state: state({ step: "profile" }),
+          batchAnalysisActive: true,
+          batchAnalysisView: recoveredBatch({
+            locale: tag,
+            actions: {
+              pending: null,
+              error: { scope: "batch_action", code: "PRIVATE_ERROR_CANARY" },
+            },
+          }),
+        })}
+      />,
+    );
+    expect(markup.match(/role="alert"/g)).toHaveLength(1);
+    expect(markup).toContain(
+      chrome === "en"
+        ? "Check the current status and try again."
+        : "請確認目前狀態後再試。",
+    );
+    expect(markup).not.toContain("PRIVATE_ERROR_CANARY");
+    expect(markup).not.toMatch(
+      /<button[^>]*disabled[^>]*>(Cancel batch|取消批次)<\/button>/,
+    );
+    expect(markup).toMatch(/<button[^>]*disabled[^>]*>(Back|返回)<\/button>/);
+  });
+});
+
+it.each(["guided", "advanced"] as const)(
+  "mounts one active panel in %s mode and ignores preflight-only work",
+  (mode) => {
+    for (const active of [false, true]) {
+      const markup = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            state: state({
+              mode,
+              step: mode === "advanced" ? "analysis" : "profile",
+            }),
+            batchAnalysisActive: active,
+            batchAnalysisView: recoveredBatch(
+              active ? {} : { job: null, preflight: { status: "loading" } },
+            ),
+          })}
+        />,
+      );
+      expect(markup.match(/id="batch-analysis-heading"/g) ?? []).toHaveLength(
+        active ? 1 : 0,
+      );
+    }
+  },
+);
 
 describe("GuidedOnboardingView", () => {
   it.each(["zh-TW", "en"] as const)(
@@ -1991,7 +2176,7 @@ describe("GuidedOnboardingView", () => {
       /<button[^>]*disabled[^>]*>Start over<\/button>/,
     );
     expect(activeMarkup).toContain('id="guided-navigation-batch-reason"');
-    expect(activeMarkup).toContain("Cancel it below");
+    expect(activeMarkup).toContain("cancel it below");
     expect(activeMarkup).toContain(
       'aria-describedby="guided-navigation-batch-reason"',
     );

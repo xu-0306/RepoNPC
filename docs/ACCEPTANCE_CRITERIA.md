@@ -1423,3 +1423,27 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
   `test_chat_context.py`, `test_source_role_index.py` and existing chat security suites.
   Synthetic vectors isolate policy behavior; they do not satisfy AC-009's production
   retrieval, semantic-language quality or performance benchmark.
+
+### AC-108 - Every batch-locked onboarding step offers cancellation (2026-11-11)
+
+**Maps to:** FR-025/033, NFR-002/003/009; supplements AC-040/044/046.
+
+- **Given** an authenticated owner restores any onboarding step while a batch is
+  queued, running, paused or cancelling,
+- **When** the batch locks Back, selection editing or Start over,
+- **Then** that step shows exactly one existing batch panel below the navigation
+  explanation, using the same snapshot and action callbacks. Queued/running/paused
+  batches expose an enabled Cancel batch control. Submission shows pending feedback
+  and prevents duplicate cancellation; the cancelling snapshot remains visible and
+  politely announced. Safe actionable errors remain visible and allow retry or the
+  existing exact-batch status check when the result is unknown. Only a terminal
+  snapshot releases the navigation lock automatically. Preflight-only and terminal
+  recovery work do not add a panel to other steps or lock navigation.
+- All registered languages retain equivalent behavior through the existing admin
+  language mapping. Keyboard access, readable labels/live status, control targets
+  of at least 44 by 44 CSS pixels, reduced motion and no horizontal scrolling at
+  390/1440 pixels are preserved. No second state source, request path, model call,
+  API/storage/index contract or provider fallback is added.
+- **Verification:** `GuidedOnboardingView.test.tsx`, `BatchAnalysisPanel.test.tsx`
+  and an isolated fixture-browser recovery/cancel/error/terminal check. Real-browser
+  recovery on the owner's running batches remains separate from offline fixtures.

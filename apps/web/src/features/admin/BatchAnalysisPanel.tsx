@@ -696,7 +696,13 @@ export function BatchAnalysisPanel({
             <div className="guided-onboarding__provider-status">
               <div>
                 <h4>{copy.status}</h4>
-                <p className="px-badge" data-batch-status={job.status}>
+                <p
+                  aria-atomic="true"
+                  aria-live="polite"
+                  className="px-badge"
+                  data-batch-status={job.status}
+                  role="status"
+                >
                   {copy.batchStatus(job.status)}
                 </p>
               </div>

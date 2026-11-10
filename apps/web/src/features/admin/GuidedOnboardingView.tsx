@@ -359,7 +359,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     startOverTitle: "重新開始？",
     startOverDescription: "這會清除目前尚未儲存的引導內容。",
     navigationBlockedByBatch:
-      "目前批次分析仍在執行。請先在下方取消批次，等待狀態更新後再返回、編輯選擇或重新開始。",
+      "批次尚未結束。下方可查看進度或取消批次。批次結束後即可返回、編輯選擇或重新開始。",
     factsHeading: "專案中可確認的資訊",
     inferenceHeading: "專案重點",
     inferenceDescription: "AI 整理，僅供你參考",
@@ -595,7 +595,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     startOverTitle: "Start over?",
     startOverDescription: "This clears the unsaved guided setup.",
     navigationBlockedByBatch:
-      "A batch analysis is still running. Cancel it below and wait for the status update before going back, editing the selection, or starting over.",
+      "A batch is still active. Check its progress or cancel it below. When it ends, you can go back, edit the selection, or start over.",
     factsHeading: "Project information you can verify",
     inferenceHeading: "Highlights",
     inferenceDescription: "AI summary, for your reference",
@@ -3202,6 +3202,10 @@ export function GuidedOnboardingView({
           </div>
         )}
       </header>
+
+      {navigationBatchActive &&
+        (state.mode === "advanced" || state.step !== "analysis") &&
+        batchAnalysisView}
 
       {busy && (
         <p className="guided-onboarding__busy" role="status">

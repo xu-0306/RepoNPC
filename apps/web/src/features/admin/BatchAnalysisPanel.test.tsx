@@ -230,6 +230,48 @@ describe("BatchAnalysisPanel", () => {
     );
   });
 
+  it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
+    "announces a pending cancellation and disables duplicate submission in %s",
+    (locale) => {
+      const markup = renderToStaticMarkup(
+        <BatchAnalysisPanel
+          {...props({ locale, actions: { pending: "cancel", error: null } })}
+        />,
+      );
+      expect(markup).toMatch(
+        /<button[^>]*aria-busy="true"[^>]*disabled[^>]*>(Cancel batch|取消批次)<\/button>/,
+      );
+      expect(markup).toMatch(
+        /<p[^>]*role="status">(Batch cancellation is in progress\.|正在取消批次。)<\/p>/,
+      );
+    },
+  );
+
+  it("cancels only the displayed batch through the existing callback", () => {
+    const view = props({
+      job: { id: "another-recovered-batch", status: "paused", items: [] },
+    });
+    const controls = elements(BatchAnalysisPanel(view)).find(
+      (node) =>
+        typeof node.type === "function" && node.type.name === "BatchControls",
+    )!;
+    const tree = (controls.type as (input: typeof controls.props) => ReactNode)(
+      controls.props,
+    );
+    const cancel = elements(tree).find(
+      (node) =>
+        node.type === "button" && node.props.children === "Cancel batch",
+    )!;
+    expect(view.onCancel).not.toHaveBeenCalled();
+    expect(cancel.props.disabled).toBe(false);
+    (cancel.props.onClick as () => void)();
+    expect(view.onCancel).toHaveBeenCalledExactlyOnceWith(
+      "another-recovered-batch",
+    );
+    expect(view.onRetry).not.toHaveBeenCalled();
+    expect(view.onPause).not.toHaveBeenCalled();
+  });
+
   it("renders durable rate-limit waiting state without treating it as a failure", () => {
     const markup = renderToStaticMarkup(
       <BatchAnalysisPanel
