@@ -1424,6 +1424,20 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
   Synthetic vectors isolate policy behavior; they do not satisfy AC-009's production
   retrieval, semantic-language quality or performance benchmark.
 
+### AC-106 — Indexing cancellation, active deadlines and representative analysis
+
+**Maps to:** FR-003/004/006/027/033/035/042, NFR-001/002/003/011/014; ADR-090.
+
+- Given a multi-fragment index, cancelling during the first passage call stops every subsequent call, transitions the item/batch to cancelled, releases the lease and permits, removes temporary indexes and allows a new batch immediately. Finished validated vectors remain in the private passage cache; resuming preserves the exact evidence/vector order and content.
+- Expiring the active-work budget during a fragment ends analysis with `ANALYSIS_TIMEOUT` before another provider call. Archive/index/provider-capacity waits remain excluded and cancellation while waiting does not depend on the current worker finishing. Same-provider retries also check cancellation/deadline.
+- Local publication and embedding reindex enforce their existing cancellation/deadline between fragments, remove staging and preserve last-known-good activation. Restart of a cancelling batch reaches cancelled; running immutable work may queue for recovery, and interrupted generation still requires explicit retry.
+- Every passage call has at most six records and satisfies the dimension-based transport bound. At 14 records/minute the fragment estimate is 25.7 seconds; CPU/GPU real latency is measured separately and never inferred from fake-provider tests.
+- **Verification:** deterministic batch/onboarding/builder/cache, reindex/publication and startup-recovery tests, plus the main agent's real CPU/GPU cancellation rerun.
+- A later search hit cannot hide a root-document opening. Number that opening and prioritize root dependency evidence; one representative from each primary file precedes further depth, with deterministic structural ordering and 60 total candidates. Synthetic one-file and 1000-file cases, ambiguous/reference-free code, containers, unsupported text and test-only products remain valid. Token limits may prevent complete project coverage and must never be bypassed.
+- The same root dependency registry governs defaults, source type and role. All listed conventions retain comments/version pins as untrusted source content; oversized, secret-bearing, explicitly excluded or non-included files stay excluded. Same-named nested documentation is not metadata. Existing explicit YAML remains unchanged; source-policy identity distinguishes rebuilt bundles without changing schema or chunk boundaries.
+- The actual provider prompt retains ADR-085's plain-language style and adds the four supported reader questions, numbered opening citations and the installation-as-product condition. Existing schema/attribution/allowlist validation stays unchanged; a model's valid non-opening citation is not backfilled or newly rejected. True purpose/core-flow/four-question coverage remains unverified until real-model reruns.
+- **Additional verification:** `test_analysis_representative_context.py`, `test_analysis_card_style.py`, existing source-role/retrieval/index/bundle tests and the four-project real-model review.
+
 ### AC-107 - Project overview sources and complete, project-consistent answers
 
 **Maps to:** FR-005/006/007/008/009/010/011/012/013/043/044, NFR-001/002/006/007/008/011/014, ADR-091 (2026-11-11).

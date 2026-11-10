@@ -117,7 +117,9 @@ class PinnedBatchItemRunner:
                 self._store.delete_cache(result_key)
             repository = _immutable_repository(item)
             self._store.advance_item(item, state="fetching_source")
-            with self._excluded_wait(item, deadline, self._gates.archive_staging):
+            with self._excluded_wait(
+                item, deadline, lambda: self._gates.archive_staging(cancelled)
+            ):
                 snapshot = self._source.fetch(
                     repository=repository,
                     cancel_requested=cancelled,
@@ -130,7 +132,9 @@ class PinnedBatchItemRunner:
                 exclude=item.input.exclude,
                 cancel_requested=cancelled,
                 stage_changed=lambda stage: self._store.advance_item(item, state=stage),
-                index_permit=lambda: self._excluded_wait(item, deadline, self._gates.index_work),
+                index_permit=lambda: self._excluded_wait(
+                    item, deadline, lambda: self._gates.index_work(cancelled)
+                ),
                 execution_deadline=deadline.value,
                 wait_excluded=lambda seconds: self._exclude_wait_seconds(item, deadline, seconds),
                 providers=runtime,

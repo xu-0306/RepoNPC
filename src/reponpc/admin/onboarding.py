@@ -47,7 +47,12 @@ from reponpc.indexing.github import (
     normalize_github_repository,
 )
 from reponpc.indexing.index_database import IndexBuildError, IndexDatabaseBuilder
-from reponpc.indexing.parsing import source_references, top_level_definition_lines
+from reponpc.indexing.manifests import DEPENDENCY_MANIFEST_PATTERNS
+from reponpc.indexing.parsing import (
+    callable_definition_lines,
+    source_references,
+    top_level_definition_lines,
+)
 from reponpc.indexing.passage_cache import PassageVectorCache
 from reponpc.indexing.sources import (
     EmbeddingIdentity,
@@ -105,14 +110,27 @@ ANALYSIS_RETRIEVAL_QUESTIONS = (
 ANALYSIS_CANDIDATES_PER_QUERY = 20
 # A cache safety ceiling, not a packing target; the full request budget decides what fits.
 ANALYSIS_CONTEXT_RECORDS = len(ANALYSIS_RETRIEVAL_QUESTIONS) * ANALYSIS_CANDIDATES_PER_QUERY
-ANALYSIS_RECORDS_PER_FILE = 4
 ANALYSIS_README_HEAD_CHARACTERS = 2000
-ANALYSIS_PROMPT_VERSION = "onboarding-prompt-v8-test-products"
+ANALYSIS_PROMPT_VERSION = "onboarding-prompt-v9-representative-context"
 ANALYSIS_CARD_GUIDANCE = (
     "Write cards for recruiters and HR readers with no programming background. "
     "Each card answers one reader question. Use this order when supported: "
     "1. What does it do? 2. Who would use it? 3. What are its main parts? "
     "4. What main technologies does it use? "
+    "When evidence supports all four questions, give each its own card before adding detail. "
+    "For the purpose card, cite the numbered opening of the root project documentation when "
+    "it states the purpose; add primary implementation evidence for the actual work. An "
+    "unnumbered overview alone is not a citation. A later setup or directory section should "
+    "not replace an available opening that explains the product. If no opening supports "
+    "purpose, use other supplied evidence without inventing a citation. "
+    "Explain the central user task through the main implementation, rather than describing "
+    "only launch wrappers or file headers. Installation/startup merits its own card only "
+    "when the evidence shows that installing or launching software is itself a main product "
+    "capability. For example, a booking service's setup instructions do not explain how "
+    "residents reserve rooms; an installer framework may have installation as its product. "
+    "An audience card describes supported users of the product, never inferred personal "
+    "traits or the repository owner's job. Distinguish declared dependencies from demonstrated "
+    "use; explain what each supported technology does for the reader. "
     "Start each statement with one everyday sentence, then add useful technical detail. "
     "Use a reader question or a plain headline as the title. Keep widely known technology "
     "names such as Python and FFmpeg unchanged. Do not use internal symbols or technical "
@@ -150,10 +168,7 @@ _DEFAULT_INCLUDE_PATTERNS = (
     "docs/**",
     "src/**",
     "apps/**",
-    "pyproject.toml",
-    "package.json",
-    "go.mod",
-    "Cargo.toml",
+    *DEPENDENCY_MANIFEST_PATTERNS,
     "*.c",
     "*.cc",
     "*.cpp",
@@ -766,9 +781,14 @@ class GuidedOnboardingService:
                         providers,
                         limits=limits,
                         lane=ProviderLane.ADMIN_SINGLE,
-                        timeout_seconds=self._analysis_provider_timeout_seconds,
+                        timeout_seconds=lambda: self._analysis_provider_subdeadline(deadline),
+                        cancel_requested=cancel_requested.is_set,
+                        monotonic=self._monotonic,
                     ),
                     passage_cache=self._passage_cache,
+                    check_stopped=lambda: self._check_analysis_stopped(
+                        cancel_requested.is_set, deadline
+                    ),
                 )
                 result = builder.build(
                     config=config,
@@ -792,7 +812,12 @@ class GuidedOnboardingService:
                     # real embedding request is in flight.  Downloading,
                     # filtering, indexing, and SQLite work must not starve
                     # public chat or other fair scheduler lanes.
-                    with self._analysis_generation_permit(limits, ProviderLane.ADMIN_SINGLE):
+                    with self._analysis_generation_permit(
+                        limits,
+                        ProviderLane.ADMIN_SINGLE,
+                        cancel_requested=cancel_requested.is_set,
+                    ):
+                        _raise_if_cancelled(cancel_requested)
                         query_vectors = providers.embed_query(
                             list(ANALYSIS_RETRIEVAL_QUESTIONS),
                             timeout=self._analysis_provider_subdeadline(deadline),
@@ -822,7 +847,6 @@ class GuidedOnboardingService:
                     ]
                     facts = [fact for fact in facts if fact is not None]
                     _raise_if_cancelled(cancel_requested)
-                    timeout = self._analysis_provider_subdeadline(deadline)
                     messages = _analysis_messages(
                         normalized_slug, packed.text, tuple(source_ids), overview
                     )
@@ -835,12 +859,17 @@ class GuidedOnboardingService:
                     )
                     # As above, the generation permit wraps the provider call
                     # itself rather than the complete repository job.
-                    with self._analysis_generation_permit(limits, ProviderLane.ADMIN_SINGLE):
+                    with self._analysis_generation_permit(
+                        limits,
+                        ProviderLane.ADMIN_SINGLE,
+                        cancel_requested=cancel_requested.is_set,
+                    ):
+                        _raise_if_cancelled(cancel_requested)
                         provider_result = providers.generate(
                             messages,
                             response_schema,
                             analysis_output_tokens,
-                            timeout,
+                            self._analysis_provider_subdeadline(deadline),
                         )
                     _validate_analysis_termination(provider_result)
                     envelope = _parse_analysis(
@@ -945,12 +974,16 @@ class GuidedOnboardingService:
                             providers,
                             limits=limits,
                             lane=ProviderLane.ADMIN_BATCH,
-                            timeout_seconds=self._analysis_provider_subdeadline(deadline),
+                            timeout_seconds=lambda: self._analysis_provider_subdeadline(deadline),
                             queue_timeout_seconds=self._analysis_timeout_seconds,
                             wait_excluded=wait_excluded,
+                            cancel_requested=cancel_requested,
                             monotonic=self._monotonic,
                         ),
                         passage_cache=self._passage_cache,
+                        check_stopped=lambda: self._check_analysis_stopped(
+                            cancel_requested, deadline
+                        ),
                     ).build(
                         config=config,
                         configuration_source=ResolvedConfiguration(
@@ -974,7 +1007,9 @@ class GuidedOnboardingService:
                         limits,
                         ProviderLane.ADMIN_BATCH,
                         wait_excluded=wait_excluded,
+                        cancel_requested=cancel_requested,
                     ):
+                        _raise_if_cancelled(cancel_requested)
                         query_vectors = providers.embed_query(
                             list(ANALYSIS_RETRIEVAL_QUESTIONS),
                             timeout=self._analysis_provider_subdeadline(deadline),
@@ -1018,7 +1053,9 @@ class GuidedOnboardingService:
                         limits,
                         ProviderLane.ADMIN_BATCH,
                         wait_excluded=wait_excluded,
+                        cancel_requested=cancel_requested,
                     ):
+                        _raise_if_cancelled(cancel_requested)
                         provider_result = providers.generate(
                             messages,
                             response_schema,
@@ -1451,6 +1488,12 @@ class GuidedOnboardingService:
             raise GuidedOnboardingError("ANALYSIS_TIMEOUT")
         return min(self._analysis_provider_timeout_seconds, remaining)
 
+    def _check_analysis_stopped(
+        self, cancel_requested: Callable[[], bool], deadline: float | Callable[[], float]
+    ) -> None:
+        _raise_if_cancelled(cancel_requested)
+        self._analysis_provider_subdeadline(deadline)
+
     @contextmanager
     def _analysis_generation_permit(
         self,
@@ -1458,17 +1501,18 @@ class GuidedOnboardingService:
         lane: ProviderLane,
         *,
         wait_excluded: Callable[[float], None] | None = None,
+        cancel_requested: Callable[[], bool] | None = None,
     ) -> Iterator[None]:
         """Acquire shared provider capacity without spending active execution time."""
 
-        started = self._monotonic()
-        with limits.acquire_generation(
+        with _analysis_provider_permit(
+            limits,
             lane,
             timeout_seconds=self._analysis_timeout_seconds,
+            cancel_requested=cancel_requested,
+            wait_excluded=wait_excluded,
+            monotonic=self._monotonic,
         ):
-            waited = max(0.0, self._monotonic() - started)
-            if wait_excluded is not None:
-                wait_excluded(waited)
             yield
 
     @contextmanager
@@ -1693,10 +1737,6 @@ def _analysis_candidates(
         )
     )
     files: dict[str, list[IndexedEvidence]] = {}
-    for evidence_id in candidates:
-        evidence = reader.evidence(evidence_id)
-        if evidence is not None:
-            files.setdefault(evidence.path, []).append(evidence)
     outline = reader.repository_outline(snapshot.slug)
     eligible_paths = {path for _identifier, path, _line in outline}
     top_lines = {
@@ -1704,58 +1744,95 @@ def _analysis_candidates(
         for blob in snapshot.blobs
         if blob.path in eligible_paths and blob.content is not None
     }
-    for identifier, path, line in outline:
-        if identifier not in candidates and (line in top_lines.get(path, ()) or path not in files):
-            evidence = reader.evidence(identifier)
-            if evidence is not None:
-                files.setdefault(path, []).append(evidence)
-    for path, records in files.items():
-        records.sort(
-            key=lambda record: (
-                record.start_line != 1,
-                record.start_line not in top_lines.get(path, ()),
-            )
+    callable_lines = {
+        blob.path: callable_definition_lines(blob.content.decode("utf-8"), path=blob.path)
+        for blob in snapshot.blobs
+        if blob.path in eligible_paths and blob.content is not None
+    }
+    # Outline coverage is independent of retrieval: a later hit must not hide the opening
+    # or definitions that were not among the retrieval channel's bounded hits.
+    for identifier, path, _line in outline:
+        evidence = reader.evidence(identifier)
+        if evidence is not None:
+            files.setdefault(path, []).append(evidence)
+    references = {
+        blob.path: source_references(blob.content.decode("utf-8"), path=blob.path)
+        for blob in snapshot.blobs
+        if blob.path in files
+        and files[blob.path][0].source_role == "primary"
+        and blob.content is not None
+    }
+    primary_paths = set(references)
+    definitions: dict[str, set[str]] = {}
+    for path in primary_paths:
+        definition_names = [
+            record.symbol
+            for record in files[path]
+            if record.symbol and record.start_line in top_lines.get(path, ())
+        ]
+        if definition_names or references[path]:
+            definition_names.append(Path(path).stem)
+        for name in definition_names:
+            definitions.setdefault(name, set()).add(path)
+    incoming: Counter[str] = Counter()
+    symbol_users: Counter[str] = Counter()
+    for path, names in references.items():
+        symbol_users.update(names)
+        incoming.update(
+            {
+                target
+                for name in names
+                if len(definitions.get(name, ())) == 1
+                for target in definitions[name]
+                if target != path
+            }
         )
+    retrieval_rank = {identifier: rank for rank, identifier in enumerate(candidates)}
+    for path, records in files.items():
+        if records[0].source_role == "primary":
+            records.sort(
+                key=lambda record: (
+                    record.start_line not in callable_lines.get(path, ()),
+                    record.symbol is None,
+                    -(record.end_line - record.start_line),
+                    record.start_line not in top_lines.get(path, ()),
+                    -symbol_users[record.symbol or ""],
+                    retrieval_rank.get(record.evidence_id, len(candidates)),
+                    record.start_line,
+                    record.evidence_id,
+                )
+            )
+            # Keep technology/import context after the first implementation representative.
+            opening = min(records, key=lambda record: (record.start_line, record.evidence_id))
+            if records[0] != opening:
+                records.remove(opening)
+                records.insert(1, opening)
+        else:
+            records.sort(
+                key=lambda record: (
+                    record.start_line != 1,
+                    retrieval_rank.get(record.evidence_id, len(candidates)),
+                    record.start_line,
+                    record.evidence_id,
+                )
+            )
     # Root documentation and dependency headers precede implementation; tests stay searchable.
     paths = sorted(
         files,
         key=lambda path: (
             0 if files[path][0].source_role == "documentation" and "/" not in path else 1,
             0 if path.rsplit("/", 1)[-1].casefold().startswith("readme") else 1,
+            -incoming[path],
+            -len(top_lines.get(path, ())),
             path,
         ),
     )
-    primary_paths = [path for path in paths if files[path][0].source_role == "primary"]
-    definitions: dict[str, set[str]] = {}
-    for path in primary_paths:
-        for name in (Path(path).stem, *(record.symbol for record in files[path] if record.symbol)):
-            definitions.setdefault(name, set()).add(path)
-    dependencies = {}
-    for blob in snapshot.blobs:
-        if blob.path in primary_paths and blob.content is not None:
-            dependencies[blob.path] = {
-                target
-                for name in source_references(blob.content.decode("utf-8"), path=blob.path)
-                for target in definitions.get(name, ())
-                if target != blob.path
-            }
-    referenced_paths = set().union(*dependencies.values()) if dependencies else set()
-    pending = [path for path in primary_paths if path not in referenced_paths]
-    ordered_primary: list[str] = []
-    while pending:
-        path = pending.pop(0)
-        if path in ordered_primary:
-            continue
-        ordered_primary.append(path)
-        pending.extend(sorted(dependencies.get(path, ())))
-    ordered_primary.extend(path for path in primary_paths if path not in ordered_primary)
-    paths = [path for path in paths if path not in primary_paths] + ordered_primary
     roles: dict[str, list[str]] = {
         role: [] for role in ("primary", "documentation", "metadata", "config", "example", "test")
     }
     for identifier in [
         records[round_number].evidence_id
-        for round_number in range(ANALYSIS_RECORDS_PER_FILE)
+        for round_number in range(max((len(records) for records in files.values()), default=0))
         for path in paths
         for records in (files[path],)
         if len(records) > round_number
@@ -1768,6 +1845,9 @@ def _analysis_candidates(
     )
     supplemental_limit = max(1, core_count // 4) if roles["primary"] else ANALYSIS_CONTEXT_RECORDS
     supplements = roles["example"] + roles["test"]
+    if not roles["primary"]:
+        # Tests/examples may be the implementation; long documentation must not hide them.
+        roles["primary"], supplements = supplements, []
     selected: list[str] = []
     # A purpose citation must be numbered, not available only in the unnumbered overview.
     for path in paths:
@@ -1776,6 +1856,7 @@ def _analysis_candidates(
             selected.append(first.evidence_id)
             if len(selected) == 2:
                 break
+    selected.extend(roles["metadata"][:2])
     for role in ("primary", "documentation", "metadata", "config"):
         roles[role] = [identifier for identifier in roles[role] if identifier not in selected]
     while any(roles[role] for role in ("primary", "documentation", "metadata", "config")):
@@ -1788,8 +1869,21 @@ def _analysis_candidates(
 def _pack_analysis_context(
     reader: ReadOnlyIndex, candidates: Sequence[str], budget: int
 ) -> PackedContext:
+    records = {key: reader.evidence(key) for key in candidates}
+    openings = {
+        record.path: key
+        for key, record in records.items()
+        if record is not None and record.source_role == "primary" and record.start_line == 1
+    }
+    ordered: dict[str, None] = {}
+    for key, record in records.items():
+        # Keep an available import/header beside its first body before that body spends
+        # the remaining budget. Never add evidence outside the reserved candidate set.
+        if record is not None and record.source_role == "primary" and record.path in openings:
+            ordered[openings[record.path]] = None
+        ordered[key] = None
     packed = PackedContext("", (), 0)
-    for evidence_id in candidates:
+    for evidence_id in ordered:
         # Skip a record that cannot fit so it cannot hide smaller records from other files.
         candidate = reader.pack_context(
             (*packed.evidence_ids, evidence_id),
@@ -2411,17 +2505,19 @@ class _LimitedEmbeddingProvider:
         *,
         limits: ChatLimits,
         lane: ProviderLane,
-        timeout_seconds: float = 45.0,
+        timeout_seconds: float | Callable[[], float] = 45.0,
         queue_timeout_seconds: float | None = None,
         wait_excluded: Callable[[float], None] | None = None,
+        cancel_requested: Callable[[], bool] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._delegate = delegate
         self._limits = limits
         self._lane = lane
         self._timeout_seconds = timeout_seconds
-        self._queue_timeout_seconds = queue_timeout_seconds or timeout_seconds
+        self._queue_timeout_seconds = queue_timeout_seconds or ANALYSIS_TIMEOUT_SECONDS
         self._wait_excluded = wait_excluded
+        self._cancel_requested = cancel_requested or (lambda: False)
         self._monotonic = monotonic
 
     def identity(self) -> EmbeddingIdentity:
@@ -2429,23 +2525,70 @@ class _LimitedEmbeddingProvider:
 
     def embed_query(self, texts: list[str]):
         with self._permit():
-            return self._delegate.embed_query(texts, timeout=self._timeout_seconds)
+            self._check_stopped()
+            return self._delegate.embed_query(texts, timeout=self._timeout())
 
     def embed_passages(self, texts: list[str]):
         with self._permit():
-            return self._delegate.embed_passages(texts, timeout=self._timeout_seconds)
+            try:
+                return self._delegate.embed_passages(
+                    texts, timeout=self._timeout(), check_stopped=self._check_stopped
+                )
+            except ProviderError:
+                self._check_stopped()
+                raise
+
+    def _timeout(self) -> float:
+        return self._timeout_seconds() if callable(self._timeout_seconds) else self._timeout_seconds
+
+    def _check_stopped(self) -> None:
+        _raise_if_cancelled(self._cancel_requested)
+        self._timeout()
 
     @contextmanager
     def _permit(self) -> Iterator[None]:
-        started = self._monotonic()
-        with self._limits.acquire_generation(
+        self._check_stopped()
+        with _analysis_provider_permit(
+            self._limits,
             self._lane,
             timeout_seconds=self._queue_timeout_seconds,
+            cancel_requested=self._cancel_requested,
+            wait_excluded=self._wait_excluded,
+            monotonic=self._monotonic,
         ):
-            waited = max(0.0, self._monotonic() - started)
-            if self._wait_excluded is not None:
-                self._wait_excluded(waited)
+            self._check_stopped()
             yield
+
+
+@contextmanager
+def _analysis_provider_permit(
+    limits: ChatLimits,
+    lane: ProviderLane,
+    *,
+    timeout_seconds: float,
+    cancel_requested: Callable[[], bool] | None,
+    wait_excluded: Callable[[float], None] | None,
+    monotonic: Callable[[], float],
+) -> Iterator[None]:
+    started = monotonic()
+    while True:
+        if cancel_requested is not None:
+            _raise_if_cancelled(cancel_requested)
+        remaining = max(0.0, timeout_seconds - (monotonic() - started))
+        try:
+            permit = limits.acquire_generation(
+                lane, timeout_seconds=min(0.25, remaining) if cancel_requested else remaining
+            )
+            break
+        except ChatLimitError as exc:
+            if exc.code != "CONCURRENCY_LIMIT" or monotonic() - started >= timeout_seconds:
+                raise
+    with permit:
+        if wait_excluded is not None:
+            wait_excluded(max(0.0, monotonic() - started))
+        if cancel_requested is not None:
+            _raise_if_cancelled(cancel_requested)
+        yield
 
 
 def _yaml_content(value: dict[str, Any]) -> str:

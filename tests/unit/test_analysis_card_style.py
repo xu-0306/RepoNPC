@@ -42,6 +42,11 @@ def test_fake_model_receives_reader_questions_example_and_field_descriptions(tmp
     assert "never present an inference as verified" in system
     assert "explain that limitation once" in system
     assert "Python and FFmpeg unchanged" in system
+    assert "give each its own card before adding detail" in system
+    assert "cite the numbered opening" in system
+    assert "Installation/startup merits its own card only" in system
+    assert "installing or launching software is itself a main product" in system
+    assert "unnumbered overview alone is not a citation" in system
     example = system.split("[CARD WRITING EXAMPLE]\n")[1].split("\n[/CARD WRITING EXAMPLE]")[0]
     assert json.loads(example) == onboarding.ANALYSIS_CARD_EXAMPLE
     assert set(json.loads(example)) == {"bad", "good"}
@@ -90,3 +95,12 @@ def test_readable_card_guidance_does_not_relax_output_validation(mutation, reaso
 
 def test_zero_cards_remains_valid_when_the_evidence_supports_none():
     assert onboarding._parse_analysis({"inferences": []}, {}, "").inferences == ()
+
+
+def test_purpose_guidance_does_not_backfill_citations_or_add_a_new_validation_gate():
+    content = _analysis_content("專案用途", "Project purpose")
+    content["inferences"][0]["supporting_evidence_ids"] = ["S2"]
+    parsed = onboarding._parse_analysis(
+        content, {"S1": "E_opening", "S2": "E_implementation"}, "Project purpose"
+    )
+    assert parsed.inferences[0].supporting_evidence_ids == ("E_implementation",)

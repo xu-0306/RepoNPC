@@ -302,12 +302,13 @@ def test_index_builder_splits_embeddings_below_transport_response_limit(
     )
 
     assert len(provider.passage_batches) > 1
-    assert max(provider.passage_batches) <= 16
+    assert max(provider.passage_batches) <= 6
     assert sum(provider.passage_batches) == result.evidence_count
 
 
 def test_embedding_batch_size_accounts_for_high_dimension_json() -> None:
-    assert _embedding_batch_size(4096) == 15
+    assert _embedding_batch_size(4096) == 6
+    assert _embedding_batch_size(65536) == 1
 
 
 def test_high_confidence_secret_blob_is_skipped_without_persisting_its_body(tmp_path: Path) -> None:

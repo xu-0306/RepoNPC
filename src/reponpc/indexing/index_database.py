@@ -13,7 +13,7 @@ import os
 import re
 import sqlite3
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -25,6 +25,7 @@ from reponpc.indexing.exclusions import (
     SourceMetadata,
     classify_source,
 )
+from reponpc.indexing.manifests import is_dependency_manifest
 from reponpc.indexing.parsing import ChunkCandidate, chunk_source
 from reponpc.indexing.passage_cache import PassageVectorCache
 from reponpc.indexing.source_roles import source_role
@@ -40,7 +41,8 @@ from reponpc.retrieval.vector import validate_vector_matrix
 
 INDEX_SCHEMA_VERSION: Final = 3
 APPLICATION_COMPATIBILITY: Final = {"minimum": "1.0.0", "maximum_exclusive": "2.0.0"}
-_MAX_EMBEDDING_BATCH_ITEMS: Final = 16
+# Six passages take about 26 seconds at the measured CPU rate of 14/minute.
+_MAX_EMBEDDING_BATCH_ITEMS: Final = 6
 _EMBEDDING_RESPONSE_BUDGET_BYTES: Final = 1_500_000
 _MAX_JSON_FLOAT_BYTES: Final = 24
 _SECRET_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
@@ -50,9 +52,6 @@ _SECRET_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
 )
 _DOCUMENT_SUFFIXES: Final[frozenset[str]] = frozenset({".md", ".markdown", ".rst", ".txt"})
-_ROOT_REPOSITORY_METADATA: Final[frozenset[str]] = frozenset(
-    {"pyproject.toml", "package.json", "Cargo.toml", "go.mod", "requirements.txt"}
-)
 
 
 def _embedding_batch_size(dimension: int) -> int:
@@ -190,8 +189,10 @@ class IndexDatabaseBuilder:
         embedding_provider: EmbeddingProvider,
         *,
         passage_cache: PassageVectorCache | None = None,
+        check_stopped: Callable[[], None] | None = None,
     ) -> None:
         self._passage_cache = passage_cache
+        self._check_stopped = check_stopped or (lambda: None)
         self._embedding_provider = embedding_provider
         self._identity = embedding_provider.identity()
 
@@ -209,6 +210,7 @@ class IndexDatabaseBuilder:
     ) -> IndexBuildResult:
         """Write and verify a fresh schema-v3 SQLite index atomically."""
 
+        self._check_stopped()
         self._validate_embedding_contract(config)
         snapshots = self._validate_snapshots(config, repositories)
         output_path = Path(output_path)
@@ -225,6 +227,7 @@ class IndexDatabaseBuilder:
                 snapshots=snapshots,
                 database_path=temporary_path,
             )
+            self._check_stopped()
             os.replace(temporary_path, output_path)
             return IndexBuildResult(
                 database_path=output_path,
@@ -328,6 +331,7 @@ class IndexDatabaseBuilder:
         evidence_rows: list[EvidenceRecord] = []
         skipped: list[SkippedSource] = []
         for snapshot in snapshots:
+            self._check_stopped()
             repository_config = configs[snapshot.slug]
             repo_id = self._insert_repository(
                 connection,
@@ -591,13 +595,18 @@ class IndexDatabaseBuilder:
         ordered = tuple(sorted(evidence_rows, key=lambda item: item.evidence_id or ""))
         batch_size = _embedding_batch_size(self._identity.dimension)
         for start in range(0, len(ordered), batch_size):
+            self._check_stopped()
             batch = ordered[start : start + batch_size]
             texts = [evidence.content for evidence in batch]
             vectors = (
-                self._passage_cache.embed_passages(self._embedding_provider, texts)
+                self._passage_cache.embed_passages(
+                    self._embedding_provider, texts, check_stopped=self._check_stopped
+                )
                 if self._passage_cache is not None
                 else self._embedding_provider.embed_passages(texts)
             )
+            # Cache completed work before observing a stop during this call.
+            self._check_stopped()
             try:
                 matrix = validate_vector_matrix(
                     [str(evidence.evidence_id) for evidence in batch],
@@ -891,7 +900,7 @@ def _language_for_path(path: str) -> str:
 
 
 def _source_type(path: str) -> str:
-    if path in _ROOT_REPOSITORY_METADATA:
+    if is_dependency_manifest(path):
         return "repository_metadata"
     return "documentation" if Path(path).suffix.casefold() in _DOCUMENT_SUFFIXES else "source_code"
 

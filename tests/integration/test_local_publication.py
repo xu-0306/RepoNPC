@@ -350,32 +350,47 @@ def test_local_archive_resolver_pins_snapshot_and_stops_before_fetch():
     assert error.value.retry_after_seconds == 120
 
 
-def test_local_embedding_cancellation_checks_after_inflight_batch():
-    import time
-
-    import pytest
-
+def test_local_embedding_cancellation_checks_after_inflight_batch(tmp_path):
     from reponpc.admin.embedding_reindex import ReindexCancelled, ReindexTimedOut
-    from reponpc.admin.local_publication import _BoundedEmbeddingProvider
-    from tests.integration.test_index_build import DeterministicEmbeddingProvider
 
-    provider = DeterministicEmbeddingProvider()
+    _database, providers, manager, registry, _, _transition = _system(tmp_path)
+    provider = providers["a"]
+    profile = registry.probe(registry.create(_profile(provider)).profile_id)
+    store = LocalPortfolioStore(tmp_path / "data")
+    draft = store.save(
+        content=FIXTURE_CONFIG.read_text(encoding="utf-8"),
+        sprite_base64=None,
+        expected_revision=None,
+    )
+    builder = LocalPortfolioBuilder(
+        draft,
+        data_directory=tmp_path / "data",
+        resolver=FixtureResolver(),
+        max_bundle_bytes=10 * 1024 * 1024,
+    )
     cancelled = [False]
+    calls = []
     original = provider.embed_passages
 
     def finish_then_cancel(texts):
         result = original(texts)
+        calls.append(texts)
         cancelled[0] = True
         return result
 
     provider.embed_passages = finish_then_cancel
-    bounded = _BoundedEmbeddingProvider(provider, lambda: cancelled[0], time.monotonic() + 20)
-    with pytest.raises(ReindexCancelled):
-        bounded.embed_passages(["public passage"])
-    with pytest.raises(ReindexTimedOut):
-        _BoundedEmbeddingProvider(provider, lambda: False, time.monotonic() - 1).embed_query(
-            ["question"]
-        )
+    try:
+        with pytest.raises(ReindexCancelled):
+            builder(profile, provider, lambda: cancelled[0], time.monotonic() + 20)
+        assert len(calls) == 1 and len(calls[0]) <= 6
+        assert len(list((tmp_path / "data" / "passage-cache").glob("*.json"))) == len(calls[0])
+        assert list(builder.root.iterdir()) == []
+        with pytest.raises(ReindexTimedOut):
+            builder(profile, provider, lambda: False, time.monotonic() - 1)
+        assert len(calls) == 1
+        assert list(builder.root.iterdir()) == []
+    finally:
+        manager.close()
 
 
 def test_local_bundle_does_not_require_fixture_topic_and_restores(tmp_path):

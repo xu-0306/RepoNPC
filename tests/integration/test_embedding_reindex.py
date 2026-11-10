@@ -21,6 +21,7 @@ from reponpc.admin.embedding_profiles import (
 from reponpc.admin.embedding_reindex import (
     EmbeddingReindexCoordinator,
     ProductionFrozenProfileBuilder,
+    ReindexCancelled,
     ReindexCandidate,
     ReindexTimedOut,
 )
@@ -33,6 +34,7 @@ from reponpc.indexing.github import SourceResolutionError
 from reponpc.indexing.index_database import IndexDatabaseBuilder
 from reponpc.indexing.pipeline import IndexPipelineError
 from reponpc.indexing.sources import (
+    LOCAL_CONFIGURATION_REPOSITORY,
     EmbeddingIdentity,
     RepositoryBlob,
     ResolvedConfiguration,
@@ -47,6 +49,68 @@ from tests.integration.test_bundle_producer_consumer import (
     _public_files,
 )
 from tests.integration.test_index_build import FIXTURE_CONFIG
+
+
+@pytest.mark.parametrize("stop", ["cancel", "deadline"])
+def test_production_reindex_stops_between_passages_and_retains_cache(tmp_path, stop):
+    _database, providers, manager, registry, _, _transition = _system(tmp_path)
+    provider = providers["a"]
+    profile = registry.probe(registry.create(_profile(provider)).profile_id)
+    config_bytes = FIXTURE_CONFIG.read_bytes()
+
+    class Resolver:
+        def resolve(self, *, slug, **kwargs):
+            assert not kwargs["cancel_requested"]()
+            if slug == LOCAL_CONFIGURATION_REPOSITORY:
+                return ResolvedRepository(
+                    slug=slug,
+                    commit_sha="c" * 40,
+                    default_branch="trunk",
+                    github_html_url=f"https://github.com/{slug}",
+                    blobs=(
+                        RepositoryBlob(
+                            path="reponpc.yml",
+                            entry_kind=SourceEntryKind.REGULAR_FILE,
+                            size_bytes=len(config_bytes),
+                            content=config_bytes,
+                        ),
+                    ),
+                )
+            return _fixture_snapshot()
+
+    clock = [0.0]
+    cancelled = [False]
+    calls = []
+    original = provider.embed_passages
+
+    def embed(texts):
+        calls.append(texts)
+        result = original(texts)
+        if stop == "cancel":
+            cancelled[0] = True
+        else:
+            clock[0] = 100
+        return result
+
+    provider.embed_passages = embed
+    builder = ProductionFrozenProfileBuilder(
+        data_directory=tmp_path / "data",
+        manager=manager,
+        github_api_url="https://api.github.com",
+        max_bundle_bytes=8 * 1024 * 1024,
+        source_resolver=Resolver(),
+        monotonic=lambda: clock[0],
+    )
+    previous = manager.status().active_bundle_id
+    try:
+        with pytest.raises(ReindexCancelled if stop == "cancel" else ReindexTimedOut):
+            builder(profile, provider, lambda: cancelled[0], 20)
+        assert len(calls) == 1 and len(calls[0]) <= 6
+        assert len(list((tmp_path / "data" / "passage-cache").glob("*.json"))) == len(calls[0])
+        assert list((tmp_path / "data" / "embedding-reindex").iterdir()) == []
+        assert manager.status().active_bundle_id == previous
+    finally:
+        manager.close()
 
 
 class RuntimeFixtureEmbedding:

@@ -16,9 +16,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import yaml
-from numpy.typing import NDArray
 
 from reponpc.admin.batch_resolver import (
     BatchResolverError,
@@ -51,7 +49,6 @@ from reponpc.indexing.passage_cache import PassageVectorCache
 from reponpc.indexing.pipeline import IndexPipelineError, build_index_bundle
 from reponpc.indexing.sources import (
     LOCAL_CONFIGURATION_REPOSITORY,
-    EmbeddingIdentity,
     EmbeddingProvider,
     RepositoryParticipation,
     ResolvedConfiguration,
@@ -93,28 +90,6 @@ class LocalArchiveResolver:
             return self.source.fetch(
                 repository=result.repositories[0], cancel_requested=cancelled, deadline=expires
             )
-
-
-class _BoundedEmbeddingProvider:
-    def __init__(
-        self, provider: EmbeddingProvider, cancelled: Callable[[], bool], deadline: float
-    ) -> None:
-        self.provider, self.cancelled, self.deadline = provider, cancelled, deadline
-
-    def identity(self) -> EmbeddingIdentity:
-        return self.provider.identity()
-
-    def embed_passages(self, texts: list[str]) -> NDArray[np.float32]:
-        _raise_if_stopped(self.cancelled, self.deadline, time.monotonic)
-        result = self.provider.embed_passages(texts)
-        _raise_if_stopped(self.cancelled, self.deadline, time.monotonic)
-        return result
-
-    def embed_query(self, texts: list[str]) -> NDArray[np.float32]:
-        _raise_if_stopped(self.cancelled, self.deadline, time.monotonic)
-        result = self.provider.embed_query(texts)
-        _raise_if_stopped(self.cancelled, self.deadline, time.monotonic)
-        return result
 
 
 class LocalPortfolioBuilder:
@@ -206,10 +181,11 @@ class LocalPortfolioBuilder:
                     if self.participation_collector is not None
                     else None
                 ),
-                embedding_provider=_BoundedEmbeddingProvider(provider, cancel_requested, deadline),
+                embedding_provider=provider,
                 configuration_source=source,
                 embedding_identity_override=profile.identity,
                 passage_cache=self.cache,
+                check_stopped=lambda: _raise_if_stopped(cancel_requested, deadline, time.monotonic),
             )
             _raise_if_stopped(cancel_requested, deadline, time.monotonic)
             verified = verify_bundle_archive(
@@ -219,6 +195,7 @@ class LocalPortfolioBuilder:
                 expected_embedding=profile.identity,
                 max_bundle_bytes=self.max_bundle_bytes,
             )
+            _raise_if_stopped(cancel_requested, deadline, time.monotonic)
             query = provider.embed_query(["RepoNPC semantic activation smoke"])
             if query.shape != (1, profile.dimension) or not all(
                 math.isfinite(float(v)) for v in query.flat

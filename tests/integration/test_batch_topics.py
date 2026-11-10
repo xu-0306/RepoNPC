@@ -21,7 +21,7 @@ from reponpc.bundles.index_reader import ReadOnlyIndex
 from reponpc.bundles.manifest import bundle_id_for
 from reponpc.config.models import load_public_config
 from reponpc.indexing.index_database import IndexDatabaseBuilder
-from reponpc.indexing.pipeline import PARSER_CHUNKER_VERSION
+from reponpc.indexing.pipeline import INDEX_CONTENT_VERSION
 from reponpc.runtime.database import RuntimeDatabase
 from tests.integration.test_index_build import (
     FIXTURE_CONFIG,
@@ -111,7 +111,7 @@ def test_rest_topics_reach_archive_index_and_identity_with_lossy_cache(tmp_path)
             configuration_bytes=FIXTURE_CONFIG.read_bytes(),
             repositories=((snapshot.slug, snapshot.commit_sha),),
             embedding=provider.identity(),
-            parser_chunker_version=PARSER_CHUNKER_VERSION,
+            parser_chunker_version=INDEX_CONTENT_VERSION,
             repository_topics=((snapshot.slug, snapshot.topics),),
         )
         identities.append(identity)

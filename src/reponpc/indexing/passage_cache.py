@@ -19,8 +19,8 @@ import os
 import re
 import tempfile
 import time
-from collections.abc import Callable
-from contextlib import suppress
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from threading import RLock
 from typing import Any, Final
@@ -90,7 +90,13 @@ class PassageVectorCache:
         self._clock = clock
         self._lock = _lock_for_root(self._root)
 
-    def embed_passages(self, provider: EmbeddingProvider, texts: list[str]) -> NDArrayFloat32:
+    def embed_passages(
+        self,
+        provider: EmbeddingProvider,
+        texts: list[str],
+        *,
+        check_stopped: Callable[[], None] | None = None,
+    ) -> NDArrayFloat32:
         """Return vectors in input order, delegating only cache misses once.
 
         The provider is the only source of new vectors.  A provider exception
@@ -103,7 +109,7 @@ class PassageVectorCache:
         if any(not isinstance(text, str) for text in texts):
             raise TypeError("passage texts must be a list of strings")
 
-        with self._lock:
+        with self._embedding_lock(check_stopped):
             identity = _identity_payload(provider.identity())
             identity_bytes = _canonical_json(identity).encode("utf-8")
             identity_sha256 = hashlib.sha256(identity_bytes).hexdigest()
@@ -139,6 +145,8 @@ class PassageVectorCache:
                     missing_keys.append(key)
 
             if missing_texts:
+                if check_stopped is not None:
+                    check_stopped()
                 provided = provider.embed_passages(missing_texts)
                 vectors = _validate_provider_output(
                     provided,
@@ -159,9 +167,25 @@ class PassageVectorCache:
                     if pending_index is not None:
                         output[row] = vectors[pending_index]
 
-                self._evict(now=now)
+                self._evict(now=now, check_stopped=check_stopped)
 
             return output
+
+    @contextmanager
+    def _embedding_lock(self, check_stopped: Callable[[], None] | None) -> Iterator[None]:
+        if check_stopped is None:
+            with self._lock:
+                yield
+            return
+        while True:
+            check_stopped()
+            if self._lock.acquire(timeout=0.25):
+                break
+        try:
+            check_stopped()
+            yield
+        finally:
+            self._lock.release()
 
     def _now(self) -> float:
         try:
@@ -255,12 +279,16 @@ class PassageVectorCache:
             if temporary_path is not None:
                 _discard(temporary_path)
 
-    def _evict(self, *, now: float) -> None:
+    def _evict(self, *, now: float, check_stopped: Callable[[], None] | None = None) -> None:
+        if check_stopped is not None:
+            check_stopped()
         try:
             if not self._root.is_dir():
                 return
             entries: list[tuple[float, int, Path]] = []
             for path in self._root.iterdir():
+                if check_stopped is not None:
+                    check_stopped()
                 if not _KEY_RE.fullmatch(path.name) or path.is_symlink():
                     continue
                 decoded = _decode_entry(path, max_bytes=self._max_bytes)
@@ -283,6 +311,8 @@ class PassageVectorCache:
         if total <= self._max_bytes:
             return
         for _created_at, size, path in sorted(entries, key=lambda item: (item[0], item[2].name)):
+            if check_stopped is not None:
+                check_stopped()
             if total <= self._max_bytes:
                 break
             _discard(path)

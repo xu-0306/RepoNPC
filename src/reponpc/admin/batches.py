@@ -106,14 +106,26 @@ class BatchStageGates:
             yield
 
     @contextmanager
-    def archive_staging(self):
-        with self._archive:
+    def archive_staging(self, cancelled: Callable[[], bool] | None = None):
+        with self._acquire(self._archive, cancelled):
             yield
 
     @contextmanager
-    def index_work(self):
-        with self._index:
+    def index_work(self, cancelled: Callable[[], bool] | None = None):
+        with self._acquire(self._index, cancelled):
             yield
+
+    @contextmanager
+    def _acquire(self, semaphore: threading.BoundedSemaphore, cancelled: Callable[[], bool] | None):
+        while not semaphore.acquire(timeout=0.25):
+            if cancelled is not None and cancelled():
+                raise BatchExecutionError("CANCELLED")
+        try:
+            if cancelled is not None and cancelled():
+                raise BatchExecutionError("CANCELLED")
+            yield
+        finally:
+            semaphore.release()
 
 
 @dataclass(frozen=True, slots=True)

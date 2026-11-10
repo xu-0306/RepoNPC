@@ -78,6 +78,28 @@ repositories:
       - docs/**
       - pyproject.toml
       - package.json
+      # Root dependency manifests; shared defaults live in indexing/manifests.py.
+      - Cargo.toml
+      - go.mod
+      - requirements*.txt
+      - requirements*.in
+      - Pipfile
+      - setup.py
+      - setup.cfg
+      - Gemfile
+      - composer.json
+      - pom.xml
+      - build.gradle
+      - build.gradle.kts
+      - settings.gradle
+      - settings.gradle.kts
+      - gradle.properties
+      - mix.exs
+      - pubspec.yaml
+      - Package.swift
+      - "*.csproj"
+      - "*.fsproj"
+      - "*.vbproj"
       - src/**
       - apps/**
     exclude:

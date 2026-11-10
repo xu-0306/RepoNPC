@@ -32,6 +32,7 @@ from reponpc.bundles.manager import (
 )
 from reponpc.config.models import parse_public_config_bytes
 from reponpc.indexing.github import GitHubSourceResolver, SourceResolutionError
+from reponpc.indexing.passage_cache import PassageVectorCache
 from reponpc.indexing.pipeline import IndexPipelineError, build_index_bundle
 from reponpc.indexing.sources import (
     LOCAL_CONFIGURATION_REPOSITORY,
@@ -417,6 +418,7 @@ class ProductionFrozenProfileBuilder:
     ) -> None:
         self._root = Path(data_directory) / "embedding-reindex"
         self._root.mkdir(parents=True, exist_ok=True)
+        self._passage_cache = PassageVectorCache(Path(data_directory) / "passage-cache")
         self._manager = manager
         self._resolver = source_resolver or GitHubSourceResolver(api_base_url=github_api_url)
         self._participation_collector = participation_collector
@@ -502,6 +504,10 @@ class ProductionFrozenProfileBuilder:
                 configuration_source=source,
                 built_at=datetime.now(UTC),
                 embedding_identity_override=profile.identity,
+                passage_cache=self._passage_cache,
+                check_stopped=lambda: _raise_if_stopped(
+                    cancel_requested, deadline, self._monotonic
+                ),
             )
             _raise_if_stopped(cancel_requested, deadline, self._monotonic)
             verified = verify_bundle_archive(
@@ -511,6 +517,7 @@ class ProductionFrozenProfileBuilder:
                 expected_embedding=profile.identity,
                 max_bundle_bytes=self._max_bundle_bytes,
             )
+            _raise_if_stopped(cancel_requested, deadline, self._monotonic)
             query = provider.embed_query(["RepoNPC semantic activation smoke"])
             if query.shape != (1, profile.dimension) or not all(
                 math.isfinite(float(value)) for value in query.flat

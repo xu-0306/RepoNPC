@@ -218,11 +218,21 @@ class ProviderRuntime:
         embedding = self.embedding
         return self._within_deadline(timeout, lambda _remaining: embedding.embed_query(texts))
 
-    def embed_passages(self, texts: list[str], *, timeout: float) -> NDArray[np.float32]:
+    def embed_passages(
+        self,
+        texts: list[str],
+        *,
+        timeout: float,
+        check_stopped: Callable[[], None] | None = None,
+    ) -> NDArray[np.float32]:
         """Embed passage batches with bounded same-adapter transient retries."""
 
         embedding = self.embedding
-        return self._within_deadline(timeout, lambda _remaining: embedding.embed_passages(texts))
+        return self._within_deadline(
+            timeout,
+            lambda _remaining: embedding.embed_passages(texts),
+            check_stopped=check_stopped,
+        )
 
     def embed_query_for(
         self,
@@ -258,11 +268,14 @@ class ProviderRuntime:
         operation: Callable[[float], T],
         *,
         on_attempt: Callable[[int], None] | None = None,
+        check_stopped: Callable[[], None] | None = None,
     ) -> T:
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
             raise ProviderError(ProviderFailureCode.TIMEOUT)
         deadline = self._monotonic() + float(timeout)
         for attempt in range(self._max_attempts):
+            if check_stopped is not None:
+                check_stopped()
             remaining = deadline - self._monotonic()
             if remaining <= 0:
                 raise ProviderError(ProviderFailureCode.TIMEOUT)

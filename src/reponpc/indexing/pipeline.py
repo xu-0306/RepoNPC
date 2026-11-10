@@ -30,6 +30,7 @@ from reponpc.config.models import PublicConfig, load_public_config
 from reponpc.domain.evidence import COMMIT_RE
 from reponpc.indexing.github import GitHubSourceResolver
 from reponpc.indexing.index_database import IndexDatabaseBuilder
+from reponpc.indexing.manifests import SOURCE_POLICY_VERSION
 from reponpc.indexing.passage_cache import PassageVectorCache
 from reponpc.indexing.public_profile import build_public_profile_bytes
 from reponpc.indexing.sources import (
@@ -45,6 +46,7 @@ from reponpc.providers.local_sentence_transformers import (
 
 BUILD_RECEIPT_NAME = "bundle-build.json"
 PARSER_CHUNKER_VERSION = "p2-02-v4-batch-topics"
+INDEX_CONTENT_VERSION = f"{PARSER_CHUNKER_VERSION}:{SOURCE_POLICY_VERSION}"
 MAX_BUNDLE_BYTES = 536_870_912
 _REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
@@ -97,9 +99,12 @@ def build_index_bundle(
     public_directory: str | Path | None = None,
     embedding_identity_override: EmbeddingIdentity | None = None,
     passage_cache: PassageVectorCache | None = None,
+    check_stopped: Callable[[], None] | None = None,
 ) -> BuiltBundle:
     """Resolve, index, bundle, and verify the complete production build path."""
 
+    check_stopped = check_stopped or (lambda: None)
+    check_stopped()
     config_path = Path(config_path).resolve()
     output = Path(output_directory).resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -135,6 +140,7 @@ def build_index_bundle(
     for repository in config.repositories:
         if not repository.enabled:
             continue
+        check_stopped()
         snapshot = source_resolver.resolve(slug=repository.slug, ref=repository.ref)
         if participation_collector is not None:
             collected = participation_collector(
@@ -157,17 +163,20 @@ def build_index_bundle(
         configuration_bytes=content.encode("utf-8"),
         repositories=tuple((snapshot.slug, snapshot.commit_sha) for snapshot in resolved_snapshots),
         embedding=provider.identity(),
-        parser_chunker_version=PARSER_CHUNKER_VERSION,
+        parser_chunker_version=INDEX_CONTENT_VERSION,
         repository_topics=tuple(
             (snapshot.slug, snapshot.topics) for snapshot in resolved_snapshots
         ),
     )
-    index_result = IndexDatabaseBuilder(provider, passage_cache=passage_cache).build(
+    index_result = IndexDatabaseBuilder(
+        provider, passage_cache=passage_cache, check_stopped=check_stopped
+    ).build(
         config=config,
         configuration_source=source,
         repositories=resolved_snapshots,
         output_path=output / "index.sqlite",
     )
+    check_stopped()
     assets = (
         _load_public_assets(Path(public_directory).resolve(), config.locales.supported)
         if public_directory is not None
@@ -191,6 +200,7 @@ def build_index_bundle(
         background_content=background_content,
         repository_snapshots=resolved_snapshots,
     )
+    check_stopped()
     bundle = build_bundle(
         index_result=index_result,
         configuration_source=source,
@@ -200,6 +210,7 @@ def build_index_bundle(
         public_files=assets,
         output_path=output / f"reponpc-index-{bundle_id}.tar.zst",
     )
+    check_stopped()
     _verify_built_bundle(bundle, output)
     receipt = BuildReceipt(
         bundle_id=bundle.manifest.bundle_id,

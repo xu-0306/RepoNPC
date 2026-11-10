@@ -296,12 +296,56 @@ def source_references(text: str, *, path: str) -> frozenset[str]:
                 else node
             )
             if target is not None:
-                references.update(
-                    re.findall(
-                        r"[A-Za-z_]\w*", source_bytes[target.start_byte : target.end_byte].decode()
+                if node.type in {"call", "call_expression"}:
+                    # A field name alone cannot resolve a method to another file's function.
+                    while target.type != "identifier":
+                        receiver = (
+                            target.child_by_field_name("object")
+                            or target.child_by_field_name("operand")
+                            or target.child_by_field_name("value")
+                            or target.child_by_field_name("path")
+                        )
+                        if receiver is None:
+                            break
+                        target = receiver
+                    if target.type == "identifier":
+                        references.add(source_bytes[target.start_byte : target.end_byte].decode())
+                else:
+                    references.update(
+                        re.findall(
+                            r"[A-Za-z_]\w*",
+                            source_bytes[target.start_byte : target.end_byte].decode(),
+                        )
                     )
-                )
     return frozenset(references)
+
+
+def callable_definition_lines(text: str, *, path: str) -> frozenset[int]:
+    """Locate callable bodies for analysis; container classes are not a flow excerpt."""
+
+    language = detect_language(path)
+    if language not in _LANGUAGES:
+        return frozenset()
+    source_bytes = text.encode()
+    root = Parser(_LANGUAGES[language]).parse(source_bytes).root_node
+    callable_types = {
+        "function_definition",
+        "function_declaration",
+        "method_definition",
+        "method_declaration",
+        "function_item",
+    }
+    lines: set[int] = set()
+    for node in _symbol_nodes(root, language):
+        definition = (
+            node.child_by_field_name("definition") if node.type == "decorated_definition" else node
+        )
+        if definition is not None and (
+            definition.type in callable_types
+            or (definition.type == "variable_declarator" and _contains_function_value(definition))
+        ):
+            lines.add(_line_number(source_bytes, node.start_byte))
+    return frozenset(lines)
 
 
 def _contains_function_value(node: Node) -> bool:

@@ -10,15 +10,14 @@ import re
 from pathlib import PurePosixPath
 from typing import Literal
 
+from reponpc.indexing.manifests import is_dependency_manifest
+
 SourceRole = Literal["primary", "test", "example", "config", "documentation", "metadata"]
 SOURCE_ROLES = frozenset({"primary", "test", "example", "config", "documentation", "metadata"})
 _TEST_DIRECTORIES = frozenset(
     {"test", "tests", "__tests__", "spec", "specs", "fixtures", "__fixtures__"}
 )
 _EXAMPLE_DIRECTORIES = frozenset({"example", "examples", "demo", "demos", "samples"})
-_MANIFESTS = frozenset(
-    {"pyproject.toml", "package.json", "cargo.toml", "go.mod", "requirements.txt"}
-)
 _CODE_SUFFIXES = frozenset({".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".rs"})
 
 
@@ -26,10 +25,10 @@ def source_role(path: str, content: str) -> SourceRole:
     """Use exact path segments and language naming/structure, never substring 'test'."""
 
     file = PurePosixPath(path.casefold())
-    if file.suffix in {".md", ".markdown", ".rst", ".txt"} and file.name not in _MANIFESTS:
-        return "documentation"
-    if file.name in _MANIFESTS:
+    if is_dependency_manifest(path):
         return "metadata"
+    if file.suffix in {".md", ".markdown", ".rst", ".txt"}:
+        return "documentation"
     if file.suffix in _CODE_SUFFIXES:
         if set(file.parts[:-1]) & _EXAMPLE_DIRECTORIES:
             return "example"
