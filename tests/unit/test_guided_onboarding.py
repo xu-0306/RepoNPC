@@ -777,7 +777,7 @@ def test_analysis_prompt_enforces_exact_json_contract_and_server_owned_ids() -> 
     titles = inference["properties"]["title"]["properties"]
     assert titles["zh-TW"] == {"type": "string", "minLength": 1, "maxLength": 24}
     assert titles["en"] == {"type": "string", "minLength": 1, "maxLength": 80}
-    assert "`title` is a short headline" in system
+    assert "`title` is a reader question or plain headline" in system
     assert "Write `zh-TW` values in Traditional Chinese and `en` values in English" in system
     assert '"title":{"zh-TW":' in system
 

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from reponpc.admin.faq import ReviewedFaq
 from reponpc.api.public import SetupState
 from reponpc.api.visitor_ingress import _message, create_visitor_gateway_app
+from reponpc.bundles.manifest import ManifestError
 from reponpc.chat import answers
 from reponpc.chat.service import ChatDelivery, GroundedChatService
 from reponpc.i18n.catalog import translate
@@ -405,16 +406,21 @@ def test_chat_service_uses_registry_language_and_rejects_disabled_before_generat
     assert chat.calls == calls
 
 
-def test_legacy_bundle_public_response_is_unchanged_and_no_files_are_rewritten(tmp_path):
-    verified = _legacy_bundle(tmp_path / "stage")
+def test_public_response_and_files_are_preserved_when_legacy_bundle_is_rejected(tmp_path):
+    bundle = _build(tmp_path / "build", ANALYSIS_LOCALES)
+    verified = _verify(bundle.archive_path, tmp_path / "stage")
     manager, database = _manager(tmp_path)
     manager.activate(verified)
-    before = {path: path.read_bytes() for path in verified.directory.rglob("*") if path.is_file()}
     with manager.acquire_snapshot() as (_, bundle_id, directory):
         document = parse_public_profile_bytes((directory / "profile.json").read_bytes())
+        before = {path: path.read_bytes() for path in directory.parent.rglob("*") if path.is_file()}
+    assert before
+    with pytest.raises(ManifestError):
+        manager.activate(_legacy_bundle(tmp_path / "old-stage"))
+    assert manager.status().active_bundle_id == bundle_id
     with TestClient(_application(manager, database, RecordingChat(bundle_id), False)) as client:
         assert client.get("/api/public/profile").content == localized_public_profile_bytes(
-            document, ANALYSIS_LOCALES[0]
+            document, ANALYSIS_LOCALES[-1]
         )
         for tag in ANALYSIS_LOCALES:
             assert client.get(
