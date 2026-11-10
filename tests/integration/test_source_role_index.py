@@ -119,6 +119,29 @@ def test_test_only_product_still_has_analysis_evidence(tmp_path):
         reader.close()
 
 
+def test_test_product_with_readme_still_gets_implementation_coverage(tmp_path):
+    sources = {
+        "README.md": "# Contract suite\nThis product checks service contracts.\n",
+        **{
+            f"tests/test_contract_{number}.py": f"def test_contract_{number}():\n    actual = {number}\n    assert actual == {number}\n"
+            for number in range(8)
+        },
+    }
+    provider, snapshot, path = _index(tmp_path, sources)
+    reader = ReadOnlyIndex.open(path, expected_embedding=provider.identity())
+    try:
+        selected = [
+            reader.evidence(identifier)
+            for identifier in _analysis_candidates(
+                reader, snapshot, provider.embed_query(["purpose", "flow", "architecture"])
+            )
+        ]
+        assert selected[0].source_role == "documentation"
+        assert sum(record.source_role == "test" for record in selected) == 8
+    finally:
+        reader.close()
+
+
 def test_multilingual_measurement_has_no_single_line_records(tmp_path):
     result = measure(synthetic_sources(), tmp_path)
     assert result["records"] > 20

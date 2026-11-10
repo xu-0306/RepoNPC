@@ -107,7 +107,7 @@ ANALYSIS_CANDIDATES_PER_QUERY = 20
 ANALYSIS_CONTEXT_RECORDS = len(ANALYSIS_RETRIEVAL_QUESTIONS) * ANALYSIS_CANDIDATES_PER_QUERY
 ANALYSIS_RECORDS_PER_FILE = 4
 ANALYSIS_README_HEAD_CHARACTERS = 2000
-ANALYSIS_PROMPT_VERSION = "onboarding-prompt-v7-source-topics"
+ANALYSIS_PROMPT_VERSION = "onboarding-prompt-v8-test-products"
 ANALYSIS_CARD_GUIDANCE = (
     "Write cards for recruiters and HR readers with no programming background. "
     "Each card answers one reader question. Use this order when supported: "
@@ -1765,7 +1765,7 @@ def _analysis_candidates(
     core_count = sum(
         len(roles[role]) for role in ("primary", "documentation", "metadata", "config")
     )
-    supplemental_limit = max(1, core_count // 4) if core_count else ANALYSIS_CONTEXT_RECORDS
+    supplemental_limit = max(1, core_count // 4) if roles["primary"] else ANALYSIS_CONTEXT_RECORDS
     supplements = roles["example"] + roles["test"]
     selected: list[str] = []
     # A purpose citation must be numbered, not available only in the unnumbered overview.
