@@ -90,11 +90,12 @@ class AnswerSegment(BaseModel):
     kind: Literal["person", "participation", "project", "inference"]
     text: str = Field(min_length=1, max_length=4000, strict=True)
     source_ids: tuple[str, ...] = Field(min_length=1, max_length=8)
+    repository_slugs: tuple[str, ...] | None = Field(default=None, max_length=20)
 
-    @field_validator("source_ids")
+    @field_validator("source_ids", "repository_slugs")
     @classmethod
-    def unique_sources(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        if len(set(value)) != len(value):
+    def unique_sources(cls, value: tuple[str, ...] | None) -> tuple[str, ...] | None:
+        if value is not None and len(set(value)) != len(value):
             raise ValueError("segment source IDs must be unique")
         return value
 
@@ -144,6 +145,7 @@ def validate_v2_answer(
     owner_aliases: Sequence[str] = (),
     suggested_questions: Sequence[str] = (),
     site_locales: Sequence[str] = language_tags(),
+    project_slugs: Sequence[str] = (),
 ) -> ValidatedAnswer:
     """Validate the complete v2 provider output before public delivery."""
 
@@ -156,6 +158,16 @@ def validate_v2_answer(
             if isinstance(raw, str)
             else AnswerEnvelope.model_validate(raw)
         )
+        multi_project = len(project_slugs) > 1
+        if any(
+            (segment.repository_slugs is not None) != multi_project
+            or (
+                segment.repository_slugs is not None
+                and not set(segment.repository_slugs).issubset(project_slugs)
+            )
+            for segment in envelope.segments
+        ):
+            raise _EnvelopeIntegrityError("ENVELOPE_SCHEMA_INVALID")
         return _validate_v2_envelope(
             envelope,
             selected_evidence,
@@ -213,7 +225,7 @@ def _validate_v2_envelope(
 
     safe_owner = _safe_owner_name(owner_name)
     identity_terms = _identity_terms(owner_name, owner_aliases)
-    retained: list[tuple[str, str, tuple[str, ...]]] = []
+    retained: list[tuple[int, str, str, tuple[str, ...]]] = []
     discarded_reason_codes: list[str] = []
     discarded_segments: list[tuple[int, tuple[str, ...]]] = []
     for segment_index, segment in enumerate(envelope.segments):
@@ -227,13 +239,26 @@ def _validate_v2_envelope(
             kind = "person"
         text = segment.text
         reasons = _segment_drop_reasons(kind, text, evidence, safe_owner=safe_owner)
+        if segment.repository_slugs is not None and set(segment.repository_slugs) != {
+            item.repository_slug for item in evidence if item.evidence_class != "OWNER_ASSERTION"
+        }:
+            reasons = (*reasons, "PROJECT_SOURCE_MISMATCH")
         if reasons:
             discarded_segments.append((segment_index, reasons))
         for reason in reasons:
             if reason not in discarded_reason_codes:
                 discarded_reason_codes.append(reason)
         if not reasons:
-            retained.append((kind, text, source_ids))
+            retained.append((segment_index, kind, text, source_ids))
+
+    # Filtering can leave a list introduction as the final surviving paragraph.
+    while retained and unicodedata.normalize("NFKC", retained[-1][2]).rstrip().endswith(":"):
+        segment_index, _, _, _ = retained.pop()
+        reason = "INCOMPLETE_TRAILING_SEGMENT"
+        discarded_segments.append((segment_index, (reason,)))
+        if reason not in discarded_reason_codes:
+            discarded_reason_codes.append(reason)
+    discarded_segments.sort()
 
     if not retained:
         return no_match_answer(
@@ -246,7 +271,7 @@ def _validate_v2_envelope(
 
     rendered: list[str] = []
     citation_ids: list[str] = []
-    for kind, text, source_ids in retained:
+    for _, kind, text, source_ids in retained:
         rendered.append(_render_v2_segment(kind, text, source_ids, locale, safe_owner))
         for source_id in source_ids:
             if source_id not in citation_ids:

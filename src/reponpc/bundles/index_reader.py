@@ -6,9 +6,10 @@ import json
 import math
 import re
 import sqlite3
+from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
 
@@ -18,6 +19,7 @@ from reponpc.config.models import LocalesConfig
 from reponpc.domain.evidence import COMMIT_RE
 from reponpc.i18n.plan import ANALYSIS_LOCALES, require_enabled
 from reponpc.indexing.index_database import INDEX_SCHEMA_VERSION
+from reponpc.indexing.parsing import source_references
 from reponpc.indexing.source_roles import SOURCE_ROLES
 from reponpc.indexing.sources import EmbeddingIdentity
 from reponpc.retrieval.fts_query import FtsQueryMode, compile_fts_query
@@ -503,6 +505,23 @@ class ReadOnlyIndex:
                 item[0].evidence_id,
             ),
         )
+        if role_aware and filters is not None and filters.repository_slug is not None:
+            # Keep the strongest query matches, then supply cross-file project context.
+            overview = self._project_overview(filters)
+            represented = {item.source_role for item, _ in adjusted[:3]}
+            specialized = []
+            for item in adjusted[3:final_limit]:
+                role = item[0].source_role
+                if role in {"test", "example"} and role not in represented:
+                    specialized.append(item)
+                    represented.add(role)
+            adjusted = [
+                *adjusted[:3],
+                *((item, 0.0) for item in overview if item.source_role == "primary"),
+                *specialized,
+                *((item, 0.0) for item in overview if item.source_role != "primary"),
+                *adjusted[3:],
+            ]
         selected: list[str] = []
         ranges: list[IndexedEvidence] = []
         repository_counts: dict[str, int] = {}
@@ -522,6 +541,73 @@ class ReadOnlyIndex:
             if len(selected) == final_limit:
                 break
         return selected
+
+    def _project_overview(self, filters: RetrievalFilters) -> list[IndexedEvidence]:
+        """Select bounded file heads using indexed roles and static module connections."""
+        rows = self._connection.execute(
+            """
+            SELECT e.evidence_id, s.path, e.symbol, e.start_line
+            FROM evidence e JOIN sources s ON s.source_id = e.source_id
+            JOIN repositories r ON r.repo_id = s.repo_id
+            WHERE r.slug = ? AND e.evidence_class = 'REPOSITORY_FACT'
+            ORDER BY s.path, e.start_line, e.evidence_id
+            """,
+            (filters.repository_slug,),
+        ).fetchall()
+        definitions: dict[str, set[str]] = defaultdict(set)
+        symbol_counts: Counter[str] = Counter()
+        heads: dict[str, IndexedEvidence] = {}
+        for row in rows:
+            path = str(row["path"])
+            definitions[PurePosixPath(path).stem].add(path)
+            if row["symbol"]:
+                definitions[str(row["symbol"])].add(path)
+                symbol_counts[path] += 1
+            if row["start_line"] != 1 or path in heads:
+                continue
+            evidence = self.evidence(str(row["evidence_id"]))
+            if (
+                evidence is not None
+                and self._matches_filters(evidence, filters)
+                and _source_category(evidence) in self.retrieval_policy["enabled_sources"]
+                and float(self.retrieval_policy["source_weights"][_source_category(evidence)]) > 0
+            ):
+                heads[path] = evidence
+        primary = {path: item for path, item in heads.items() if item.source_role == "primary"}
+        links = {
+            path: {
+                target
+                for name in source_references(item.content, path=path)
+                for target in definitions.get(name, ())
+                if target in primary and target != path
+            }
+            for path, item in primary.items()
+        }
+        incoming = Counter(target for targets in links.values() for target in targets)
+        ordered = sorted(
+            primary,
+            key=lambda path: (-len(links[path]) - incoming[path], -symbol_counts[path], path),
+        )
+        result = [primary[path] for path in ordered[:2]]
+        primary_depth = min((len(PurePosixPath(path).parts) for path in primary), default=1)
+        for roles in ({"metadata", "config"}, {"documentation"}):
+            candidates = [
+                item
+                for item in heads.values()
+                if item.source_role in roles
+                and (
+                    item.source_role == "documentation"
+                    or len(PurePosixPath(item.path).parts) <= primary_depth
+                )
+            ]
+            if candidates:
+                result.append(
+                    min(
+                        candidates,
+                        key=lambda item: (len(PurePosixPath(item.path).parts), item.path),
+                    )
+                )
+        return result
 
     def pack_context(
         self,

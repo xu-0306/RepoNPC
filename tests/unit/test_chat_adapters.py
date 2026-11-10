@@ -486,7 +486,14 @@ def test_openai_adapter_consumes_frozen_failure_fixtures_without_reflection(
 
 @pytest.mark.parametrize("adapter", ["ollama", "openai_compatible", "responses"])
 @pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.parametrize("schema_factory", [_answer_schema, _analysis_response_schema])
+@pytest.mark.parametrize(
+    "schema_factory",
+    [
+        _answer_schema,
+        _analysis_response_schema,
+        lambda ids: _answer_schema(ids, ("fiction/copper-garden", "fiction/tide-clock")),
+    ],
+)
 def test_request_local_enum_passes_through_structured_output_unchanged(
     adapter: str, stream: bool, schema_factory
 ) -> None:

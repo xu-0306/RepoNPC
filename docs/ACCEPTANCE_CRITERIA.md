@@ -1424,6 +1424,16 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
   Synthetic vectors isolate policy behavior; they do not satisfy AC-009's production
   retrieval, semantic-language quality or performance benchmark.
 
+### AC-107 - Project overview sources and complete, project-consistent answers
+
+**Maps to:** FR-005/006/007/008/009/010/011/012/013/043/044, NFR-001/002/006/007/008/011/014, ADR-091 (2026-11-11).
+
+- Project-filtered questions keep their first three relevance matches and offer bounded, deterministically ordered primary/dependency/documentation heads from existing indexed facts. Synthetic Rust/Go projects with different names, sizes, tests and examples prove cross-file overview coverage, source/filter/weight restrictions, deterministic ties and unchanged packing ceilings. Comparisons retain both projects, using a single query embedding and generation; test/example retrieval remains available.
+- Record four real-bundle projects' technology/structure top-eight paths and roles before/after, plus test/example/comparison controls, using identical locally computed query vectors. Preserve the leading query window's best test/example representative per role after primary heads and before metadata/documentation additions, including a synthetic lower-ranked test/example control. This diagnostic does not replace AC-009 or establish real-model answer quality.
+- In a multi-project answer, matching segment declarations/citations pass; a one-sided or wrong-project citation drops only the failing segment and records private `PROJECT_SOURCE_MISMATCH`. Unknown, missing and duplicate declarations reject the envelope. Single-project schema/behavior, all-dropped no-match, markup/unselected-ID rejection and owner/person safeguards remain unchanged. Diagnostics never expose text, slugs or raw provider output to visitors or logs.
+- Every language receives the self-contained-segment instruction. English/CJK/fullwidth-colon tests remove terminal list introductions after filtering, preserve complete lists/internal colons/question marks/periods, retain earlier citations and preserve all-dropped behavior. A period-ended promise is a documented semantic limit, requiring EXAMPLE/EXAMPLEEN real-model review rather than a keyword detector.
+- Abbreviated comparison projects use unique delimiter-bounded bundle-name prefixes; exact-name precedence, ambiguous prefixes, partial-word negatives and bilingual comparisons retain both projects/citations and one embedding/generation. Every site language receives the purpose-first, concise technology/use and precise-engineering guidance. Real-model F4/T1/T1EN/C3/C4/X2/EXAMPLE/EXAMPLEEN/L6, six-round follow-ups, plan-attribution and personal-data refusals remain required reruns.
+
 ### AC-108 - Every batch-locked onboarding step offers cancellation (2026-11-11)
 
 **Maps to:** FR-025/033, NFR-002/003/009; supplements AC-040/044/046.

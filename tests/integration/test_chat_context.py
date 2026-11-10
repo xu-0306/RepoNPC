@@ -1,5 +1,6 @@
 """Offline follow-up, comparison and bounded-history regression coverage."""
 
+import re
 from dataclasses import replace
 
 import numpy as np
@@ -66,6 +67,12 @@ class ContextChat(ProjectChat):
         ids = response_schema["properties"]["segments"]["items"]["properties"]["source_ids"][
             "items"
         ].get("enum", [])
+        scoped = (
+            "repository_slugs" in response_schema["properties"]["segments"]["items"]["properties"]
+        )
+        repositories = dict(
+            re.findall(r"\[UNTRUSTED DATA (S\d+) [^\n]*?repository=(\S+)", messages[0].content)
+        )
         return ProviderResult(
             {
                 "segments": []
@@ -75,6 +82,7 @@ class ContextChat(ProjectChat):
                         "kind": "project",
                         "text": f"Project {n} has a reader and a writer.",
                         "source_ids": [key],
+                        **({"repository_slugs": [repositories[key]]} if scoped else {}),
                     }
                     for n, key in enumerate(ids)
                 ],
@@ -107,6 +115,7 @@ def _service():
     [
         "Compare river-tools with orbit: how do their main parts work?",
         "比較 orbit 與 river-tools 的用途及架構。",
+        "Compare river with orbit: how do their main parts work?",
     ],
 )
 def test_comparison_keeps_both_projects_with_one_embedding(message):
@@ -195,6 +204,16 @@ def test_project_names_come_from_bundle_with_identifier_boundaries_and_ambiguity
     assert _mentioned_projects("ink", slugs) == ()
     assert _mentioned_projects("orbit. orbit.extra", slugs) == ("two/orbit",)
     assert _mentioned_projects("比較one/ink與ORBIT", slugs) == ("one/ink", "two/orbit")
+
+
+def test_project_prefixes_are_data_derived_unambiguous_and_delimiter_bounded():
+    slugs = ("fiction/copper-garden-control", "fiction/tide_clock", "other/copper-tools")
+    assert _mentioned_projects("COPPER-GARDEN and tide", slugs) == slugs[:2]
+    assert _mentioned_projects("copper", slugs) == ()
+    assert _mentioned_projects("cop copp tidewater tide.extra", slugs) == ()
+    assert _mentioned_projects("copper-garden-extra tide_more", slugs) == ()
+    # An exact project name wins over another project's partial name.
+    assert _mentioned_projects("copper", (*slugs, "separate/copper")) == ("separate/copper",)
 
 
 @pytest.mark.parametrize("all_large", [False, True])
