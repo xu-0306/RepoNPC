@@ -1396,3 +1396,30 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Verification:** `test_profile_readme.py`, `GitHubShareGuide.test.tsx`,
   `PagesSharePanel.test.tsx`, `GuidedOnboardingView.test.tsx`,
   `LocalPublishingWorkspace.actions.test.tsx` and isolated browser measurements.
+
+### AC-105 - Chat uses source roles without losing relevant tests or project coverage
+
+**Maps to:** FR-005/006/007/008/012, NFR-001/002/003/006/011, ADR-087 (2026-11-10).
+
+- **Given** the same offline schema-3 index containing two projects, implementation,
+  README, dependency records, tests and examples,
+- **When** technology questions run in Traditional Chinese, English and the other
+  registered site languages,
+- **Then** the first four candidates include implementation and README/dependency
+  evidence, instead of only tests. Record the test proportion in the first eight
+  results with the chat prior disabled/enabled, using identical data, vectors and
+  source/configuration weights; the supplement-heavy fixture's proportion decreases.
+  Test/example queries still retrieve their matching role near the front. The
+  per-project semantic margin removes supplement discounts for relevant candidates;
+  a disabled vector channel cannot supply that exemption. No keyword-intent list or
+  extra embedding/generation request is introduced.
+- Equal scores use deterministic evidence-ID ordering. Unknown helper roles remain
+  neutral and safe; test/example-only candidates remain available. Invalid stored
+  roles and old schemas retain their existing rejection behavior. A comparison
+  preserves sources and citations for both named projects within the final record
+  and context ceilings, using one embedding and one generation. Existing packing,
+  trust-boundary, no-fallback and analysis assertions remain unchanged.
+- **Verification:** `test_source_role_retrieval.py`, `test_retrieval_policy.py`,
+  `test_chat_context.py`, `test_source_role_index.py` and existing chat security suites.
+  Synthetic vectors isolate policy behavior; they do not satisfy AC-009's production
+  retrieval, semantic-language quality or performance benchmark.

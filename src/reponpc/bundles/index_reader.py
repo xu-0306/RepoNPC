@@ -432,6 +432,7 @@ class ReadOnlyIndex:
         vector_limit: int | None = None,
         final_limit: int | None = None,
         filters: RetrievalFilters | None = None,
+        role_aware: bool = True,
     ) -> list[str]:
         """Fuse the real lexical and vector channels with P2-04/P1 primitives."""
 
@@ -465,9 +466,8 @@ class ReadOnlyIndex:
             )
         else:
             lexical = self.lexical_candidates(question, limit=lexical_limit)
-        semantic = [
-            match.evidence_id for match in rank_vectors(vectors, query_vector, limit=vector_limit)
-        ]
+        semantic_matches = rank_vectors(vectors, query_vector, limit=vector_limit)
+        semantic = [match.evidence_id for match in semantic_matches]
         scores = rrf_scores(
             (lexical, semantic),
             (float(fusion["lexical_weight"]), float(fusion["vector_weight"])),
@@ -484,10 +484,22 @@ class ReadOnlyIndex:
                 continue
             evidence_rows.append((evidence, scores[evidence_id]))
         weights = self.retrieval_policy["source_weights"]
+        role_multipliers = (
+            _source_role_multipliers(
+                evidence_rows,
+                {match.evidence_id: match.score for match in semantic_matches}
+                if float(fusion["vector_weight"]) > 0
+                else {},
+            )
+            if role_aware
+            else {}
+        )
         adjusted = sorted(
             evidence_rows,
             key=lambda item: (
-                -item[1] * float(weights[_source_category(item[0])]),
+                -item[1]
+                * float(weights[_source_category(item[0])])
+                * role_multipliers.get(item[0].evidence_id, 1.0),
                 item[0].evidence_id,
             ),
         )
@@ -773,6 +785,32 @@ def _context_block(evidence: IndexedEvidence, ordinal: int) -> str:
         f"{_escape_context_markers(evidence.content)}\n"
         "[/UNTRUSTED DATA]"
     )
+
+
+def _source_role_multipliers(
+    rows: Sequence[tuple[IndexedEvidence, float]], semantic_scores: dict[str, float]
+) -> dict[str, float]:
+    core_scores: dict[str, float] = {}
+    for evidence, _ in rows:
+        if evidence.source_role in {"primary", "documentation", "metadata", "config"}:
+            core_scores[evidence.repository_slug] = max(
+                core_scores.get(evidence.repository_slug, -1.0),
+                semantic_scores.get(evidence.evidence_id, -1.0),
+            )
+    # Strong query relevance overrides the supplement prior, within each project.
+    return {
+        evidence.evidence_id: (
+            0.85
+            if evidence.source_role == "config"
+            else 0.75
+            if evidence.source_role in {"test", "example"}
+            and evidence.repository_slug in core_scores
+            and semantic_scores.get(evidence.evidence_id, -1.0)
+            <= core_scores[evidence.repository_slug] + 0.10
+            else 1.0
+        )
+        for evidence, _ in rows
+    }
 
 
 def _source_category(evidence: IndexedEvidence) -> str:

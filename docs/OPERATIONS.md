@@ -601,6 +601,8 @@ Recovery order: restore secrets with correct permissions, restore/verify runtime
 
 **2026-11-10 index migration (ADR-087):** Index schema 3 adds mandatory per-record source roles and new complete-section chunking. Rebuild selected repositories and prepare/verify a new local bundle before activation. Schema 1/2 bundles and old analysis-result identities are incompatible; never edit an immutable SQLite file to relabel it as version 3. A failed candidate retains the compatible current/previous bundle. If startup has only old bundles, setup remains unavailable until rebuilding; retained historical files are not deleted. Runtime SQLite and public YAML/profile schemas do not change. Unchanged passage vectors may still be reused by their exact content/embedding key.
 
+**2026-11-10 H integration (ADR-087/088):** The completed archive-topics path uses index-content identity `p2-02-v4-batch-topics`; rebuild publication bundles to include topics supplied by fresh REST metadata. Durable resolution cache hits continue to omit optional topics, consistently from both index content and bundle identity; wait for the existing two-hour cache expiry if a fresh metadata snapshot is needed. Do not relabel or mutate retained bundles. Chat role ordering uses existing schema-3 records immediately; it adds no runtime database migration, provider call or persisted answer cache. Analysis keeps its existing v8 prompt and independent role selection.
+
 If your `.env` still contains `REPONPC_CONFIG_REPOSITORY` or `REPONPC_INDEX_MANIFEST_URL`, delete those lines (ADR-071). The other removed names are listed in [legacy/README.md](../legacy/README.md#existing-env-migration).
 
 The Windows onedir build and Inno Setup recipe are documented in

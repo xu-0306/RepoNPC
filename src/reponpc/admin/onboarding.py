@@ -1686,6 +1686,7 @@ def _analysis_candidates(
         for evidence_id in reader.hybrid_candidates(
             question,
             query_vector=vector,
+            role_aware=False,  # Analysis applies its own per-file role selection below.
             filters=RetrievalFilters(
                 repository_slug=snapshot.slug, evidence_class="REPOSITORY_FACT"
             ),
