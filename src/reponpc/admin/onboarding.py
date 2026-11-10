@@ -46,7 +46,7 @@ from reponpc.indexing.github import (
     normalize_github_repository,
 )
 from reponpc.indexing.index_database import IndexBuildError, IndexDatabaseBuilder
-from reponpc.indexing.parsing import top_level_definition_lines
+from reponpc.indexing.parsing import source_references, top_level_definition_lines
 from reponpc.indexing.passage_cache import PassageVectorCache
 from reponpc.indexing.sources import (
     EmbeddingIdentity,
@@ -106,7 +106,7 @@ ANALYSIS_CANDIDATES_PER_QUERY = 20
 ANALYSIS_CONTEXT_RECORDS = len(ANALYSIS_RETRIEVAL_QUESTIONS) * ANALYSIS_CANDIDATES_PER_QUERY
 ANALYSIS_RECORDS_PER_FILE = 4
 ANALYSIS_README_HEAD_CHARACTERS = 2000
-ANALYSIS_PROMPT_VERSION = "onboarding-prompt-v4"
+ANALYSIS_PROMPT_VERSION = "onboarding-prompt-v5-source-roles"
 ANALYSIS_OUTPUT_SCHEMA_VERSION = "analysis-schema-v4"
 ANALYSIS_VALIDATION_VERSION = "validation-v2"
 ANALYSIS_OUTPUT_POLICY_VERSION = "analysis-output-policy-v2-reasoning-on"
@@ -115,7 +115,8 @@ ANALYSIS_TERMINATION_VALIDATION_VERSION = "finish-reason-length-reject-v1"
 _ANALYSIS_CONTEXT_SAFETY_MARGIN_TOKENS = 256
 _CONTRIBUTION_CONTEXT_SAFETY_MARGIN_TOKENS = 256
 _DEFAULT_INCLUDE_PATTERNS = (
-    "README.md",
+    "*.md",
+    "*.markdown",
     "docs/**",
     "src/**",
     "apps/**",
@@ -1648,13 +1649,79 @@ def _analysis_candidates(
             if evidence is not None:
                 files.setdefault(path, []).append(evidence)
     for path, records in files.items():
-        records.sort(key=lambda record: record.start_line not in top_lines.get(path, ()))
-    return [
+        records.sort(
+            key=lambda record: (
+                record.start_line != 1,
+                record.start_line not in top_lines.get(path, ()),
+            )
+        )
+    # Root documentation and dependency headers precede implementation; tests stay searchable.
+    paths = sorted(
+        files,
+        key=lambda path: (
+            0 if files[path][0].source_role == "documentation" and "/" not in path else 1,
+            0 if path.rsplit("/", 1)[-1].casefold().startswith("readme") else 1,
+            path,
+        ),
+    )
+    primary_paths = [path for path in paths if files[path][0].source_role == "primary"]
+    definitions: dict[str, set[str]] = {}
+    for path in primary_paths:
+        for name in (Path(path).stem, *(record.symbol for record in files[path] if record.symbol)):
+            definitions.setdefault(name, set()).add(path)
+    dependencies = {}
+    for blob in snapshot.blobs:
+        if blob.path in primary_paths and blob.content is not None:
+            dependencies[blob.path] = {
+                target
+                for name in source_references(blob.content.decode("utf-8"), path=blob.path)
+                for target in definitions.get(name, ())
+                if target != blob.path
+            }
+    referenced_paths = set().union(*dependencies.values()) if dependencies else set()
+    pending = [path for path in primary_paths if path not in referenced_paths]
+    ordered_primary: list[str] = []
+    while pending:
+        path = pending.pop(0)
+        if path in ordered_primary:
+            continue
+        ordered_primary.append(path)
+        pending.extend(sorted(dependencies.get(path, ())))
+    ordered_primary.extend(path for path in primary_paths if path not in ordered_primary)
+    paths = [path for path in paths if path not in primary_paths] + ordered_primary
+    roles: dict[str, list[str]] = {
+        role: [] for role in ("primary", "documentation", "metadata", "config", "example", "test")
+    }
+    for identifier in [
         records[round_number].evidence_id
         for round_number in range(ANALYSIS_RECORDS_PER_FILE)
-        for records in files.values()
+        for path in paths
+        for records in (files[path],)
         if len(records) > round_number
-    ][:ANALYSIS_CONTEXT_RECORDS]
+    ]:
+        evidence = reader.evidence(identifier)
+        if evidence is not None:
+            roles[evidence.source_role].append(identifier)
+    core_count = sum(
+        len(roles[role]) for role in ("primary", "documentation", "metadata", "config")
+    )
+    supplemental_limit = max(1, core_count // 4) if core_count else ANALYSIS_CONTEXT_RECORDS
+    supplements = roles["example"] + roles["test"]
+    selected: list[str] = []
+    # A purpose citation must be numbered, not available only in the unnumbered overview.
+    for path in paths:
+        if "/" not in path and files[path][0].source_role == "documentation":
+            first = min(files[path], key=lambda record: record.start_line)
+            selected.append(first.evidence_id)
+            if len(selected) == 2:
+                break
+    for role in ("primary", "documentation", "metadata", "config"):
+        roles[role] = [identifier for identifier in roles[role] if identifier not in selected]
+    while any(roles[role] for role in ("primary", "documentation", "metadata", "config")):
+        for role, weight in (("primary", 4), ("documentation", 2), ("metadata", 1), ("config", 1)):
+            selected.extend(roles[role][:weight])
+            del roles[role][:weight]
+    return (selected + supplements[:supplemental_limit])[:ANALYSIS_CONTEXT_RECORDS]
 
 
 def _pack_analysis_context(
@@ -1669,7 +1736,25 @@ def _pack_analysis_context(
             token_counter=text_context_cost,
         )
         if evidence_id in candidate.evidence_ids:
-            packed = candidate
+            source_context = {}
+            for ordinal, identifier in enumerate(candidate.evidence_ids, 1):
+                evidence = reader.evidence(identifier)
+                if evidence is not None:
+                    source_context[f"S{ordinal}"] = {
+                        "source_role": evidence.source_role,
+                        "parent_signature": _prompt_text(
+                            str(evidence.metadata.get("parent_signature", ""))
+                        ),
+                    }
+            text = (
+                candidate.text
+                + "\n[UNTRUSTED SOURCE CONTEXT]\n"
+                + json.dumps(source_context, ensure_ascii=False, separators=(",", ":"))
+                + "\n[/UNTRUSTED SOURCE CONTEXT]"
+            )
+            count = text_context_cost(text)
+            if count <= budget:
+                packed = PackedContext(text, candidate.evidence_ids, count)
     return packed
 
 
@@ -1730,6 +1815,10 @@ def _analysis_messages(
             "Put the project's purpose first, then its main flow and design tradeoffs. "
             "File sizes, line numbers, and counts alone are not inferences. "
             "Do not invent an inference when the evidence does not support it. "
+            "Use product documentation and primary implementation as the main support; test "
+            "and example sources supplement them. If the product itself consists of tests or "
+            "examples, explain that supported purpose instead. Source roles and static imports "
+            "do not prove that a feature or dependency is active. "
             "Return exactly one JSON object and nothing else: no Markdown, code fence, preface, "
             "commentary, or trailing text. The only top-level property is `inferences`, an array "
             "of at most 6 objects. Each object has exactly `title`, `statement`, and "

@@ -1,4 +1,4 @@
-"""Read-only index consumer for schema versions 1 and 2."""
+"""Read-only index consumer for schema version 3."""
 
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ import numpy as np
 from reponpc.config.models import LocalesConfig
 from reponpc.domain.evidence import COMMIT_RE
 from reponpc.i18n.plan import ANALYSIS_LOCALES, require_enabled
+from reponpc.indexing.index_database import INDEX_SCHEMA_VERSION
+from reponpc.indexing.source_roles import SOURCE_ROLES
 from reponpc.indexing.sources import EmbeddingIdentity
 from reponpc.retrieval.fts_query import FtsQueryMode, compile_fts_query
 from reponpc.retrieval.rrf import fuse_rankings, rrf_scores
@@ -47,6 +49,7 @@ class IndexedEvidence:
     content: str
     language: str | None
     metadata: dict[str, object]
+    source_role: str = "primary"
 
     @property
     def github_permalink(self) -> str:
@@ -156,7 +159,7 @@ class ReadOnlyIndex:
         return {str(row[0]): str(row[1]) for row in rows}
 
     def validate_repository_summaries(self, expected: dict[str, dict[str, str]]) -> None:
-        if self.index_schema_version == 2:
+        if self.index_schema_version >= 2:
             columns = self._connection.execute("PRAGMA table_info(repository_summaries)").fetchall()
             if [(row[1], row[5]) for row in columns if row[5]] != [
                 ("repository_id", 1),
@@ -222,7 +225,7 @@ class ReadOnlyIndex:
             """
             SELECT e.evidence_id, e.evidence_class, r.slug, r.commit_sha, s.path,
                    e.start_line, e.end_line, e.title, e.symbol, e.content, e.language,
-                   e.metadata_json
+                   e.metadata_json, e.source_role
             FROM evidence AS e
             JOIN sources AS s ON s.source_id = e.source_id
             JOIN repositories AS r ON r.repo_id = s.repo_id
@@ -606,7 +609,7 @@ class ReadOnlyIndex:
             str(row["key"]): str(row["value"])
             for row in connection.execute("SELECT key, value FROM bundle_meta")
         }
-        if values.get("index_schema_version") not in {"1", "2"}:
+        if values.get("index_schema_version") != str(INDEX_SCHEMA_VERSION):
             raise IndexReadError("index_schema_incompatible")
         raw_value = values.get("embedding")
         if raw_value is None:
@@ -632,7 +635,12 @@ class ReadOnlyIndex:
     @staticmethod
     def _validate_query_schema(connection: sqlite3.Connection) -> None:
         try:
-            connection.execute("SELECT evidence_id FROM evidence LIMIT 1").fetchone()
+            connection.execute("SELECT evidence_id, source_role FROM evidence LIMIT 1").fetchone()
+            if any(
+                row[0] not in SOURCE_ROLES
+                for row in connection.execute("SELECT DISTINCT source_role FROM evidence")
+            ):
+                raise IndexReadError("index_schema_incompatible")
             connection.execute("SELECT evidence_id FROM evidence_fts_terms LIMIT 1").fetchone()
             connection.execute("SELECT evidence_id FROM evidence_fts_trigram LIMIT 1").fetchone()
         except sqlite3.Error as exc:
@@ -749,4 +757,5 @@ def _evidence_from_row(row: sqlite3.Row) -> IndexedEvidence:
         content=str(row["content"]),
         language=str(row["language"]) if row["language"] is not None else None,
         metadata=metadata,
+        source_role=str(row["source_role"]),
     )

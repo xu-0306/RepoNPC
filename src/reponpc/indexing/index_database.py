@@ -1,4 +1,4 @@
-"""Deterministic schema-v2 immutable index creation.
+"""Deterministic schema-v3 immutable index creation.
 
 The builder is the first real consumer of the P2 exclusion/parser primitives.
 It accepts only already-resolved repository snapshots, writes a fresh SQLite
@@ -27,6 +27,7 @@ from reponpc.indexing.exclusions import (
 )
 from reponpc.indexing.parsing import ChunkCandidate, chunk_source
 from reponpc.indexing.passage_cache import PassageVectorCache
+from reponpc.indexing.source_roles import source_role
 from reponpc.indexing.sources import (
     EmbeddingIdentity,
     EmbeddingProvider,
@@ -37,7 +38,7 @@ from reponpc.indexing.sources import (
 )
 from reponpc.retrieval.vector import validate_vector_matrix
 
-INDEX_SCHEMA_VERSION: Final = 2
+INDEX_SCHEMA_VERSION: Final = 3
 APPLICATION_COMPATIBILITY: Final = {"minimum": "1.0.0", "maximum_exclusive": "2.0.0"}
 _MAX_EMBEDDING_BATCH_ITEMS: Final = 16
 _EMBEDDING_RESPONSE_BUDGET_BYTES: Final = 1_500_000
@@ -114,7 +115,7 @@ class RepositoryEvidenceCollection:
 
 
 def create_schema(connection: sqlite3.Connection) -> None:
-    """Create exactly the required schema-v2 logical tables and FTS channels."""
+    """Create the required schema-v3 logical tables and FTS channels."""
 
     connection.executescript(
         """
@@ -149,6 +150,8 @@ def create_schema(connection: sqlite3.Connection) -> None:
           evidence_id TEXT PRIMARY KEY,
           evidence_class TEXT NOT NULL CHECK(evidence_class IN
             ('OWNER_ASSERTION','REPOSITORY_FACT','PARTICIPATION','MODEL_INFERENCE')),
+          source_role TEXT NOT NULL CHECK(source_role IN
+            ('primary','test','example','config','documentation','metadata')),
           source_id INTEGER NOT NULL REFERENCES sources(source_id),
           owner_claim_id TEXT,
           title TEXT,
@@ -204,7 +207,7 @@ class IndexDatabaseBuilder:
         repositories: Iterable[ResolvedRepository],
         output_path: Path,
     ) -> IndexBuildResult:
-        """Write and verify a fresh schema-v1 SQLite index atomically."""
+        """Write and verify a fresh schema-v3 SQLite index atomically."""
 
         self._validate_embedding_contract(config)
         snapshots = self._validate_snapshots(config, repositories)
@@ -527,13 +530,19 @@ class IndexDatabaseBuilder:
         connection.execute(
             """
             INSERT INTO evidence(
-              evidence_id, evidence_class, source_id, owner_claim_id, title, symbol,
+              evidence_id, evidence_class, source_role, source_id, owner_claim_id, title, symbol,
               content, start_line, end_line, language, metadata_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 evidence.evidence_id,
                 evidence.evidence_class.value,
+                evidence.metadata.get(
+                    "source_role",
+                    "config"
+                    if evidence.evidence_class == EvidenceClass.OWNER_ASSERTION
+                    else "metadata",
+                ),
                 source_id,
                 evidence.owner_claim_id,
                 evidence.title,
@@ -712,7 +721,7 @@ def collect_repository_evidence(
         corpus_bytes += blob.size_bytes
         language = _language_for_path(blob.path)
         evidence = tuple(
-            _candidate_evidence(snapshot, blob.path, candidate)
+            _candidate_evidence(snapshot, blob.path, candidate, decoded)
             for candidate in chunk_source(
                 decoded,
                 path=blob.path,
@@ -819,6 +828,7 @@ def _candidate_evidence(
     snapshot: ResolvedRepository,
     path: str,
     candidate: ChunkCandidate,
+    source_content: str,
 ) -> EvidenceRecord:
     return EvidenceRecord(
         evidence_class=EvidenceClass.REPOSITORY_FACT,
@@ -831,7 +841,15 @@ def _candidate_evidence(
         title=candidate.symbol,
         symbol=candidate.symbol,
         language=candidate.language,
-        metadata={"source_type": _source_type(path)},
+        metadata={
+            "source_type": _source_type(path),
+            "source_role": source_role(path, source_content),
+            **(
+                {"parent_signature": candidate.parent_signature}
+                if candidate.parent_signature
+                else {}
+            ),
+        },
     )
 
 

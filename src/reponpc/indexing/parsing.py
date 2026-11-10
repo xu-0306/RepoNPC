@@ -41,6 +41,7 @@ class ChunkCandidate:
     content: str
     language: SourceLanguage
     symbol: str | None = None
+    parent_signature: str | None = None
 
 
 _PATH_LANGUAGES: Final[dict[str, SourceLanguage]] = {
@@ -142,9 +143,9 @@ def chunk_source(
 
     language = detect_language(path)
     if language == "markdown":
-        return _markdown_candidates(normalized, max_lines, max_characters, overlap_lines)
-    if language == "text":
-        return _fallback_candidates(
+        candidates = _markdown_candidates(normalized, max_lines, max_characters, overlap_lines)
+    elif language == "text":
+        candidates = _fallback_candidates(
             normalized,
             language="text",
             base_line=1,
@@ -152,12 +153,16 @@ def chunk_source(
             max_characters=max_characters,
             overlap_lines=overlap_lines,
         )
-    return _syntax_candidates(
-        normalized,
-        language=language,
-        max_lines=max_lines,
-        max_characters=max_characters,
-        overlap_lines=overlap_lines,
+    else:
+        candidates = _syntax_candidates(
+            normalized,
+            language=language,
+            max_lines=max_lines,
+            max_characters=max_characters,
+            overlap_lines=overlap_lines,
+        )
+    return _deduplicate_candidates(
+        _expand_single_lines(candidates, normalized, max_lines, max_characters)
     )
 
 
@@ -172,7 +177,12 @@ def _syntax_candidates(
     parser = Parser(_LANGUAGES[language])
     source_bytes = text.encode("utf-8")
     root = parser.parse(source_bytes).root_node
-    nodes = _symbol_nodes(root, language)
+    nodes = []
+    end_byte = 0
+    for node in _symbol_nodes(root, language):
+        if node.start_byte >= end_byte:
+            nodes.append(node)
+            end_byte = node.end_byte
     if not nodes:
         return _fallback_candidates(
             text,
@@ -184,12 +194,39 @@ def _syntax_candidates(
         )
 
     candidates: list[ChunkCandidate] = []
+    lines = text.removesuffix("\n").split("\n")
+    cursor = 1
     for node in nodes:
+        start_line = _line_number(source_bytes, node.start_byte)
+        end_line = _line_number(source_bytes, node.end_byte - 1)
+        if start_line > cursor:
+            candidates.extend(
+                _fallback_candidates(
+                    "\n".join(lines[cursor - 1 : start_line - 1]) + "\n",
+                    language=language,
+                    base_line=cursor,
+                    max_lines=max_lines,
+                    max_characters=max_characters,
+                    overlap_lines=overlap_lines,
+                )
+            )
         candidates.extend(
             _node_candidates(
                 node,
                 source_bytes=source_bytes,
                 language=language,
+                max_lines=max_lines,
+                max_characters=max_characters,
+                overlap_lines=overlap_lines,
+            )
+        )
+        cursor = end_line + 1
+    if cursor <= len(lines):
+        candidates.extend(
+            _fallback_candidates(
+                "\n".join(lines[cursor - 1 :]),
+                language=language,
+                base_line=cursor,
                 max_lines=max_lines,
                 max_characters=max_characters,
                 overlap_lines=overlap_lines,
@@ -234,6 +271,39 @@ def top_level_definition_lines(text: str, *, path: str) -> frozenset[int]:
     return frozenset(lines)
 
 
+def source_references(text: str, *, path: str) -> frozenset[str]:
+    """Read import/call identifiers for bounded, static analysis ordering; execute nothing."""
+
+    language = detect_language(path)
+    if language not in _LANGUAGES:
+        return frozenset()
+    source_bytes = text.encode()
+    root = Parser(_LANGUAGES[language]).parse(source_bytes).root_node
+    references: set[str] = set()
+    for node in _descendants(root):
+        if node.type in {
+            "import_statement",
+            "import_from_statement",
+            "import_declaration",
+            "import_spec",
+            "use_declaration",
+            "call",
+            "call_expression",
+        }:
+            target = (
+                node.child_by_field_name("function")
+                if node.type in {"call", "call_expression"}
+                else node
+            )
+            if target is not None:
+                references.update(
+                    re.findall(
+                        r"[A-Za-z_]\w*", source_bytes[target.start_byte : target.end_byte].decode()
+                    )
+                )
+    return frozenset(references)
+
+
 def _contains_function_value(node: Node) -> bool:
     return any(
         descendant.type in {"arrow_function", "function", "function_expression"}
@@ -258,69 +328,37 @@ def _node_candidates(
     max_characters: int,
     overlap_lines: int,
 ) -> list[ChunkCandidate]:
-    content = source_bytes[node.start_byte : node.end_byte].decode("utf-8")
+    start_byte = source_bytes.rfind(b"\n", 0, node.start_byte) + 1
+    next_newline = source_bytes.find(b"\n", node.end_byte)
+    end_byte = next_newline if next_newline >= 0 else len(source_bytes)
+    content = source_bytes[start_byte:end_byte].decode("utf-8")
     symbol = _node_symbol(node, source_bytes)
     if _within_bounds(content, max_lines=max_lines, max_characters=max_characters):
-        return [_candidate(source_bytes, node.start_byte, node.end_byte, language, symbol)]
+        return [_candidate(source_bytes, start_byte, end_byte, language, symbol)]
 
-    useful_children = [
-        child
-        for child in node.named_children
-        if (child.start_byte, child.end_byte) != (node.start_byte, node.end_byte)
-    ]
-    if not useful_children:
-        return _fallback_slice_candidates(
+    body = node.child_by_field_name("body")
+    signature_end = (
+        body.start_byte
+        if body is not None
+        else node.start_byte + len(content.split("\n")[0].encode())
+    )
+    signature = (
+        source_bytes[node.start_byte : signature_end].decode("utf-8").strip()[:max_characters]
+    )
+    # Keep exact contiguous source lines; parent context is metadata, never forged source text.
+    return [
+        ChunkCandidate(chunk.start_line, chunk.end_line, chunk.content, language, symbol, signature)
+        for chunk in _fallback_slice_candidates(
             source_bytes,
-            node.start_byte,
-            node.end_byte,
+            start_byte,
+            end_byte,
             language=language,
             symbol=symbol,
             max_lines=max_lines,
             max_characters=max_characters,
             overlap_lines=overlap_lines,
         )
-
-    candidates: list[ChunkCandidate] = []
-    cursor = node.start_byte
-    for child in useful_children:
-        if cursor < child.start_byte:
-            candidates.extend(
-                _fallback_slice_candidates(
-                    source_bytes,
-                    cursor,
-                    child.start_byte,
-                    language=language,
-                    symbol=symbol,
-                    max_lines=max_lines,
-                    max_characters=max_characters,
-                    overlap_lines=overlap_lines,
-                )
-            )
-        candidates.extend(
-            _node_candidates(
-                child,
-                source_bytes=source_bytes,
-                language=language,
-                max_lines=max_lines,
-                max_characters=max_characters,
-                overlap_lines=overlap_lines,
-            )
-        )
-        cursor = child.end_byte
-    if cursor < node.end_byte:
-        candidates.extend(
-            _fallback_slice_candidates(
-                source_bytes,
-                cursor,
-                node.end_byte,
-                language=language,
-                symbol=symbol,
-                max_lines=max_lines,
-                max_characters=max_characters,
-                overlap_lines=overlap_lines,
-            )
-        )
-    return candidates
+    ]
 
 
 def _node_symbol(node: Node, source_bytes: bytes) -> str | None:
@@ -392,6 +430,17 @@ def _markdown_candidates(
         )
 
     candidates: list[ChunkCandidate] = []
+    if headings[0][0] > 0:
+        candidates.extend(
+            _fallback_candidates(
+                "\n".join(lines[: headings[0][0]]),
+                language="markdown",
+                base_line=1,
+                max_lines=max_lines,
+                max_characters=max_characters,
+                overlap_lines=overlap_lines,
+            )
+        )
     for position, (start, heading) in enumerate(headings):
         end = headings[position + 1][0] if position + 1 < len(headings) else len(lines)
         section = "\n".join(lines[start:end])
@@ -453,7 +502,36 @@ def _candidate(
 
 
 def _line_number(source_bytes: bytes, byte_offset: int) -> int:
-    return source_bytes[:byte_offset].decode("utf-8").count("\n") + 1
+    return source_bytes.count(b"\n", 0, byte_offset) + 1
+
+
+def _expand_single_lines(
+    candidates: list[ChunkCandidate], text: str, max_lines: int, max_characters: int
+) -> list[ChunkCandidate]:
+    lines = text.removesuffix("\n").split("\n")
+    expanded = []
+    for candidate in candidates:
+        if candidate.start_line == candidate.end_line and len(lines) > 1:
+            for start, end in (
+                (candidate.start_line, candidate.end_line + 1),
+                (candidate.start_line - 1, candidate.end_line),
+            ):
+                if start < 1 or end > len(lines):
+                    continue
+                content = "\n".join(lines[start - 1 : end])
+                if _within_bounds(content, max_lines=max_lines, max_characters=max_characters):
+                    candidate = ChunkCandidate(
+                        start,
+                        end,
+                        content,
+                        candidate.language,
+                        candidate.symbol,
+                        candidate.parent_signature,
+                    )
+                    break
+        # shortcut: impossible two-line budgets retain bounded slices; normal defaults fit pairs.
+        expanded.append(candidate)
+    return expanded
 
 
 def _within_bounds(content: str, *, max_lines: int, max_characters: int) -> bool:
@@ -471,7 +549,6 @@ def _deduplicate_candidates(candidates: list[ChunkCandidate]) -> list[ChunkCandi
             candidate.end_line,
             candidate.content,
             candidate.language,
-            candidate.symbol,
         ): candidate
         for candidate in candidates
         if candidate.content

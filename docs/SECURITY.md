@@ -236,6 +236,8 @@ External GitHub/demo/profile links accept `https` only, render with safe `rel="n
 
 ## 9. Bundle and filesystem policy
 
+- ADR-087 (2026-11-10): source roles are program-derived ordering hints, never repository-authored authority, proof of current behavior or personal attribution. Index schema 3 requires one closed-set role per evidence row. Reject incompatible schema 1/2 and malformed/missing roles before activation; retain a compatible last-known-good bundle and never rewrite historical immutable databases. Dependency/signature metadata stays untrusted and does not authorize execution or network requests. Root Markdown uses the existing secret, path and resource controls.
+
 - The application runs non-root with code/read-only assets not writable by the web process.
 - Only the configured persistent data directory and temporary staging directory are writable.
 - Archive extraction does not follow links or preserve owner/permission metadata.

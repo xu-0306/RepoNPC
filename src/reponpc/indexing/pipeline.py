@@ -44,7 +44,7 @@ from reponpc.providers.local_sentence_transformers import (
 )
 
 BUILD_RECEIPT_NAME = "bundle-build.json"
-PARSER_CHUNKER_VERSION = "p2-02-v1"
+PARSER_CHUNKER_VERSION = "p2-02-v2-source-roles"
 MAX_BUNDLE_BYTES = 536_870_912
 _REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 

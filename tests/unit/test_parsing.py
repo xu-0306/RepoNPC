@@ -141,3 +141,79 @@ def test_one_oversized_line_makes_progress_and_retains_coordinates() -> None:
 def test_invalid_limits_are_rejected(kwargs: dict[str, int]) -> None:
     with pytest.raises(ValueError):
         chunk_source("content", path="notes.txt", **kwargs)
+
+
+@pytest.mark.parametrize(
+    "path,source",
+    [
+        (
+            "service.py",
+            "import sqlite3\nfrom fastapi import FastAPI\n\ndef run():\n    return True\n",
+        ),
+        (
+            "service.ts",
+            "import {serve} from './http';\nexport function run() {\n  return serve();\n}\n",
+        ),
+        (
+            "service.go",
+            'package main\nimport "database/sql"\nfunc main() {\n  println("ready")\n}\n',
+        ),
+        ("service.rs", 'use std::path::Path;\npub fn run() {\n  println!("ready");\n}\n'),
+    ],
+)
+def test_dependency_headers_and_all_source_lines_survive(path, source):
+    candidates = chunk_source(source, path=path)
+    lines = source.splitlines()
+    assert all(record.start_line < record.end_line for record in candidates)
+    covered = {
+        line for record in candidates for line in range(record.start_line, record.end_line + 1)
+    }
+    assert set(range(1, len(lines) + 1)) <= covered
+    for record in candidates:
+        assert record.content == "\n".join(lines[record.start_line - 1 : record.end_line])
+
+
+def test_long_function_has_bounded_contiguous_sections_with_parent_signature():
+    source = (
+        "def process(輸入):\n"
+        + "".join(f"    item_{n} = 輸入\n" for n in range(500))
+        + "    return 輸入\n"
+    )
+    records = chunk_source(source, path="service.py")
+    assert len(records) > 1
+    assert all(record.parent_signature == "def process(輸入):" for record in records)
+    assert all(record.symbol == "process" for record in records)
+    assert all(record.start_line < record.end_line for record in records)
+    assert all(
+        len(record.content) <= 6000 and record.end_line - record.start_line < 200
+        for record in records
+    )
+    lines = source.splitlines()
+    assert all(
+        record.content == "\n".join(lines[record.start_line - 1 : record.end_line])
+        for record in records
+    )
+    assert set(range(1, len(lines) + 1)) == {
+        line for record in records for line in range(record.start_line, record.end_line + 1)
+    }
+
+
+def test_markdown_preamble_and_one_line_headings_are_preserved():
+    source = "Product description.\n\n# Usage\n## More\nTry it.\n"
+    records = chunk_source(source, path="README.md")
+    assert records[0].start_line == 1
+    assert all(record.start_line < record.end_line for record in records)
+    assert "Product description." in records[0].content
+
+
+@pytest.mark.parametrize(
+    "source,path",
+    [
+        ("def first(): pass\ndef second(): pass\n", "module.py"),
+        ("function first() {} function second() {}\n", "module.js"),
+    ],
+)
+def test_expanding_one_line_symbols_does_not_duplicate_content_addressed_records(source, path):
+    records = chunk_source(source, path=path)
+    identities = {(record.start_line, record.end_line, record.content) for record in records}
+    assert len(records) == len(identities) == 1

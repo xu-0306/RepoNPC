@@ -1300,6 +1300,15 @@ Version 0.2.5 extends AC-055/056/057/060 with ADR-032's connection-rebinding cor
 
 ## 11. Approval result format
 
+### AC-103 — Source roles and complete sections support product-first analysis (2026-11-10)
+
+**Maps to:** FR-002/003/004/007/020/021/027; NFR-001/002/003/006/011; ADR-087.
+
+- **Given** a synthetic Python/JS/TS/Go/Rust repository with dependency headers, long functions, root/localized Markdown, tests/examples, negative names (`attestation.py`, `contest/`, `latest_results.py`) and a testing-framework product,
+- **When** indexed and analyzed offline twice,
+- **Then** mandatory closed source roles round-trip unchanged; tests remain searchable; ordinary multiline source sections preserve exact bounded line ranges and parent signatures without leaf-only records; README beginnings have numbered valid evidence IDs; root Markdown observes existing size/count/security limits; weighted analysis prefers product documentation/implementation and limits test/example supplementation while test-only products remain analyzable. Report before/after single-line and test-path proportions with the same measurement tool.
+- Schema 1/2, unknown/missing roles and forged compatible headers fail safely before use. Candidate rejection preserves the compatible active/previous bundle; restart with only old bundles stays safely unavailable and leaves files intact. Rebuild rather than mutate historical databases. Existing citation, person, secret and no-fallback tests retain their assertions. Real-model project quality and AC-009 production retrieval acceptance require separate measured evidence.
+
 Release acceptance MUST report:
 
 - application version and bundle ID;

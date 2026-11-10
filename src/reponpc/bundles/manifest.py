@@ -63,7 +63,10 @@ class BundleManifest:
     index_schema_version: int = INDEX_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        if type(self.index_schema_version) is not int or self.index_schema_version not in {1, 2}:
+        if (
+            type(self.index_schema_version) is not int
+            or self.index_schema_version != INDEX_SCHEMA_VERSION
+        ):
             raise ManifestError("index schema is incompatible")
         if not _BUNDLE_ID_RE.fullmatch(self.bundle_id):
             raise ManifestError("bundle ID is invalid")
@@ -209,7 +212,10 @@ def parse_bundle_manifest(value: bytes) -> BundleManifest:
     }
     if set(raw) != expected_keys or raw["manifest_schema_version"] != MANIFEST_SCHEMA_VERSION:
         raise ManifestError("manifest schema is incompatible")
-    if type(raw["index_schema_version"]) is not int or raw["index_schema_version"] not in {1, 2}:
+    if (
+        type(raw["index_schema_version"]) is not int
+        or raw["index_schema_version"] != INDEX_SCHEMA_VERSION
+    ):
         raise ManifestError("index schema is incompatible")
     compatibility = _object(raw["application_compatibility"], "application compatibility")
     config = _object(raw["config"], "configuration")

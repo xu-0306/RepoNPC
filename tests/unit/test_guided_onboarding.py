@@ -53,7 +53,6 @@ from reponpc.providers.contracts import (
     ProviderMessage,
     ProviderResult,
     request_context_cost,
-    text_context_cost,
 )
 from reponpc.providers.ollama import OllamaChatProvider, _validate_context
 from reponpc.providers.response_diagnostics import ProviderResponseError, ResponseIssue
@@ -1441,9 +1440,7 @@ def test_analysis_budget_filling_repository_is_sent_to_real_ollama_adapter(tmp_p
             reader, snapshot, service._analysis_metadata(snapshot.slug)
         )
         assert len(ids) >= 2
-        first = reader.pack_context(
-            ids[:1], max_context_tokens=100000, token_counter=text_context_cost
-        )
+        first = onboarding_module._pack_analysis_context(reader, ids[:1], 100000)
         source_ids = tuple(f"S{n}" for n in range(1, len(ids) + 1))
         overhead = request_context_cost(
             _analysis_messages(snapshot.slug, "", source_ids, overview),

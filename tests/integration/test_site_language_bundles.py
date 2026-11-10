@@ -21,6 +21,7 @@ from reponpc.admin.faq import FaqError
 from reponpc.api.public import SetupState
 from reponpc.bundles.archive import BundleError, verify_bundle_archive
 from reponpc.bundles.manager import BundleManager
+from reponpc.bundles.manifest import ManifestError
 from reponpc.i18n.languages import get_language, language_tags
 from reponpc.i18n.plan import ANALYSIS_LOCALES, LocaleNotEnabledError
 from reponpc.indexing.pipeline import build_index_bundle
@@ -114,12 +115,8 @@ def test_build_verify_activate_and_serve_stored_summaries(
     manager.activate(verified)
     with manager.acquire_snapshot() as (index, bundle_id, public):
         document = parse_public_profile_bytes((public / "profile.json").read_bytes())
-        assert (
-            document.schema_version
-            == bundle.manifest.index_schema_version
-            == index.index_schema_version
-            == 2
-        )
+        assert document.schema_version == 2
+        assert bundle.manifest.index_schema_version == index.index_schema_version == 3
         assert tuple(document.locales) == index.locales.supported == tags
         assert index.locales.default == tags[-1]
         assert bundle_id == bundle.manifest.bundle_id
@@ -152,40 +149,19 @@ def _legacy_manifest():
         return json.load(archive.extractfile("manifest.json"))
 
 
-def test_frozen_v1_fixture_verifies_activates_and_serves_without_rewriting(tmp_path: Path) -> None:
-    verified = _legacy_bundle(tmp_path / "stage")
-    before = {
-        path.relative_to(verified.directory): path.read_bytes()
-        for path in verified.directory.rglob("*")
-        if path.is_file()
-    }
+def test_frozen_v1_fixture_is_rejected_without_rewriting_or_replacing_good_bundle(
+    tmp_path: Path,
+) -> None:
+    original = (ANCHOR / "bundle.tar.zst").read_bytes()
     manager, _ = _manager(tmp_path)
-    manager.activate(verified)
-    with manager.acquire_snapshot() as (index, bundle_id, public):
-        assert index.index_schema_version == 1
-        document = parse_public_profile_bytes((public / "profile.json").read_bytes())
-        assert document.schema_version == 1
-        assert tuple(document.locales) == ANALYSIS_LOCALES
-        for tag, localized in document.locales.items():
-            assert index.repository_summaries(tag) == {
-                repository.slug: repository.summary for repository in localized.repositories
-            }
-        assert {
-            path.relative_to(public.parent): path.read_bytes()
-            for path in public.parent.rglob("*")
-            if path.is_file()
-        } == before
-        app = create_app(
-            setup_state=SetupState(
-                index_ready=True, index_version=bundle_id, public_directory=public
-            )
-        )
-        with TestClient(app) as client:
-            for tag in document.locales:
-                response = client.get("/api/public/profile", params={"locale": tag})
-                assert response.status_code == 200
-                assert response.content == localized_public_profile_bytes(document, tag)
-    assert manager.verify(bundle_id).index_schema_version == 1
+    bundle = _build(tmp_path / "build", ANALYSIS_LOCALES)
+    manager.activate(_verify(bundle.archive_path, tmp_path / "good-stage"))
+    with pytest.raises((BundleError, ManifestError)):
+        manager.activate(_legacy_bundle(tmp_path / "stage"))
+    assert manager.status().active_bundle_id == bundle.manifest.bundle_id
+    assert manager.verify(bundle.manifest.bundle_id).index_schema_version == 3
+    assert (ANCHOR / "bundle.tar.zst").read_bytes() == original
+    assert not (tmp_path / "stage").exists()
 
 
 def _rewrite_bundle(source: Path, target: Path, mutation: str) -> None:
@@ -258,7 +234,8 @@ def _rewrite_bundle(source: Path, target: Path, mutation: str) -> None:
 )
 def test_every_invalid_candidate_retains_last_known_good(tmp_path: Path, mutation: str) -> None:
     manager, _ = _manager(tmp_path)
-    manager.activate(_legacy_bundle(tmp_path / "old-stage"))
+    good = _build(tmp_path / "good-build", ANALYSIS_LOCALES)
+    manager.activate(_verify(good.archive_path, tmp_path / "old-stage"))
     active = manager.status().active_bundle_id
     tags = (
         (*ANALYSIS_LOCALES, next(tag for tag in TAGS if tag not in ANALYSIS_LOCALES))
@@ -505,7 +482,7 @@ def test_cli_index_build_runs_real_v2_pipeline_for_legacy_and_full_set(
     archive = next((tmp_path / "dist").glob("*.tar.zst"))
     verified = _verify(archive, tmp_path / "stage")
     try:
-        assert verified.manifest.index_schema_version == 2
+        assert verified.manifest.index_schema_version == 3
         assert verified.index.locales.supported == tags
     finally:
         verified.close()

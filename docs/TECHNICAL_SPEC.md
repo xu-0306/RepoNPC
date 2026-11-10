@@ -514,6 +514,8 @@ A skipped-file summary records path, reason code, and size but MUST NOT record s
 
 ### 5.4 Embeddings
 
+**2026-11-10 amendment (ADR-087; FR-004/027, AC-005/006/039/103):** Source sections preserve eligible file headers and Markdown preambles. Oversized symbols split into bounded contiguous line sections with parent symbol/signature metadata, rather than leaf identifiers. Single-line sections expand with adjacent lines whenever the configured bounds permit; genuinely one-line files and impossible line/character budgets retain bounded slicing. Source coordinates use byte offsets. Empty onboarding include lists add root `*.md` and `*.markdown`; explicit policy and all existing resource/security ceilings remain in force. Analysis seeds at most two numbered root document records (README first), follows static import/call references from application entry roots, and uses per-file round-robin role weights primary/documentation/metadata/config = 4/2/1/1. Tests/examples supplement at most one quarter of core candidate count, or remain available without this cap when they are the only material. Tests are never excluded from the index by role. Public chat ranking is a separate integration change.
+
 **Amended 2026-09-26 (ADR-048, FR-049):** the production default for new portfolios is the built-in `builtin_onnx` profile serving `bge-m3` (ONNX Runtime on CPU, no PyTorch; official fp32 ONNX export, about 2.29 GB download, 1024 dimensions, no prompt prefix, 8192-token context, MIT). It is not bundled in the installer: the first time an index is needed, the owner explicitly chooses to download it (size, license and source shown; cancellable/resumable progress; pinned source and checksum verified before use), to configure `ollama`, `vllm` or `openai_compatible` instead, or to defer, in which case building stays blocked with an explanation. External embedding interfaces remain fully selectable. Third-party quantized uploads are not a trusted default source; the pinned artifact is the `onnx/` folder of `BAAI/bge-m3` at revision `5617a9f61b028005a4858fdac845db406aefb181` with per-file SHA-256 (ADR-052, contract §6.2). The bge-m3 retrieval quality is measured on the zh-TW/en fixtures before release. The local sentence-transformers adapter may remain in isolated benchmark/build fixtures only; it is not a runtime requirement. The previous "no RepoNPC-local production embedding default" rule is superseded.
 
 The embedding profile registry is deployment-local mutable state and is independent from the chat profile. Each profile contains a stable local ID, provider kind, provider model ID, server-side endpoint/credential references, and the observed compatibility identity: dimension, normalized float32 behavior, query prefix, passage prefix, and provider/model version where available. Secret values and private endpoints are never serialized into public YAML, bundles, browser responses, logs, or snapshots.
@@ -578,7 +580,7 @@ reponpc index build --config <path> --output <directory>
 
 ## 6. Index database schema
 
-`index.sqlite` is built once, integrity-checked, then opened read-only by the application. Schema version `1` contains at least these logical tables (additional indexes are allowed):
+`index.sqlite` is built once, integrity-checked, then opened read-only by the application. Current schema version is `3` (ADR-087, approved 2026-11-10). The historical version `1` layout below is amended by the version notes (additional indexes are allowed):
 
 ```sql
 CREATE TABLE bundle_meta (
@@ -597,7 +599,7 @@ CREATE TABLE repositories (
 );
 -- index_schema_version 2 (0.5.0, ADR-079): both summary columns are dropped and summaries live in
 -- repository_summaries(repository_id INTEGER, locale TEXT, summary TEXT, PRIMARY KEY (repository_id, locale));
--- the reader keeps the version 1 column path.
+-- schema 3 retains repository_summaries and requires evidence.source_role below.
 
 CREATE TABLE sources (
   source_id INTEGER PRIMARY KEY,
@@ -613,6 +615,8 @@ CREATE TABLE evidence (
   evidence_id TEXT PRIMARY KEY,
   evidence_class TEXT NOT NULL CHECK(evidence_class IN
     ('OWNER_ASSERTION','REPOSITORY_FACT','PARTICIPATION','MODEL_INFERENCE')),
+  source_role TEXT NOT NULL CHECK(source_role IN
+    ('primary','test','example','config','documentation','metadata')),
   source_id INTEGER NOT NULL REFERENCES sources(source_id),
   owner_claim_id TEXT,
   title TEXT,
@@ -1517,6 +1521,7 @@ Runtime activation uses only bundles already present in the deployment's local s
 
 1. Stage a candidate in a unique directory while hashing it.
 2. Verify the outer SHA-256, safe archive structure, internal checksums, manifest schema/application compatibility, embedding compatibility, required files, and SQLite `PRAGMA quick_check`.
+   Under ADR-087 only index schema 3 is compatible; the mandatory role column and closed values are validated before use. Schema 1/2 bundles are rejected safely and require rebuilding, without an in-place migration or replacing a compatible last-known-good bundle. A fresh process with only old bundles remains unavailable without crashing or deleting retained files. Manifest schema, public profile schema and mutable runtime schema are unchanged.
 3. Open the candidate database read-only and run a retrieval/card smoke check.
 4. Replace the `active` pointer/file only after every check passes.
 5. Keep the current and previous validated bundles; clean older bundles only after the new bundle serves successfully.
