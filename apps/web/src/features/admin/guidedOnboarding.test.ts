@@ -8,6 +8,7 @@ import {
   guidedErrorMessage,
   guidedOnboardingFromConfig,
   guidedOnboardingReducer,
+  normalizeGithubAccount,
   initialGuidedOnboardingState,
   parseGuidedOnboarding,
   profileIsComplete,
@@ -19,6 +20,106 @@ import {
 } from "./guidedOnboarding";
 
 describe("repository size", () => {
+  it.each([
+    "https://github.com/another-owner",
+    "github.com/another-owner/",
+    "another-owner",
+  ])("reaches draft completion with account input %s", (account) => {
+    let next = guidedOnboardingReducer(
+      { ...selectedState(), route: "manual" },
+      { type: "SET_ACCOUNT", account },
+    );
+    next = guidedOnboardingReducer(next, { type: "CONFIRM_SELECTION" });
+    next = guidedOnboardingReducer(next, {
+      type: "SET_OWNER_STATEMENT",
+      slug: metadata.slug,
+      statement: "I built the public demo.",
+    });
+    next = guidedOnboardingReducer(next, {
+      type: "CONFIRM_CONTRIBUTION",
+      slug: metadata.slug,
+      contribution: proposal,
+    });
+    next = guidedOnboardingReducer(next, { type: "CONTINUE_TO_PROFILE" });
+    next = guidedOnboardingReducer(next, {
+      type: "SET_PROFILE",
+      profile: { ...profile, githubLogin: next.githubAccount },
+    });
+    next = guidedOnboardingReducer(next, { type: "CONFIRM_PROFILE" });
+    next = guidedOnboardingReducer(next, { type: "DRAFT_READY" });
+    expect(next.step).toBe("draft");
+    expect(next.profile.githubLogin).toBe("another-owner");
+  });
+  it.each([
+    "octocat",
+    "https://github.com/octocat",
+    "github.com/octocat/",
+    "https://www.github.com/other-owner/",
+  ])("normalizes account input %s at the shared boundary", (input) => {
+    const account = input.includes("other-owner") ? "other-owner" : "octocat";
+    expect(normalizeGithubAccount(input)).toBe(account);
+    const next = guidedOnboardingReducer(selectedState(), {
+      type: "SET_ACCOUNT",
+      account: input,
+    });
+    expect(next.githubAccount).toBe(account);
+    expect(next.profile.githubLogin).toBe(account);
+  });
+  it.each([
+    "https://example.com/octocat",
+    "github.com/octocat/project",
+    "https://github.com.evil.test/octocat",
+    "https://user@github.com/octocat",
+    "bad account",
+    "-invalid",
+    "https://github.com/octocat?token=private",
+    "a".repeat(40),
+  ])("rejects invalid account input %s", (input) =>
+    expect(normalizeGithubAccount(input)).toBeNull(),
+  );
+  it("keeps confirmed wording and flags a later analysis for explicit update", () => {
+    const original = selectedState();
+    const confirmed = {
+      ...proposal,
+      evidence_class: "OWNER_ASSERTION" as const,
+    };
+    const before = {
+      ...original,
+      selectionConfirmed: true,
+      step: "analysis" as const,
+      repositories: original.repositories.map((repository) => ({
+        ...repository,
+        confirmedContribution: confirmed,
+      })),
+    };
+    const analysis = {
+      repository: { slug: before.repositories[0].metadata.slug },
+      facts: [],
+      inferences: [],
+    } as unknown as RepositoryAnalysis;
+    const after = guidedOnboardingReducer(before, {
+      type: "ANALYSIS_COMPLETED",
+      slug: before.repositories[0].metadata.slug,
+      analysis,
+    });
+    expect(after.repositories[0].confirmedContribution).toEqual(confirmed);
+    expect(after.repositories[0].newAnalysisAvailable).toBe(true);
+    const updated = guidedOnboardingReducer(
+      { ...after, step: "contributions" },
+      {
+        type: "SET_CONTRIBUTION_PROPOSAL",
+        slug: before.repositories[0].metadata.slug,
+        originalStatement: after.repositories[0].ownerStatement,
+        proposal: {
+          ...proposal,
+          summary: { ...proposal.summary, en: "New project description" },
+        },
+      },
+    );
+    expect(updated.repositories[0].confirmedContribution).toBeNull();
+    expect(updated.repositories[0].newAnalysisAvailable).toBe(false);
+    expect(updated.repositories[0].previousContribution).toEqual(proposal);
+  });
   it.each(["zh-TW", "en"] as const)(
     "explains suggestion concurrency in %s",
     (locale) => {

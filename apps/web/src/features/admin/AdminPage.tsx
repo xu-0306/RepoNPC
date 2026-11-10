@@ -129,6 +129,11 @@ import {
 import type { LanguageTag as Locale } from "../../i18n/languages";
 import type { PublicProfile } from "../../app/publicTypes";
 import type { SceneAppearanceState } from "./AppearancePanel";
+import {
+  guidedFieldErrors,
+  guidedFieldTarget,
+  type GuidedFieldError,
+} from "./guidedValidation";
 
 interface SetupStatusBody {
   setup_required: boolean;
@@ -257,17 +262,19 @@ interface BatchEventBody {
   occurred_at: string;
 }
 
-class AdminRequestError extends Error {
+export class AdminRequestError extends Error {
   readonly code: string;
   readonly retryAfterSeconds: number | undefined;
   readonly requestId: string | undefined;
   readonly status: number;
+  readonly fields: GuidedFieldError[];
 
   constructor(
     code: string,
     status: number,
     retryAfterSeconds?: number,
     requestId?: string,
+    fields?: unknown,
   ) {
     super(code);
     this.code = code;
@@ -275,6 +282,7 @@ class AdminRequestError extends Error {
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
     this.requestId = requestId;
+    this.fields = guidedFieldErrors(fields);
   }
 }
 
@@ -536,15 +544,17 @@ function batchJob(snapshot: BatchSnapshotBody): BatchJobSnapshot {
   };
 }
 
-function elapsedSeconds(snapshot: BatchSnapshotBody): number {
-  const start = Date.parse(snapshot.started_at ?? snapshot.created_at);
-  if (Number.isNaN(start)) return 0;
-  const terminal = isTerminalBatch(batchJobStatus(snapshot.state));
-  const end = terminal
-    ? Date.parse(snapshot.completed_at ?? snapshot.created_at)
-    : Date.now();
-  if (Number.isNaN(end)) return 0;
-  return Math.max(0, Math.round((end - start) / 1000));
+export function elapsedSeconds(snapshot: BatchSnapshotBody): number {
+  // Server active clocks exclude owner pauses and capacity/rate-reset waits.
+  return Math.max(
+    0,
+    ...snapshot.items
+      .map((item) => item.execution_elapsed_seconds)
+      .filter(
+        (value): value is number =>
+          typeof value === "number" && Number.isFinite(value),
+      ),
+  );
 }
 
 function terminalCount(snapshot: BatchSnapshotBody): number {
@@ -594,6 +604,11 @@ function batchProgress(
     attentionItems: snapshot.progress.needs_retry_confirmation,
     cancelledItems: snapshot.progress.cancelled,
     elapsedSeconds: elapsed,
+    overdue: Boolean(
+      duration &&
+        elapsed > duration.maximumSeconds &&
+        ["queued", "running"].includes(status),
+    ),
     estimatedRemaining,
     effectiveConcurrency: plan
       ? Math.min(plan.capacity.generation, plan.capacity.whole_job_items)
@@ -1285,6 +1300,9 @@ export function AdminPage({
   const [baseConfig, setBaseConfig] = useState<Record<string, unknown> | null>(
     null,
   );
+  const [guidedErrorFields, setGuidedErrorFields] = useState<
+    GuidedFieldError[]
+  >([]);
   const [guidedState, setGuidedState] = useState(() =>
     initialGuidedOnboardingState(),
   );
@@ -1400,7 +1418,7 @@ export function AdminPage({
         const body = (await response.json().catch(() => null)) as {
           error?: {
             code?: string;
-            details?: { reason?: string };
+            details?: { reason?: string; fields?: unknown };
             retry_after_seconds?: number;
             request_id?: string;
           };
@@ -1424,6 +1442,7 @@ export function AdminPage({
           responseRequestId ??
             response.headers.get("X-Request-ID") ??
             undefined,
+          body?.error?.details?.fields,
         );
       }
       return response;
@@ -3212,12 +3231,26 @@ export function AdminPage({
         result = { ...result, content: applied.content };
       }
       setDraft(result.content);
+      setPreview(null);
       setPublicationOpen(false);
       setCharacterWorkspaceOpen(false);
       setValidation(result.validation);
       setGuidedState((current) =>
         guidedOnboardingReducer(current, { type: "DRAFT_READY" }),
       );
+      try {
+        setPreview(
+          await request<AdminPreview>("/api/admin/config/preview", {
+            method: "POST",
+            body: JSON.stringify({ content: result.content }),
+          }),
+        );
+      } catch {
+        dispatchAdminError({
+          type: "SET_GUIDED_ERROR",
+          code: "REQUEST_FAILED",
+        });
+      }
     });
   }
 
@@ -3241,6 +3274,7 @@ export function AdminPage({
   async function performGuided(operation: () => Promise<void>) {
     setBusy(true);
     dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
+    setGuidedErrorFields([]);
     try {
       await operation();
     } catch (guidedError) {
@@ -3251,6 +3285,31 @@ export function AdminPage({
             ? guidedError.message
             : "REQUEST_FAILED";
       dispatchAdminError({ type: "SET_GUIDED_ERROR", code });
+      if (
+        guidedError instanceof AdminRequestError &&
+        guidedError.status === 422
+      ) {
+        setGuidedErrorFields(guidedError.fields);
+        setGuidedState((current) => {
+          const target = guidedError.fields
+            .map((field) => guidedFieldTarget(field.path, current))
+            .find((value) => value !== null);
+          return target
+            ? {
+                ...current,
+                step: target.step,
+                mode: "guided",
+                profileConfirmed: false,
+                ...(target.step === "repositories"
+                  ? {
+                      selectionConfirmed: false,
+                      githubAccount: current.profile.githubLogin,
+                    }
+                  : {}),
+              }
+            : current;
+        });
+      }
     } finally {
       setBusy(false);
     }
@@ -3702,11 +3761,13 @@ export function AdminPage({
         authenticated
         activeCharacter={activeCharacter}
         questRail={
-          <OnboardingStepper
-            copy={GUIDED_PROGRESS_COPY[chromeLocale(locale)]}
-            locale={locale}
-            state={guidedState}
-          />
+          workspaceMode === "publish" ? null : (
+            <OnboardingStepper
+              copy={GUIDED_PROGRESS_COPY[chromeLocale(locale)]}
+              locale={locale}
+              state={guidedState}
+            />
+          )
         }
         busy={busy}
         maintenanceView={
@@ -3905,6 +3966,7 @@ export function AdminPage({
             modelSetupReturn={Boolean(guidedState.modelSetupReturn)}
             busy={busy}
             errorCode={adminErrors.guidedCode}
+            errorFields={guidedErrorFields}
             locale={locale}
             analysisSelection={analysisSelection}
             analysisSelectionPending={analysisSelectionPending}
@@ -3913,6 +3975,7 @@ export function AdminPage({
             onCreateBatch={() => void createAnalysisBatch()}
             onCopyDraft={copyGuidedDraft}
             draft={draft}
+            cardPreview={preview}
             validation={validation}
             onOpenPublication={() => {
               setCharacterWorkspaceOpen(false);

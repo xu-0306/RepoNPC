@@ -19,6 +19,49 @@ const unconfiguredState: PagesSharingState = {
 };
 
 describe("PagesSharePanel", () => {
+  it.each([
+    unconfiguredState,
+    { ...configuredState, verified: false },
+    configuredState,
+  ])(
+    "shows one current publishing step with known state %j",
+    (observedState) => {
+      const html = renderToStaticMarkup(
+        <PagesSharePanel
+          locale="en"
+          account="fixture"
+          request={vi.fn()}
+          observedState={observedState}
+          onStateChange={vi.fn()}
+          onOperationPendingChange={vi.fn()}
+        />,
+      );
+      expect(html.match(/aria-current="step"/g)).toHaveLength(1);
+      expect(html.match(/<div hidden="">/g)).toHaveLength(3);
+      expect(html).toContain("1. Create website");
+      expect(html).toContain("2. Upload");
+      expect(html).toContain("3. Enable Pages");
+      expect(html).toContain("4. Verify");
+    },
+  );
+  it("has one create link and two explained disabled steps before a repository is known", () => {
+    const html = renderToStaticMarkup(
+      <PagesSharePanel
+        locale="en"
+        request={vi.fn()}
+        observedState={unconfiguredState}
+        onStateChange={vi.fn()}
+        onOperationPendingChange={vi.fn()}
+      />,
+    );
+    expect(html.match(/href="https:\/\/github.com\/new"/g)).toHaveLength(1);
+    expect(
+      html.match(/disabled=""[^>]*aria-describedby="pages-create-first"/g),
+    ).toHaveLength(2);
+    expect(html).toContain("Create a website repository first");
+    expect(html).not.toContain('/settings/pages"');
+    expect(html).not.toContain('/upload"');
+  });
   it.each(["zh-TW", "en"] as const)(
     "%s allows Pages editing and keeps the empty URL save guard",
     (locale) => {
@@ -101,7 +144,7 @@ describe("PagesSharePanel", () => {
     );
 
     expect(markup).toContain(
-      '<a data-testid="pages-site-download" download="reponpc-site.zip" href="/api/admin/sharing/export">Download website ZIP file</a>',
+      '<a class="px-button px-button--secondary" data-testid="pages-site-download" download="reponpc-site.zip" href="/api/admin/sharing/export">Download website ZIP file</a>',
     );
     expect(markup).not.toMatch(/試用|trial|正式模式|production mode/i);
     expect(markup).not.toContain("pages-share-local-note");
@@ -192,12 +235,21 @@ it.each(["zh-TW", "en"] as const)(
         />,
       );
       const links = markup.match(/<a[^>]*target="_blank"[^>]*>/g) ?? [];
-      expect(links).toHaveLength(3);
+      expect(links).toHaveLength(repository ? 3 : 1);
+      if (!repository) {
+        expect(
+          markup.match(/aria-describedby="pages-create-first"/g),
+        ).toHaveLength(2);
+        expect(markup).not.toContain(
+          'href="https://github.com/new" target="_blank" rel="noopener noreferrer">Open GitHub Pages settings',
+        );
+      }
       for (const [index, suffix] of [
         "",
-        "/settings/pages",
         "/upload",
+        "/settings/pages",
       ].entries()) {
+        if (index && !repository) continue;
         expect(links[index]).toContain(
           `href="${index && repository ? repository + suffix : "https://github.com/new"}"`,
         );

@@ -1,0 +1,125 @@
+import {
+  Children,
+  isValidElement,
+  type ReactNode,
+  type ReactElement,
+} from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import type { BatchProgressState } from "./BatchAnalysisPanel";
+import { BatchAnalysisPanel, type BatchJobStatus } from "./BatchAnalysisPanel";
+function useBatchProgress(
+  progress: BatchProgressState,
+  status: BatchJobStatus,
+) {
+  const tree = BatchAnalysisPanel({
+    locale: "en",
+    progress,
+    job: { id: "clock", status, items: [] },
+    preflight: { status: "idle" },
+    recovery: false,
+    stream: { connection: "idle", reconnectAttempts: 0, lastEventId: null },
+    actions: { pending: null, error: null },
+    onPause: vi.fn(),
+    onResume: vi.fn(),
+    onCancel: vi.fn(),
+    onRetry: vi.fn(),
+    onReanalyze: vi.fn(),
+    onDismissRecovery: vi.fn(),
+    onReconcile: vi.fn(),
+    onRetryPreflight: vi.fn(),
+  });
+  function all(node: ReactNode): ReactElement<Record<string, unknown>>[] {
+    return Children.toArray(node).flatMap((child) =>
+      isValidElement<Record<string, unknown>>(child)
+        ? [child, ...all(child.props.children as ReactNode)]
+        : [],
+    );
+  }
+  const child = all(tree).find(
+    (node) =>
+      typeof node.type === "function" && node.type.name === "ProgressSummary",
+  )!;
+  (child.type as (props: unknown) => ReactNode)(child.props);
+}
+
+const hooks = vi.hoisted(() => ({
+  value: null as BatchProgressState | null,
+  effect: null as (() => void | (() => void)) | null,
+}));
+vi.mock("react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react")>()),
+  useState: (value: BatchProgressState) => [
+    hooks.value ?? value,
+    (next: BatchProgressState) => {
+      hooks.value = next;
+    },
+  ],
+  useEffect: (effect: () => void | (() => void)) => {
+    hooks.effect = effect;
+  },
+}));
+afterEach(() => {
+  hooks.value = null;
+  hooks.effect = null;
+  vi.useRealTimers();
+});
+
+it("updates every second without events, reports overdue, and stops on cleanup", () => {
+  vi.useFakeTimers();
+  const progress = {
+    activeItems: 1,
+    elapsedSeconds: 4,
+    estimatedRemaining: {
+      minimumSeconds: 0,
+      maximumSeconds: 2,
+      confidence: "low",
+    },
+  } as BatchProgressState;
+  useBatchProgress(progress, "running");
+  const cleanup = hooks.effect?.();
+  vi.advanceTimersByTime(1000);
+  expect(hooks.value?.elapsedSeconds ?? progress.elapsedSeconds).toBe(5);
+  vi.advanceTimersByTime(2000);
+  expect(hooks.value?.elapsedSeconds).toBe(7);
+  expect(hooks.value?.overdue).toBe(true);
+  if (typeof cleanup === "function") cleanup();
+  vi.advanceTimersByTime(10_000);
+  expect(hooks.value?.elapsedSeconds).toBe(7);
+});
+
+it.each(["queued", "running"] as const)(
+  "does not accumulate during capacity or rate-reset waits in %s",
+  (status) => {
+    vi.useFakeTimers();
+    const progress = {
+      activeItems: 0,
+      elapsedSeconds: 7,
+      estimatedRemaining: null,
+    } as BatchProgressState;
+    useBatchProgress(progress, status);
+    hooks.effect?.();
+    vi.advanceTimersByTime(60_000);
+    expect(hooks.value?.elapsedSeconds ?? progress.elapsedSeconds).toBe(7);
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+it.each([
+  "paused",
+  "cancelling",
+  "cancelled",
+  "completed",
+  "completed_with_errors",
+  "failed",
+] as const)("does not accumulate in %s", (status) => {
+  vi.useFakeTimers();
+  const progress = {
+    elapsedSeconds: 7,
+    estimatedRemaining: null,
+  } as BatchProgressState;
+  useBatchProgress(progress, status);
+  hooks.effect?.();
+  vi.advanceTimersByTime(10_000);
+  expect(hooks.value?.elapsedSeconds ?? progress.elapsedSeconds).toBe(7);
+  expect(vi.getTimerCount()).toBe(0);
+});

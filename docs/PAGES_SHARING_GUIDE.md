@@ -5,6 +5,29 @@ no site has been uploaded or externally verified by this task.
 
 ## RepoNPC
 
+先在產品內按「預覽 README 內容」。Pages 尚未核對時，內容與名片會標示
+**本機預覽・尚未上線**。這只顯示已套用的公開內容，不會連到尚未核對的
+Pages 或 Funnel，也不能當成可分享的檔案。若尚未準備 NPC，先完成本機準備。
+完成頁的名片則是目前設定草稿的預覽；套用前不會改變訪客版本。
+
+Select **Preview README content** inside RepoNPC first. Before verification,
+the README and card say **Local preview · not published**. They show the applied
+public content with local relative paths, without an unchecked Pages/Funnel
+destination. Prepare the local NPC first if no applied bundle exists. The card
+on draft completion previews the current draft; applying is a separate step.
+Simplified Chinese uses **本机预览・尚未上线**; Spanish uses
+**Vista previa local · sin publicar**. Download and formal sharing stay locked
+until verification passes.
+
+管理頁只展開目前這一步：**建立網站 → 上傳 → 開啟 Pages → 核對**。
+已做過的步驟可以再打開檢查。沒有專案網址時，先建立並填入網址；後面的
+上傳與 Pages 設定不會猜測你的帳號或專案。
+
+The admin page expands one current step: **Create website → Upload → Enable
+Pages → Verify**. Reopen earlier steps when needed. Without a target URL,
+create the website repository and enter its URL first; later controls never
+guess an account or repository.
+
 1. 在私人管理頁填入一個 HTTPS Pages 完整網址，例如
    `https://example.github.io/` 或 `https://example.github.io/portfolio/`。
    不需要 Funnel、Tailscale 或其他網址；RepoNPC 會自己從這個網址取得網域。

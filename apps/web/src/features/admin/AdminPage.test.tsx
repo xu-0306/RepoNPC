@@ -10,6 +10,7 @@ import {
   shouldApplyBatchSnapshot,
   takeLocalLaunchGrant,
   safeDraftForSessionStorage,
+  elapsedSeconds,
 } from "./AdminPage";
 import { analysisModelConfirmationMessage } from "./analysisModelConfirmation";
 import { modelConnectionFailureMessage } from "./modelConnectionFeedback";
@@ -18,6 +19,26 @@ import { preflightState, type BatchPreflightBody } from "./batchPreflight";
 import safeModelPair from "./__fixtures__/analysisModelPair.safe.json";
 
 describe("analysis repository overview", () => {
+  it("uses the settled server active clock across pause, resume and completion", () => {
+    vi.useFakeTimers();
+    try {
+      const snapshot = {
+        created_at: "2026-11-10T00:00:00Z",
+        state: "paused",
+        items: [
+          { execution_elapsed_seconds: 7 },
+          { execution_elapsed_seconds: 4 },
+        ],
+      } as Parameters<typeof elapsedSeconds>[0];
+      expect(elapsedSeconds(snapshot)).toBe(7);
+      vi.advanceTimersByTime(60_000);
+      expect(elapsedSeconds(snapshot)).toBe(7);
+      expect(elapsedSeconds({ ...snapshot, state: "running" })).toBe(7);
+      expect(elapsedSeconds({ ...snapshot, state: "completed" })).toBe(7);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("keeps bounded repository metadata for contribution review", () => {
     const repository = {
       slug: "octocat/demo",

@@ -1,0 +1,44 @@
+.publication-draft-card canvas,
+.github-share canvas {
+  display: block;
+  height: auto;
+  max-width: 100%;
+}
+
+.pages-share__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.pages-share__steps button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.pages-share .publication-actions > a,
+.github-share .publication-actions > a {
+  align-items: center;
+  display: inline-flex;
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.pages-share__steps button[aria-current="step"] {
+  font-weight: 700;
+}
+
+.publication-preview-label {
+  overflow-wrap: anywhere;
+}
+
+.local-publication > .publication-optional:not([open]) {
+  padding-block: 8px;
+}
+
+.local-publication > :is(.publication-local, .pages-share, .github-share) {
+  padding: 16px;
+}

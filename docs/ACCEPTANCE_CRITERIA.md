@@ -413,6 +413,14 @@ The following criteria are normative release requirements under the owner-approv
 
 ### AC-038 — Public repository discovery requires explicit selection
 
+**2026-11-10 F01/12 regression:** Username, HTTPS profile URL, scheme-less
+`github.com/<login>/` and `www.github.com` inputs normalize to the same username
+without changing text mid-entry. Non-GitHub/malformed URLs fail beside step 2;
+a private 422 retains safe field paths/codes, returns to the matching editable
+step and focuses its field. Three accepted account forms reach draft completion.
+Before a Pages target is known, only the creation link is active; both later
+controls explain the prerequisite instead of linking to creation again.
+
 **Maps to:** FR-025, FR-026, NFR-001, NFR-002, NFR-009
 
 - **Given** an authenticated owner enters a valid username/profile URL, an unknown account, a hostile/non-GitHub URL, a manual public slug/URL, and GitHub pagination/rate-limit fixtures,
@@ -432,6 +440,15 @@ The following criteria are normative release requirements under the owner-approv
 - **Then** only confirmed public repositories enter analysis, every item pins one full commit and reuses production exclusions/chunking/evidence/provider validation, an empty include selection covers documented directories/manifests and common root-level source extensions without bypassing mandatory exclusions, only one owner-scoped durable batch is active, and the legacy one-item route creates a one-item batch instead of bypassing batch policy. The configurable bounded active-item and provider deadlines in AC-061 apply; every terminal/recovery path removes unique staging; no archive, repository body, prompt, provider body, incomplete output, or path becomes durable; only bounded safe progress, closed-set failure reasons, and validated normalized results may persist; no fallback occurs; and returned results keep `REPOSITORY_FACT` separate from supported `MODEL_INFERENCE`.
 
 ### AC-040 — Personal claims require confirmation and the guided flow remains usable
+
+**2026-11-10 F02/06/10 regression:** With four selected projects and only three
+validated cache hits, the three cached projects finish first at the unchanged
+25-request reserve. The fourth shows the preventive product pause and reset
+wait, without requiring deselection or a busy retry loop. NPC preparation uses
+the same clear wait explanation. Fake timers exercise per-second elapsed
+updates, exceeded estimates and stopped clocks during pause/cancel/terminal
+states. New analysis retains confirmed wording, offers one update action and
+requires confirmation of the replacement; failure retains the confirmed text.
 
 **ADR-085 audience check:** The step-4 public-text prompt addresses non-programming recruiters/HR, preserves widely known technology names within understandable everyday sentences, supplies one unrelated-domain good/bad example, and preserves equivalent Taiwan Traditional Chinese/plain English meaning. A second English domain example tests the prompt structure. Both description and technology-tag hints render with accessible field associations in zh-TW/en. These are offline prompt/UI checks, not a claim that a real model follows the style.
 
@@ -1357,3 +1374,25 @@ model thinking text is still pending automatic-review resolution.
 ## Approved public summary amendment (2026-10-04)
 
 OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHAT_PUBLIC_SUMMARY_CONTRACT_2026-10-04.md). FR-040/043/044/047, NFR-005/009/014 and AC-019/023/057/062/063/064/068/071 retain their thresholds. Explicit Responses selection, legacy/revision compatibility, bounded untrusted plain text, prompt/secret negative tests, final-answer separation, cancellation and bilingual keyboard-accessible display require verification. No real provider invocation, publication, catalog admission or release acceptance is implied. Previous pending-summary notes are historical and superseded by this approval.
+
+### AC-104 - The owner sees an unpublished README and card before Pages verification
+
+**Maps to:** FR-016/024/025, NFR-001/003/009, ADR-086 (2026-11-10).
+
+- **Given** an applied public bundle and no saved Pages URL or an unverified URL,
+- **When** the authenticated owner previews the README in any enabled site language,
+- **Then** the private no-store/nosniff JSON and UI clearly mark it as local and unpublished;
+  the same final-output generator supplies escaped confirmed content and a non-clickable
+  card, with relative local paths and no unverified Pages/Funnel destination. No remote
+  request, model call, attachment, publication or database change occurs. Missing/private
+  access, invalid locale, unsafe source and final Markdown above 500 KiB fail safely.
+  README/card download actions and formal visitor links remain unavailable until verification;
+  the existing verified digest/GIF/race checks remain unchanged. Draft completion leads with
+  its card and one next action; settings viewing/copy/download are retained in advanced
+  disclosure. Confirmed project summaries keep editing and all language versions available.
+  The four website steps show one current panel. Measure baseline and final sharing-page
+  height at 1440 px; verify no horizontal scroll at 390 px and 44 px control targets.
+  Offline fixtures do not establish real GitHub upload, Pages/Funnel reachability or model quality.
+- **Verification:** `test_profile_readme.py`, `GitHubShareGuide.test.tsx`,
+  `PagesSharePanel.test.tsx`, `GuidedOnboardingView.test.tsx`,
+  `LocalPublishingWorkspace.actions.test.tsx` and isolated browser measurements.

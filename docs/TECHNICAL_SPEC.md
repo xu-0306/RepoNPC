@@ -1313,6 +1313,25 @@ Unknown pack IDs, unsupported versions, unknown or missing option keys, and inva
 
 ### 12.2 README card
 
+**2026-11-10 owner amendment (ADR-086, AC-104; FR-016/024/025):** Before
+remote verification, authenticated `GET /api/admin/sharing/readme-preview?locale=<site-language-tag>`
+returns no-store/nosniff JSON `{local_preview:true,label,markdown,card_png_base64,bundle_id}`.
+The label explicitly says “本機預覽・尚未上線” and its equivalent in each site
+language. The same deterministic applied public snapshot, checked card bytes and
+`render_profile_readme` generator supply preview and final output. Preview
+Markdown uses relative `./` card/visitor paths and a visible unpublished banner;
+it returns no configured unverified Pages/Funnel destination, attachment or
+share-ready link, and makes no remote/model call or state change. The final
+UTF-8 Markdown including the banner retains the 500 KiB bound. No Pages URL is
+required for this private preview; an applied compatible bundle remains required.
+The existing complete README download below keeps all remote verification gates.
+The sharing UI presents one Create website → Upload → Enable Pages → Verify
+progress and one expanded step, with disabled prerequisites explained. A draft's
+finish page leads with the card and one next action; YAML viewing/copy/download
+is an advanced disclosure. Confirmed projects collapse to summaries with editing
+and all confirmed language versions still available. Optional live-chat setup
+is collapsed while off and its existing status/warnings remain accessible.
+
 Under 0.4.11 / ADR-059, FR-024 additionally requires the complete `README.md`
 delivery and exact content preview defined by the [README export contract](PROFILE_README_EXPORT_CONTRACT_2026-10-12.md).
 The private readonly `GET /api/admin/sharing/readme?locale=<site-language-tag>` returns the
@@ -1595,6 +1614,25 @@ ADR-064 permits owner-only INFO `chat.answer.no_match.<closed reason lowercased>
 - The initial scheduler limits whole work items to four, archive staging to one (hard maximum two after measured evidence), local filter/index to two, and GitHub API to two. Provider permits wrap only actual embedding/generation calls. A weighted fair scheduler reserves provider opportunities for public chat before `admin_single` and `admin_batch` work can consume all capacity.
 - The active-execution deadline for one repository defaults to 1,800 seconds and is configurable from 1–7,200 seconds. Archive/index/provider-capacity queueing, owner pause, and rate-reset waiting do not spend it. A provider operation defaults to a 300-second socket/inactivity ceiling and may be configured up to 3,600 seconds. Cancellation/restart propagates to every stage; uninterruptible upstream output is discarded; every terminal/recovery path removes staging.
 - Failed and `completed_with_errors` batch snapshots/events and validated terminal results expire after 7 days for ADR-052 owner recovery; other terminal batches expire after 24 hours. Startup recovery requeues only immutable fetch/index work or verified cache work. Any item interrupted after provider generation dispatch becomes `needs_retry_confirmation` and is never automatically resubmitted.
+
+**2026-11-10 real-use correction (F01/02/06/10/12; FR-025/028/032/033/042):**
+GitHub account input accepts a username or a `github.com` / `www.github.com`
+profile URL, with an optional HTTPS scheme and trailing slash. Normalize only
+on blur/submit; retain usernames in draft state. Invalid input is explained at
+step 2. Private 422 responses retain bounded field paths/codes and return to the
+corresponding editable step/field without discarding confirmed text.
+The anonymous core safety reserve remains **25**. Explain the product's
+preventive pause and retry time. Admit validated cached work first, even when
+another selected project is rate-paused. An unresolved project's rate blocker
+remains in preflight; only resolved immutable commits enter a durable batch.
+Resolved source misses use the existing durable rate-reset wait. Retry remains
+bounded by GitHub's reset/Retry-After and never loops against GitHub.
+The executing progress clock updates once per second without stage events and
+stops while paused/cancelling/terminal; an exceeded estimate says it is taking
+longer and retains the current stage. Later analysis never replaces confirmed
+contribution text: show one explicit update action, then require confirmation
+again. Missing Pages repository targets expose only creation; upload/settings
+remain disabled with an explanation rather than guessed destinations.
 
 ### 15.5 Private administration topology and operations CLI (0.1.9, amended by 0.2.0)
 

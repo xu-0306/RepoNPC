@@ -2344,6 +2344,34 @@ def create_admin_router(
             background=BackgroundTask(artifact.cleanup),
         )
 
+    @router.get("/sharing/readme-preview")
+    async def preview_profile_readme(
+        request: Request,
+        locale: Locale | None = None,
+        session_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> Response:
+        faq = faq_boundary(request, session_token)
+        if isinstance(faq, JSONResponse):
+            return faq
+        locale, _ = admin_locale(request, locale)
+        sharing = pages_sharing_service(request, faq)
+        if isinstance(sharing, JSONResponse):
+            return sharing
+        web_dist = _mounted_web_directory(request)
+        if web_dist is None:
+            return pages_sharing_error(request, SiteExportError("SHARING_EXPORT_UNAVAILABLE"))
+        try:
+            preview = await asyncio.to_thread(
+                sharing.preview_readme, web_dist=web_dist, locale=locale
+            )
+        except SiteExportError as exc:
+            return pages_sharing_error(request, exc)
+        except BundleActivationError, SceneServiceError, FaqError:
+            return pages_sharing_error(request, SiteExportError("SHARING_CONFLICT"))
+        return JSONResponse(
+            preview, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+        )
+
     @router.get("/sharing/readme")
     async def export_profile_readme(
         request: Request,

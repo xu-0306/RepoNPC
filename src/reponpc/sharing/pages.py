@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import sqlite3
@@ -32,7 +33,7 @@ from reponpc.sharing.manifest import (
     parse_manifest,
 )
 from reponpc.sharing.pages_transport import fetch_pages_resource
-from reponpc.sharing.readme import render_profile_readme
+from reponpc.sharing.readme import MAX_README_BYTES, render_profile_readme
 
 _MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 _MAX_ENTRANCE_BYTES = 1024 * 1024
@@ -176,6 +177,38 @@ class PagesSharingService:
     def current_origins(self) -> tuple[str | None, str]:
         return self._current_origins()
 
+    def preview_readme(self, *, web_dist: Path, locale: Locale) -> dict[str, object]:
+        """Render the applied public snapshot locally, without a network destination."""
+        with self.faq.bundles.acquire() as index:
+            require_enabled(locale, index.locales.supported)
+        # Only the manifest builder needs an origin; it is never fetched or returned.
+        files, manifest = build_site_files(
+            faq=self.faq,
+            scene_service=self.scene_service,
+            web_dist=web_dist,
+            pages_url="https://local-preview.github.io/",
+            pages_origin="https://local-preview.github.io",
+            gateway_origin=None,
+        )
+        document = _readme_document(files, locale)
+        label = {
+            "zh-TW": "本機預覽・尚未上線",
+            "zh-CN": "本机预览・尚未上线",
+            "en": "Local preview · not published",
+            "es": "Vista previa local · sin publicar",
+        }[locale]
+        content = render_profile_readme(document, pages_url="./", locale=locale)
+        markdown = f"> {label}\n\n" + content.decode("utf-8")
+        if len(markdown.encode("utf-8")) > MAX_README_BYTES:
+            raise SiteExportError("SHARING_EXPORT_TOO_LARGE")
+        return {
+            "label": label,
+            "local_preview": True,
+            "markdown": markdown,
+            "card_png_base64": base64.b64encode(files[f"card-light-{locale}.png"]).decode("ascii"),
+            "bundle_id": manifest["bundle_id"],
+        }
+
     def readme(self, *, web_dist: Path, locale: Locale) -> bytes:
         with self.faq.bundles.acquire() as index:
             require_enabled(locale, index.locales.supported)
@@ -200,13 +233,7 @@ class PagesSharingService:
         card_path = f"card-light-{locale}.gif"
         try:
             card = files[card_path]
-            profile = json.loads(files[f"profile-{locale}.json"])
-            document = LocalizedPublicProfile.model_validate(
-                {
-                    field: profile[field]
-                    for field in ("profile", "repositories", "suggested_questions")
-                }
-            )
+            document = _readme_document(files, locale)
         except KeyError, TypeError, ValueError, ValidationError:
             raise SiteExportError("SHARING_EXPORT_INVALID") from None
         remote = fetch_pages_resource(
@@ -287,6 +314,16 @@ class PagesSharingService:
         ):
             raise SiteExportError("SHARING_CONFIGURATION_INVALID")
         return normalized_gateway, normalized_pages
+
+
+def _readme_document(files: dict[str, bytes], locale: Locale) -> LocalizedPublicProfile:
+    try:
+        profile = json.loads(files[f"profile-{locale}.json"])
+        return LocalizedPublicProfile.model_validate(
+            {field: profile[field] for field in ("profile", "repositories", "suggested_questions")}
+        )
+    except KeyError, TypeError, ValueError, ValidationError:
+        raise SiteExportError("SHARING_EXPORT_INVALID") from None
 
 
 def _validated_target(value: str, origin: str | None = None):

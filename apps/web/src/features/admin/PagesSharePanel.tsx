@@ -1,9 +1,9 @@
 import { chromeLocale, type LanguageTag } from "../../i18n/languages";
-import { InfoParagraphs } from "./InfoParagraphs";
 import { pagesShareErrorMessage } from "./pagesShareError";
 import { githubPagesRepository } from "./sharing";
 import { sectionTitle } from "./sharingSections";
 import "../../p4-w3.css";
+import "./realUseFlow.css";
 import { useEffect, useRef, useState } from "react";
 import sharingGuideUrl from "../../../../../docs/PAGES_SHARING_GUIDE.md?url&no-inline";
 
@@ -50,6 +50,7 @@ export function PagesSharePanel({
   const [pagesUrl, setPagesUrl] = useState(observedState?.pages_url ?? "");
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
+  const [setupStep, setSetupStep] = useState(observedState?.verified ? 3 : 1);
   const mounted = useRef(true);
   const pendingRef = useRef(false);
   const operationGeneration = useRef(0);
@@ -90,6 +91,7 @@ export function PagesSharePanel({
   }, [observedState]);
 
   function publishState(value: PagesSharingState | null) {
+    setSetupStep(value?.verified ? 3 : 1);
     setState(value);
     onStateChange(value);
     if (value && !urlDirty.current) setPagesUrl(value.pages_url ?? "");
@@ -239,6 +241,11 @@ export function PagesSharePanel({
         digest: "Website check number",
       };
 
+  const currentStep = !state?.configured || urlChanged ? 0 : setupStep;
+  const stepLabels = zh
+    ? ["建立網站", "上傳", "開啟 Pages", "核對"]
+    : ["Create website", "Upload", "Enable Pages", "Verify"];
+  const canContinue = Boolean(state?.configured && !urlChanged);
   return (
     <section
       aria-labelledby="pages-share-panel-heading"
@@ -249,129 +256,183 @@ export function PagesSharePanel({
     >
       <p className="publication-kicker px-meta">Pages</p>
       <h2 id="pages-share-panel-heading">{copy.title}</h2>
-      <div className="publication-actions">
-        <a
-          href="https://github.com/new"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {zh
-            ? "在 GitHub 建立網站專案"
-            : "Create a website repository on GitHub"}
-        </a>
-        <a
-          href={
-            repositoryUrl
-              ? `${repositoryUrl}/settings/pages`
-              : "https://github.com/new"
-          }
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {zh ? "開啟 GitHub Pages 設定" : "Open GitHub Pages settings"}
-        </a>
-        <a
-          href={
-            repositoryUrl ? `${repositoryUrl}/upload` : "https://github.com/new"
-          }
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {zh
-            ? "開啟 GitHub 網站上傳頁"
-            : "Open the GitHub website upload page"}
-        </a>
-      </div>
-      <label htmlFor="pages-share-url">
-        {copy.url}
-        <input
-          className="px-field"
-          autoComplete="url"
-          aria-describedby="pages-share-url-help"
-          disabled={pending}
-          id="pages-share-url"
-          inputMode="url"
-          onChange={(event) => {
-            urlDirty.current = true;
-            setPagesUrl(event.target.value);
-          }}
-          placeholder="https://account.github.io/project/"
-          type="url"
-          value={pagesUrl}
-        />
-      </label>
-      <details className="publication-info px-info">
-        <summary>ⓘ {zh ? "網址說明" : "URL help"}</summary>
-        <InfoParagraphs locale={locale} text={copy.intro} />
-        <InfoParagraphs
-          locale={locale}
-          id="pages-share-url-help"
-          text={copy.urlHelp}
-        />
-      </details>
-      <div className="publication-actions">
-        <button
-          className="px-button px-button--secondary"
-          disabled={pending || !pagesUrl.trim() || !urlChanged}
-          onClick={() => void run(savePagesUrl)}
-          type="button"
-        >
-          {copy.save}
-        </button>
-        {state?.configured && !urlChanged ? (
-          <a
-            className="px-button px-button--secondary"
-            download="reponpc-site.zip"
-            href="/api/admin/sharing/export"
-          >
-            {copy.export}
-          </a>
-        ) : (
+      <div
+        className="pages-share__progress"
+        aria-label={zh ? "網站上線進度" : "Website publishing progress"}
+      >
+        <ol className="pages-share__steps">
+          {stepLabels.map((label, index) => (
+            <li key={label}>
+              <button
+                className="px-button px-button--quiet"
+                aria-current={currentStep === index ? "step" : undefined}
+                disabled={index > 0 && !canContinue}
+                onClick={() => setSetupStep(index)}
+                type="button"
+              >
+                {index + 1}. {label}
+              </button>
+            </li>
+          ))}
+        </ol>
+        <div hidden={currentStep !== 0}>
+          <div className="publication-actions">
+            <a
+              href="https://github.com/new"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {zh
+                ? "在 GitHub 建立網站專案"
+                : "Create a website repository on GitHub"}
+            </a>
+          </div>
+          <label htmlFor="pages-share-url">
+            {copy.url}
+            <input
+              className="px-field"
+              autoComplete="url"
+              aria-describedby="pages-share-url-help"
+              disabled={pending}
+              id="pages-share-url"
+              inputMode="url"
+              onChange={(event) => {
+                urlDirty.current = true;
+                setPagesUrl(event.target.value);
+              }}
+              placeholder="https://account.github.io/project/"
+              type="url"
+              value={pagesUrl}
+            />
+          </label>
+          <p id="pages-share-url-help">{copy.urlHelp}</p>
           <button
             className="px-button px-button--secondary"
-            disabled
+            disabled={pending || !pagesUrl.trim() || !urlChanged}
+            onClick={() => void run(savePagesUrl)}
             type="button"
           >
-            {copy.export}
+            {copy.save}
           </button>
-        )}
-        <button
-          className="px-button px-button--secondary"
-          disabled={pending || urlChanged || !state?.configured}
-          onClick={() => void run(verifySite)}
-          type="button"
-        >
-          {copy.verify}
-        </button>
-        <button
-          className="px-button px-button--secondary"
-          disabled={pending}
-          onClick={() => void run(loadState)}
-          type="button"
-        >
-          {copy.refresh}
-        </button>
-      </div>
-
-      <p role="status">
-        {!state?.configured
-          ? copy.missing
-          : state.verified
-            ? copy.verified
-            : copy.unverified}
-      </p>
-      {notice && <p role="alert">{notice}</p>}
-      {state?.configured && !urlChanged && (
-        <div className="publication-link">
-          <a
-            data-testid="pages-site-download"
-            download="reponpc-site.zip"
-            href="/api/admin/sharing/export"
-          >
-            {copy.downloadReady}
-          </a>
+          {!repositoryUrl && (
+            <p id="pages-create-first">
+              {zh
+                ? "先建立網站專案，再填入上方 Pages 網址。"
+                : "Create a website repository first, then enter its Pages URL above."}
+            </p>
+          )}
         </div>
-      )}
+        <div hidden={currentStep !== 1}>
+          <p>
+            {zh
+              ? "下載網站並解壓縮，再上傳所有檔案。"
+              : "Download and extract the site. Upload every file."}
+          </p>
+          <p>{copy.uploadSteps[1]}</p>
+          <div className="publication-actions">
+            {canContinue ? (
+              <a
+                className="px-button px-button--secondary"
+                data-testid="pages-site-download"
+                download="reponpc-site.zip"
+                href="/api/admin/sharing/export"
+              >
+                {copy.downloadReady}
+              </a>
+            ) : (
+              <button disabled type="button">
+                {copy.export}
+              </button>
+            )}
+            {repositoryUrl ? (
+              <a
+                href={`${repositoryUrl}/upload`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {zh
+                  ? "開啟 GitHub 網站上傳頁"
+                  : "Open the GitHub website upload page"}
+              </a>
+            ) : (
+              <button
+                disabled
+                type="button"
+                aria-describedby="pages-create-first"
+              >
+                {zh
+                  ? "開啟 GitHub 網站上傳頁"
+                  : "Open the GitHub website upload page"}
+              </button>
+            )}
+            <button
+              className="px-button px-button--primary"
+              disabled={!canContinue || pending}
+              onClick={() => setSetupStep(2)}
+              type="button"
+            >
+              {zh ? "已上傳，下一步" : "Uploaded, next step"}
+            </button>
+          </div>
+        </div>
+        <div hidden={currentStep !== 2}>
+          <p>
+            {zh
+              ? "在 GitHub 的 Settings → Pages 選擇網站的發布來源。儲存後等候網站更新。"
+              : "In GitHub Settings → Pages, choose the publishing source. Save and wait for the website to update."}
+          </p>
+          <div className="publication-actions">
+            {repositoryUrl ? (
+              <a
+                href={`${repositoryUrl}/settings/pages`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {zh ? "開啟 GitHub Pages 設定" : "Open GitHub Pages settings"}
+              </a>
+            ) : (
+              <button
+                disabled
+                type="button"
+                aria-describedby="pages-create-first"
+              >
+                {zh ? "開啟 GitHub Pages 設定" : "Open GitHub Pages settings"}
+              </button>
+            )}
+            <button
+              className="px-button px-button--primary"
+              disabled={!canContinue || pending}
+              onClick={() => setSetupStep(3)}
+              type="button"
+            >
+              {zh ? "已開啟 Pages，下一步" : "Pages enabled, next step"}
+            </button>
+          </div>
+        </div>
+        <div hidden={currentStep !== 3}>
+          <p>
+            {zh
+              ? "核對通過後，就能下載 README 並分享正式名片。"
+              : "Once verification passes, download the README and share your card."}
+          </p>
+          <button
+            className="px-button px-button--primary"
+            disabled={pending || !canContinue}
+            onClick={() => void run(verifySite)}
+            type="button"
+          >
+            {copy.verify}
+          </button>
+          <p role="status">
+            {!state?.configured
+              ? copy.missing
+              : state.verified
+                ? copy.verified
+                : copy.unverified}
+          </p>
+        </div>
+      </div>
+      {notice && <p role="alert">{notice}</p>}
       <details className="publication-info px-info">
         <summary>ⓘ {copy.uploadTitle}</summary>
         <div className="publication-link">
@@ -382,18 +443,19 @@ export function PagesSharePanel({
           </a>
         </div>
         <dl>
-          <div>
-            <dt>{copy.digest}</dt>
-            <dd>
-              <code>{state?.verified_content_sha256 ?? "—"}</code>
-            </dd>
-          </div>
+          <dt>{copy.digest}</dt>
+          <dd>
+            <code>{state?.verified_content_sha256 ?? "—"}</code>
+          </dd>
         </dl>
-        <ol>
-          {copy.uploadSteps.map((step) => (
-            <li key={step}>{step}</li>
-          ))}
-        </ol>
+        <button
+          className="px-button px-button--secondary"
+          disabled={pending}
+          onClick={() => void run(loadState)}
+          type="button"
+        >
+          {copy.refresh}
+        </button>
       </details>
     </section>
   );

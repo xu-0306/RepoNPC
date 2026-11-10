@@ -3,8 +3,8 @@ import type { LanguageTag as Locale } from "../../i18n/languages";
 
 export function githubRateLimitLabel(locale: Locale): string {
   return chromeLocale(locale) === "zh-TW"
-    ? "GitHub 目前限制新的工作"
-    : "GitHub is limiting new work";
+    ? "為了避免被 GitHub 擋下，RepoNPC 先暫停需要新資料的工作"
+    : "RepoNPC paused work that needs new data to avoid being blocked by GitHub";
 }
 
 export function githubRateLimitMessage(

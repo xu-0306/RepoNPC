@@ -120,8 +120,8 @@ function publicationErrorMessage(
     case "SHARING_VERIFICATION_FAILED":
     case "SHARING_VERIFICATION_UNAVAILABLE":
       return zh
-        ? `README 尚未取得。請到${sectionRef("zh-TW", "pages")}確認 Pages 網址，重新上傳目前網站並核對；也可沿用卡片下載、上傳與複製區塊。原有 README 不會被改動。`
-        : `README could not be retrieved. Check the Pages URL in ${sectionRef("en", "pages")}, upload the current site and verify it again. You can also use the card download, upload and copy steps. Your existing README is unchanged.`;
+        ? `README 尚未取得。請先確認本機 NPC 已準備完成。正式下載前，請到${sectionRef("zh-TW", "pages")}確認 Pages 網址，重新上傳目前網站並核對。原有 README 不會被改動。`
+        : `README could not be retrieved. Check that the local NPC is prepared. Before downloading, check the Pages URL in ${sectionRef("en", "pages")}, upload the current site and verify it again. Your existing README is unchanged.`;
     case "SHARING_EXPORT_TOO_LARGE":
       return zh
         ? "README 超過 GitHub 可顯示的 500 KiB 上限。請縮減公開介紹或作品文字，套用後重新匯出、上傳並核對 Pages 網站，再重試。原有 README 不會被改動。"
@@ -236,6 +236,8 @@ export function LocalPublishingWorkspace({
   const [readmePreview, setReadmePreview] = useState<{
     key: string;
     text: string;
+    card?: string;
+    label?: string;
   } | null>(null);
   const [selectedLocale, setSelectedLocale] = useState<LanguageTag>(
     locales?.default ?? locale,
@@ -444,7 +446,7 @@ export function LocalPublishingWorkspace({
   }
   const selectedCard = preview?.cards?.[`light-${contentLocale}`];
   async function download() {
-    if (!selectedCard?.gif_base64) return;
+    if (!verifiedPagesUrl || !selectedCard?.gif_base64) return;
     let image: Blob;
     if (selectedCard.gif_url) {
       const parsed = new URL(selectedCard.gif_url, window.location.href);
@@ -484,7 +486,7 @@ export function LocalPublishingWorkspace({
   const verifiedPagesUrl = pagesSharingState?.verified
     ? pagesSharingState.pages_url
     : null;
-  const readmeKey = `${contentLocale}|${verifiedPagesUrl ?? ""}|${pagesSharingState?.verified_content_sha256 ?? ""}|${status?.active_bundle_id ?? ""}`;
+  const readmeKey = `${contentLocale}|${verifiedPagesUrl ?? ""}|${pagesSharingState?.verified_content_sha256 ?? ""}|${status?.active_bundle_id ?? ""}|${status?.scene_state?.character_revision ?? ""}`;
   const readmeKeyRef = useRef(readmeKey);
   readmeKeyRef.current = readmeKey;
   async function refreshSharingState() {
@@ -503,8 +505,35 @@ export function LocalPublishingWorkspace({
     }
   }
   async function loadReadme(previewOnly: boolean) {
-    if (!verifiedPagesUrl) return;
+    if (!previewOnly && !verifiedPagesUrl) return;
     const requestedKey = readmeKey;
+    if (previewOnly && !verifiedPagesUrl) {
+      const preview = await request<{
+        markdown: string;
+        card_png_base64: string;
+        label: string;
+        local_preview: boolean;
+      }>(`/api/admin/sharing/readme-preview?locale=${contentLocale}`);
+      if (
+        !preview.local_preview ||
+        typeof preview.markdown !== "string" ||
+        typeof preview.card_png_base64 !== "string" ||
+        typeof preview.label !== "string"
+      )
+        throw new Error("SHARING_EXPORT_INVALID");
+      if (!mounted.current || readmeKeyRef.current !== requestedKey) return;
+      setReadmePreview({
+        key: requestedKey,
+        text: preview.markdown,
+        card: preview.card_png_base64,
+        label: preview.label,
+      });
+      setTimeout(() => {
+        if (mounted.current && readmeKeyRef.current === requestedKey)
+          document.getElementById("github-share-readme-preview")?.focus();
+      }, 0);
+      return;
+    }
     const response = await fetch(
       `/api/admin/sharing/readme?locale=${contentLocale}`,
       {
@@ -643,7 +672,14 @@ export function LocalPublishingWorkspace({
           <a className="px-chip" href="#github-share-guide-heading">
             {`${sectionNumber("profile")} README`}
           </a>
-          <a className="px-chip" href="#visitor-gateway-heading">
+          <a
+            className="px-chip"
+            href="#visitor-gateway-heading"
+            onClick={() => {
+              const panel = document.getElementById("publication-live-chat");
+              if (panel instanceof HTMLDetailsElement) panel.open = true;
+            }}
+          >
             {`${sectionNumber("liveChat")} ${zh ? "即時聊天（選填）" : "Live chat (optional)"}`}
           </a>
         </nav>
@@ -985,6 +1021,12 @@ export function LocalPublishingWorkspace({
         readmePreview={
           readmePreview?.key === readmeKey ? readmePreview.text : null
         }
+        localPreviewCard={
+          readmePreview?.key === readmeKey ? readmePreview.card : undefined
+        }
+        localPreviewLabel={
+          readmePreview?.key === readmeKey ? readmePreview.label : undefined
+        }
         onCopy={(markdown) =>
           void run("share", async () => {
             await navigator.clipboard.writeText(markdown);
@@ -1013,15 +1055,22 @@ export function LocalPublishingWorkspace({
           onAddClaim={onAddClaim}
         />
       </details>
-      <VisitorGatewayPanel
-        locale={locale}
-        request={request}
-        onSharingChanged={() => void refreshSharingState()}
-        pagesOrigin={
-          pagesSharingState?.pages_origin ??
-          pagesUrlOrigin(pagesSharingState?.pages_url)
-        }
-      />
+      <details
+        className="publication-optional px-panel"
+        id="publication-live-chat"
+        open={Boolean(pagesSharingState?.live_chat_origin)}
+      >
+        <summary>{zh ? "即時聊天（選填）" : "Live chat (optional)"}</summary>
+        <VisitorGatewayPanel
+          locale={locale}
+          request={request}
+          onSharingChanged={() => void refreshSharingState()}
+          pagesOrigin={
+            pagesSharingState?.pages_origin ??
+            pagesUrlOrigin(pagesSharingState?.pages_url)
+          }
+        />
+      </details>
     </div>
   );
 }

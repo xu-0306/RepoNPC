@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import socket
@@ -11,6 +12,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from reponpc.bundles.manager import BundleActivationError
 from reponpc.indexing.public_profile import LocalizedPublicProfile
 from reponpc.providers.http_transport import ProviderHttpResponse
 from reponpc.sharing import pages as pages_module
@@ -153,6 +155,7 @@ def test_readme_requires_verification_private_session_origin_and_valid_locale(re
     response = client.get("/api/admin/sharing/readme")
     assert response.status_code == 409
     assert fetched == []
+
     assert "content-disposition" not in response.headers
     publish_fixture(client, headers, resources)
     fetched.clear()
@@ -165,6 +168,136 @@ def test_readme_requires_verification_private_session_origin_and_valid_locale(re
     )
     client.cookies.clear()
     assert client.get("/api/admin/sharing/readme").status_code == 401
+    assert fetched == []
+
+
+@pytest.mark.parametrize(
+    "locale,label", [("zh-TW", "本機預覽・尚未上線"), ("en", "Local preview · not published")]
+)
+@pytest.mark.parametrize("configured", [False, True])
+def test_local_readme_preview_has_no_unverified_destination_or_download(
+    readme_site, locale, label, configured
+):
+    client, headers, _resources, fetched, app = readme_site
+    if configured:
+        assert (
+            client.put(
+                "/api/admin/sharing/pages",
+                headers=headers,
+                json={"pages_url": "https://fixture.github.io/not-verified/"},
+            ).status_code
+            == 200
+        )
+    before = client.get("/api/admin/sharing/state").json()
+    calls_before = app.chat.calls
+    draft = client.get("/api/admin/portfolio").json()
+    assert (
+        client.put(
+            "/api/admin/portfolio",
+            headers=headers,
+            json={
+                "content": draft["content"].replace(
+                    "Fixture Developer", "Unapplied Preview Canary"
+                ),
+                "sprite_base64": draft["sprite_base64"],
+                "expected_revision": draft["revision"],
+            },
+        ).status_code
+        == 200
+    )
+    result = client.get(f"/api/admin/sharing/readme-preview?locale={locale}")
+    assert result.status_code == 200, result.text
+    assert result.headers["cache-control"] == "no-store"
+    assert result.headers["x-content-type-options"] == "nosniff"
+    assert "content-disposition" not in result.headers
+    preview = result.json()
+    assert preview["local_preview"] is True
+    assert preview["label"] == label
+    assert preview["markdown"].startswith(f"> {label}\n\n")
+    assert "Fixture Developer" in preview["markdown"]
+    assert "Unapplied Preview Canary" not in result.text
+    assert "https://fixture.github.io" not in result.text
+    assert "https://local-preview.github.io" not in result.text
+    assert "ts.net" not in result.text
+    assert "](<./>)" in preview["markdown"]
+    files, _manifest = pages_module.build_site_files(
+        faq=app.application.state.faq_supplier(),
+        scene_service=app.application.state.scene_supplier(),
+        web_dist=app.web_dist,
+        pages_url="https://local-preview.github.io/",
+        pages_origin="https://local-preview.github.io",
+        gateway_origin=None,
+    )
+    document = pages_module._readme_document(files, locale)
+    assert preview["markdown"] == f"> {label}\n\n" + render_profile_readme(
+        document, pages_url="./", locale=locale
+    ).decode("utf-8")
+    with Image.open(
+        io.BytesIO(base64.b64decode(preview["card_png_base64"], validate=True))
+    ) as card:
+        assert card.size == (600, 180)
+    assert fetched == []
+    assert client.get("/api/admin/sharing/state").json() == before
+    assert client.get("/api/admin/sharing/readme").status_code == 409
+    assert client.get("/api/admin/sharing/readme-preview?locale=unknown").status_code == 400
+    assert (
+        client.get(
+            "/api/admin/sharing/readme-preview", headers={"Origin": "https://attacker.test"}
+        ).status_code
+        == 403
+    )
+    client.cookies.clear()
+    assert client.get("/api/admin/sharing/readme-preview").status_code == 401
+    assert app.chat.calls == calls_before
+
+
+@pytest.mark.parametrize("failure", ["missing_bundle", "unsafe_source", "disabled_locale"])
+def test_local_preview_rejects_unavailable_or_unsafe_sources(readme_site, monkeypatch, failure):
+    client, _headers, _resources, fetched, app = readme_site
+    before = client.get("/api/admin/sharing/state").json()
+    if failure == "missing_bundle":
+
+        def unavailable():
+            raise BundleActivationError("bundle_unavailable")
+
+        monkeypatch.setattr(
+            app.application.state.bundle_manager,
+            "acquire",
+            unavailable,
+        )
+    elif failure == "unsafe_source":
+        (app.web_dist / "assets/visitor.js").write_text(
+            "/* PRIVATE_KEY_CANARY */", encoding="utf-8"
+        )
+    result = client.get(
+        "/api/admin/sharing/readme-preview?locale="
+        + ("es" if failure == "disabled_locale" else "en")
+    )
+    assert (
+        result.status_code
+        == {"missing_bundle": 409, "unsafe_source": 422, "disabled_locale": 400}[failure]
+    )
+    assert "content-disposition" not in result.headers
+    assert "markdown" not in result.json()
+    assert "PRIVATE_KEY_CANARY" not in result.text
+    assert fetched == []
+    assert client.get("/api/admin/sharing/state").json() == before
+
+
+def test_local_preview_includes_the_unpublished_banner_in_its_size_bound(readme_site, monkeypatch):
+    client, _headers, _resources, fetched, _app = readme_site
+    url = "/api/admin/sharing/readme-preview?locale=en"
+    first = client.get(url)
+    assert first.status_code == 200
+    size = len(first.json()["markdown"].encode("utf-8"))
+    monkeypatch.setattr(pages_module, "MAX_README_BYTES", size)
+    assert client.get(url).status_code == 200
+    monkeypatch.setattr(pages_module, "MAX_README_BYTES", size - 1)
+    rejected = client.get(url)
+    assert rejected.status_code == 413
+    assert rejected.json()["error"]["code"] == "SHARING_EXPORT_TOO_LARGE"
+    assert "content-disposition" not in rejected.headers
+    assert "markdown" not in rejected.json()
     assert fetched == []
 
 

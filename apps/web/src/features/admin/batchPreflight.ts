@@ -112,7 +112,13 @@ export function preflightState(plan: BatchPreflightBody): BatchPreflightState {
       slug,
     }),
   );
-  if (blockers.length > 0) {
+  const cachedResultCount = Object.values(plan.cache_predictions).filter(
+    (prediction) => prediction.validated_analysis_hit,
+  ).length;
+  const cachedFirst =
+    cachedResultCount > 0 &&
+    blockers.every((blocker) => blocker.kind === "rate_limited");
+  if (blockers.length > 0 && !cachedFirst) {
     const retryAfterSecondsValues = blockers.some(
       (blocker) => blocker.kind === "rate_limited",
     )
@@ -131,9 +137,6 @@ export function preflightState(plan: BatchPreflightBody): BatchPreflightState {
     };
   }
 
-  const cachedResultCount = Object.values(plan.cache_predictions).filter(
-    (prediction) => prediction.validated_analysis_hit,
-  ).length;
   return {
     status: "ready",
     plan: {
@@ -148,6 +151,18 @@ export function preflightState(plan: BatchPreflightBody): BatchPreflightState {
       serverConcurrency: plan.capacity.whole_job_items,
       maximumGenerationAttempts: plan.maximum_generation_attempts,
       estimatedDuration: batchDuration(plan.duration),
+      ...(blockers.length
+        ? {
+            waiting: {
+              slugs: blockers.map((blocker) => blocker.slug),
+              retryAfterSeconds: Math.max(
+                0,
+                retryAfterSeconds(plan.core_budget.reset_at) ?? 0,
+                retryAfterSeconds(plan.secondary_retry_at) ?? 0,
+              ),
+            },
+          }
+        : {}),
     },
   };
 }

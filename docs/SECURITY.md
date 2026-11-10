@@ -1,5 +1,14 @@
 # RepoNPC Security Model
 
+**2026-11-10 unpublished preview (ADR-086):** The private readonly README
+preview uses the same applied public snapshot, validated card and final README
+generator. It performs no egress or model call, returns no attachment or
+unverified Pages/Funnel destination, uses relative local paths, and is explicitly
+labelled unpublished in every site language. Host/Origin/session, escaping,
+source/size checks and no-store/nosniff remain required. Formal downloads and
+share links keep the verified snapshot and remote GIF checks; preview is not a
+verification receipt and must never enable them.
+
 **2026-10-12 README approval (OR-033 / ADR-059):** The [README export contract](PROFILE_README_EXPORT_CONTRACT_2026-10-12.md) preserves FR-016/022/024 and NFR-001/002/003/009 boundaries. The private readonly download uses the confirmed public snapshot and fixed verified Pages card URL through the existing bounded, credential-free transport. Owner text and links are escaped; stale or mismatched content and oversized output are rejected. No provider call, GitHub write, database mutation or public-release acceptance is implied.
 
 **2026-10-03 A11 approval (ADR-054 / OR-028):** Web maintenance downloads are

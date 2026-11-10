@@ -1,10 +1,13 @@
 import { chromeLocale, type LanguageTag } from "../../i18n/languages";
 import { InfoParagraphs } from "./InfoParagraphs";
 import "../../p4-w3.css";
+import "./realUseFlow.css";
 import type { ChangeEvent } from "react";
 
 import { githubAccount, verifiedPagesMarkdown } from "./sharing";
 import { sectionRef, sectionTitle } from "./sharingSections";
+import { Base64PngCanvas } from "./Base64PngCanvas";
+import { localPreviewLabel as previewLabel } from "./localPreview";
 
 export type GitHubShareGuideProps = {
   locale: LanguageTag;
@@ -39,6 +42,8 @@ export type GitHubShareGuideProps = {
   onDownloadReadme: () => void;
   onPreviewReadme: () => void;
   readmePreview: string | null;
+  localPreviewCard?: string;
+  localPreviewLabel?: string;
   onCopy: (markdown: string) => void;
 };
 
@@ -132,7 +137,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
     readmeReady:
       "下載時會再次核對內容和卡片。等候下載完成。再到 GitHub 上傳 README.md。",
     readmeUnavailable:
-      "先上傳 Pages 網站。再按「核對 Pages 網站」。核對成功後，即可下載 README.md 或複製卡片文字。卡片圖片可先在下方下載。",
+      "先上傳 Pages 網站。再按「核對 Pages 網站」。核對成功後，即可下載 README.md、名片或複製卡片文字。",
     readmeStatus: {
       verified: "已核對",
       notSaved: `請先完成${sectionRef("zh-TW", "pages")}。儲存 Pages 網址。下載網站。將網站上傳到 GitHub。按「核對 Pages 網站」。`,
@@ -249,7 +254,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
     readmeReady:
       "Download checks the content and card again. Wait for the download to finish. Then upload README.md on GitHub.",
     readmeUnavailable:
-      "Upload your Pages site first. Select Check Pages site. After the check succeeds, download README.md or copy the card text. You can download the card image below now.",
+      "Upload your Pages site first. Select Check Pages site. After the check succeeds, download README.md, download the card or copy the card text.",
     readmeStatus: {
       verified: "Verified",
       notSaved: `Finish ${sectionRef("en", "pages")} first. Save your Pages URL. Download the site. Upload the site to GitHub. Select Check Pages site.`,
@@ -383,6 +388,8 @@ export function GitHubShareGuide({
   onDownloadReadme,
   onPreviewReadme,
   readmePreview,
+  localPreviewCard,
+  localPreviewLabel,
   onCopy,
 }: GitHubShareGuideProps) {
   const copy = COPY[chromeLocale(locale)];
@@ -472,22 +479,26 @@ export function GitHubShareGuide({
           />
         </details>
         <div className="publication-actions">
-          <ExternalLink
-            href={
-              normalizedAccount
-                ? `https://github.com/${normalizedAccount}/${normalizedAccount}`
-                : "https://github.com/new"
-            }
-            label={copy.openRepository}
-          />
-          <ExternalLink
-            href={uploadUrl}
-            label={
-              chromeLocale(locale) === "zh-TW"
-                ? "開啟 GitHub README 上傳頁"
-                : "Open the GitHub README upload page"
-            }
-          />
+          {pagesReady && (
+            <>
+              <ExternalLink
+                href={
+                  normalizedAccount
+                    ? `https://github.com/${normalizedAccount}/${normalizedAccount}`
+                    : "https://github.com/new"
+                }
+                label={copy.openRepository}
+              />
+              <ExternalLink
+                href={uploadUrl}
+                label={
+                  chromeLocale(locale) === "zh-TW"
+                    ? "開啟 GitHub README 上傳頁"
+                    : "Open the GitHub README upload page"
+                }
+              />
+            </>
+          )}
           <button
             type="button"
             className="px-button px-button--secondary"
@@ -503,16 +514,24 @@ export function GitHubShareGuide({
           <button
             className="px-button px-button--secondary"
             type="button"
-            disabled={!pagesReady}
-            aria-disabled={busy || !pagesReady}
+            aria-disabled={busy}
+            disabled={false}
             aria-describedby="github-share-readme-download-status"
             onClick={() => {
-              if (!busy && pagesReady) onPreviewReadme();
+              if (!busy) onPreviewReadme();
             }}
           >
             {copy.previewReadme}
           </button>
         </div>
+        {!pagesReady && (
+          <p className="publication-preview-label" role="status">
+            {localPreviewLabel ?? previewLabel(locale)}.{" "}
+            {chromeLocale(locale) === "zh-TW"
+              ? "先看內容。核對 Pages 後才能下載與分享。"
+              : "Review the content here. Verify Pages before downloading or sharing."}
+          </p>
+        )}
         <p id="github-share-readme-download-status" role="status">
           {pagesReady
             ? copy.readmeStatus.verified
@@ -527,6 +546,19 @@ export function GitHubShareGuide({
         )}
         {readmePreview !== null && (
           <>
+            {localPreviewCard && (
+              <Base64PngCanvas
+                width={600}
+                height={180}
+                pngBase64={localPreviewCard}
+                label={localPreviewLabel ?? previewLabel(locale)}
+                failureText={
+                  chromeLocale(locale) === "zh-TW"
+                    ? "名片預覽失敗"
+                    : "Card preview failed"
+                }
+              />
+            )}
             <label htmlFor="github-share-readme-preview">
               {copy.previewReadme}
             </label>
@@ -731,8 +763,10 @@ export function GitHubShareGuide({
                   !cardReady ? "github-share-download-reason" : undefined
                 }
                 className="px-button px-button--secondary"
-                disabled={busy || !cardReady}
-                onClick={onDownload}
+                disabled={busy || !cardReady || !pagesReady}
+                onClick={() => {
+                  if (!busy && cardReady && pagesReady) onDownload();
+                }}
                 type="button"
               >
                 {copy.downloadCard}
@@ -747,7 +781,11 @@ export function GitHubShareGuide({
               </button>
             </div>
             <p id="github-share-download-reason" role="status">
-              {cardReady ? copy.cardReady : copy.downloadDisabled}
+              {!pagesReady
+                ? copy.readmeUnavailable
+                : cardReady
+                  ? copy.cardReady
+                  : copy.downloadDisabled}
             </p>
             <p
               className="publication-message"

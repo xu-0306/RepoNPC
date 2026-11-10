@@ -6,6 +6,24 @@ of AC-022/023/034. This is local implementation scope, not public-release eviden
 
 ## Delivery and source
 
+**2026-11-10 owner-approved amendment (ADR-086 / AC-104):** Before Pages
+verification, Preview README content is available as an explicitly unpublished
+local preview. `GET /api/admin/sharing/readme-preview?locale=<enabled-tag>`
+returns private JSON `{local_preview:true,label,markdown,card_png_base64,bundle_id}`,
+no-store/nosniff, without an attachment or network/model request. The label is
+“本機預覽・尚未上線” in Traditional Chinese and the matching localized label
+in Simplified Chinese, English and Spanish. It uses the same deterministic
+applied public snapshot, checked card assets and `render_profile_readme` as final
+output, substituting relative `./` paths and adding the unpublished banner.
+Neither a configured unverified Pages URL nor a Funnel URL is returned. The
+banner counts toward the existing 500 KiB bound. A prepared applied bundle is
+required, but a saved Pages URL is not. No receipt or runtime migration is added.
+The UI shows a non-clickable card and readonly content; formal README/card
+download and share-ready links remain gated by verification. When verification
+exists, the existing exact-content preview and final download checks below apply.
+The draft finish page instead previews the confirmed draft card using the
+existing private config-preview generator; it does not imply application or publication.
+
 The final sharing primary action is **下載 README.md / Download README.md**.
 The file contains the applied, confirmed public name/headline/bio, optional public
 location/profile links, enabled project links/summary/role/tags/demo links, NPC

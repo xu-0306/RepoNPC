@@ -253,7 +253,17 @@ class AnalysisBatchService:
         ):
             raise BatchRuntimeError("ANALYSIS_PLAN_STALE")
         plan = stored.plan
-        if plan.blockers:
+        cached_slugs = {
+            repository.slug
+            for repository in plan.repositories
+            if plan.cache_predictions[
+                f"{repository.slug}@{repository.commit_sha}"
+            ].validated_analysis_hit
+        }
+        rate_only = bool(cached_slugs) and all(
+            blocker.code == "GITHUB_RATE_LIMITED" for blocker in plan.blockers
+        )
+        if plan.blockers and not rate_only:
             codes = {blocker.code for blocker in plan.blockers}
             if "GITHUB_RATE_LIMITED" in codes:
                 raise BatchRuntimeError("GITHUB_RATE_LIMITED")
@@ -264,9 +274,17 @@ class AnalysisBatchService:
             raise BatchRuntimeError("ANALYSIS_PLAN_STALE")
         by_slug = {repository.slug: repository for repository in plan.repositories}
         items: list[BatchItemInput] = []
-        for selection in stored.selections:
+        for selection in sorted(
+            stored.selections, key=lambda value: value.slug not in cached_slugs
+        ):
             repository = by_slug.get(selection.slug)
             if repository is None:
+                # Unresolved rate-paused selections remain in preflight until GitHub resets.
+                if rate_only and any(
+                    blocker.slug == selection.slug and blocker.code == "GITHUB_RATE_LIMITED"
+                    for blocker in plan.blockers
+                ):
+                    continue
                 raise BatchRuntimeError("ANALYSIS_PLAN_STALE")
             items.append(
                 BatchItemInput(

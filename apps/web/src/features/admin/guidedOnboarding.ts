@@ -9,8 +9,9 @@ import {
 import { resolveLocaleIn } from "../../i18n/initialLocale";
 import { ANALYSIS_LOCALES } from "../../i18n/plan";
 import type { AnalysisSelectionView } from "./AnalysisSelectionPanel";
-import type { AdminValidation } from "./AdminWorkspace";
+import type { AdminPreview, AdminValidation } from "./AdminWorkspace";
 import type { TranslateProfile } from "./profileTranslation";
+import type { GuidedFieldError } from "./guidedValidation";
 
 export type LocalizedText = Record<Locale, string>;
 export interface SiteLocales {
@@ -173,11 +174,38 @@ export interface GuidedRepository {
   analysisStatus: AnalysisStatus;
   analysis: RepositoryAnalysis | null;
   analysisErrorCode?: string;
+  newAnalysisAvailable?: boolean;
   ownerStatement: string;
   proposal: ContributionProposal | null;
   proposalSource?: "manual" | "model";
   previousContribution: ContributionProposal | null;
   confirmedContribution: ConfirmedContribution | null;
+}
+
+export function normalizeGithubAccount(input: string): string | null {
+  const value = input.trim();
+  if (/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(value))
+    return value;
+  try {
+    const url = new URL(value.includes("://") ? value : `https://${value}`);
+    if (
+      url.protocol !== "https:" ||
+      !["github.com", "www.github.com"].includes(url.hostname) ||
+      url.username ||
+      url.password ||
+      url.port ||
+      url.search ||
+      url.hash
+    )
+      return null;
+    return (
+      /^\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\/?$/.exec(
+        url.pathname,
+      )?.[1] ?? null
+    );
+  } catch {
+    return null;
+  }
 }
 
 export type GuidedStep =
@@ -270,12 +298,14 @@ export type GuidedOnboardingAction =
 export interface GuidedOnboardingViewProps {
   locale: Locale;
   draft: string;
+  cardPreview?: AdminPreview | null;
   validation: AdminValidation | null;
   onOpenPublication: () => void;
   state: GuidedOnboardingState;
   busy: boolean;
   contributionPendingSlug?: string | null;
   errorCode: string;
+  errorFields?: GuidedFieldError[];
   batchAnalysisView?: ReactNode;
   batchAnalysisTerminal?: boolean;
   batchAnalysisActive?: boolean;
@@ -516,23 +546,27 @@ export function guidedOnboardingReducer(
       return { ...state, step: "repositories" };
     case "SET_MODELS_CONFIGURED":
       return { ...state, modelsConfigured: action.value };
-    case "SET_ACCOUNT":
+    case "SET_ACCOUNT": {
       requireUnconfirmedSelection(state);
-      if (state.githubAccount === action.account) return state;
+      if (action.account && normalizeGithubAccount(action.account) === null)
+        throw new Error("ONBOARDING_INVALID_ACCOUNT");
+      const account = normalizeGithubAccount(action.account) ?? "";
+      if (state.githubAccount === account) return state;
       return {
         ...state,
-        githubAccount: action.account,
+        githubAccount: account,
         profile: {
           ...state.profile,
           githubLogin:
             !state.profile.githubLogin ||
             state.profile.githubLogin === state.githubAccount
-              ? action.account
+              ? account
               : state.profile.githubLogin,
         },
         discoveryPage: 0,
         discoveryHasMore: true,
       };
+    }
     case "MERGE_REPOSITORIES":
       requireUnconfirmedSelection(state);
       return {
@@ -647,6 +681,7 @@ export function guidedOnboardingReducer(
         ...repository,
         analysisStatus: "complete",
         analysis: action.analysis,
+        newAnalysisAvailable: Boolean(repository.confirmedContribution),
         analysisErrorCode: undefined,
       }));
     case "ANALYSIS_UNAVAILABLE":
@@ -762,6 +797,7 @@ export function guidedOnboardingReducer(
           ...repository,
           proposal: cloneProposal(action.proposal),
           proposalSource: "model",
+          newAnalysisAvailable: false,
           previousContribution: repository.confirmedContribution
             ? cloneProposal(repository.confirmedContribution)
             : repository.previousContribution,

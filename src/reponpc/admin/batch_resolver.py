@@ -658,9 +658,11 @@ class GitHubRESTMetadataResolver:
                 if self._cache is not None:
                     self._cache.save_resolved(selection, repositories[-1])
             except BatchResolverError as exc:
-                if exc.code not in {"NOT_FOUND", "EMPTY_REPOSITORY"}:
+                if exc.code not in {"NOT_FOUND", "EMPTY_REPOSITORY", "GITHUB_RATE_LIMITED"}:
                     raise
-                blockers.append(ResolutionBlocker(selection.slug, exc.code))
+                blockers.append(
+                    ResolutionBlocker(selection.slug, exc.code, exc.retry_after_seconds)
+                )
             except KeyError, TypeError, ValueError:
                 blockers.append(ResolutionBlocker(selection.slug, "NOT_FOUND"))
         return MetadataResolution(tuple(repositories), tuple(blockers))
@@ -1059,7 +1061,9 @@ class BatchPreflightPlanner:
         archive_requests = sum(
             not prediction.derived_index_hit for prediction in predictions.values()
         )
-        if archive_requests:
+        if archive_requests and not any(
+            prediction.validated_analysis_hit for prediction in predictions.values()
+        ):
             admission = self._limiter.admit_cost(GitHubRateResource.CORE, 1)
             if not admission.allowed:
                 blockers.append(

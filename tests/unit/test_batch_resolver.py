@@ -335,3 +335,51 @@ def test_preflight_does_not_contact_github_for_unconfirmed_selection() -> None:
     assert transport.calls == []
     assert plan.blockers == (ResolutionBlocker("octocat/demo", "CONFIRMATION_REQUIRED"),)
     assert plan.duration is None
+
+
+def test_rate_reserve_keeps_cached_metadata_after_an_uncached_selection(tmp_path) -> None:
+    from reponpc.admin.batch_runtime import SQLiteGitHubResolutionCache
+    from reponpc.runtime.database import RuntimeDatabase
+
+    database = RuntimeDatabase(tmp_path / "runtime")
+    database.initialize()
+    cache = SQLiteGitHubResolutionCache(database, now=lambda: NOW)
+    selections = tuple(RepositorySelection(f"owner/project-{index}") for index in range(4))
+    for selection in selections[1:]:
+        cache.save_resolved(
+            selection,
+            ResolvedRepository(
+                selection.slug,
+                "node",
+                "main",
+                SHA_A,
+                False,
+                "https://api.github.com/repos/" + selection.slug + "/tarball/" + SHA_A,
+            ),
+        )
+    limiter = GitHubRateLimiter(now=lambda: NOW)
+    limiter.observe(
+        resource=GitHubRateResource.CORE,
+        status=200,
+        headers={
+            "X-RateLimit-Remaining": "25",
+            "X-RateLimit-Reset": str(int((NOW + timedelta(minutes=10)).timestamp())),
+        },
+    )
+    transport = RecordingRESTTransport()
+    resolver = GitHubRESTMetadataResolver(transport=transport, limiter=limiter, cache=cache)
+    result = resolver.resolve_all(selections=selections)
+    assert [repository.slug for repository in result.repositories] == [
+        selection.slug for selection in selections[1:]
+    ]
+    assert result.blockers == (ResolutionBlocker(selections[0].slug, "GITHUB_RATE_LIMITED", 600),)
+    assert transport.calls == []
+    planner = BatchPreflightPlanner(resolver=resolver, limiter=limiter, now=lambda: NOW)
+    plan = planner.create(
+        selections=selections,
+        cache_prediction=lambda _: CachePrediction(True, True),
+        provider=ProviderReadiness(True),
+        capacity=BatchCapacity(1, 1, 1, 1, 1),
+    )
+    assert len(plan.repositories) == 3
+    assert plan.blockers == result.blockers

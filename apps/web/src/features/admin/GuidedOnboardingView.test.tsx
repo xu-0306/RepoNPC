@@ -30,6 +30,7 @@ import {
   GuidedOnboardingView,
 } from "./GuidedOnboardingView";
 import { ConfirmButton } from "./ConfirmDialog";
+import { localPreviewLabel } from "./localPreview";
 import { ProfileTranslationFields } from "./ProfileTranslationFields";
 import {
   PROFILE_FIELDS,
@@ -904,6 +905,68 @@ const confirmedModels: AnalysisSelectionView = {
 
 describe("GuidedOnboardingView", () => {
   it.each(["zh-TW", "en"] as const)(
+    "shows invalid account guidance at the repository step in %s",
+    (locale) => {
+      const input = props({
+        locale,
+        state: state({
+          step: "repositories",
+          githubAccount: "https://example.com/account",
+          selectionConfirmed: false,
+        }),
+      });
+      const markup = renderToStaticMarkup(<GuidedOnboardingView {...input} />);
+      const account = markup.match(
+        /<input[^>]*id="guided-github-account"[^>]*>/,
+      )![0];
+      expect(account).toContain('aria-invalid="true"');
+      expect(account).toContain(
+        'aria-describedby="guided-account-help guided-account-error"',
+      );
+      expect(markup).toMatch(/id="guided-account-error" role="alert">[^<]+/);
+      expect(markup).toContain(
+        locale === "zh-TW"
+          ? "請填 GitHub 帳號或 github.com 的個人頁網址。"
+          : "Enter a GitHub username or a github.com profile URL.",
+      );
+      expect(input.onDiscover).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["zh-TW", "en"] as const)(
+    "offers one explicit update for new analysis without replacing confirmed text in %s",
+    (locale) => {
+      const html = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale,
+            state: state({
+              step: "contributions",
+              repositories: [
+                repository({
+                  newAnalysisAvailable: true,
+                  confirmedContribution: {
+                    ...proposal,
+                    evidence_class: "OWNER_ASSERTION",
+                  },
+                }),
+              ],
+            }),
+          })}
+        />,
+      );
+      expect(html).toContain(
+        locale === "zh-TW" ? "有新的分析可用" : "New analysis is available",
+      );
+      expect(html).toContain(
+        locale === "zh-TW"
+          ? "更新建議並重新確認"
+          : "Update suggestion and review again",
+      );
+      expect(html).toContain(proposal.summary.en);
+      expect(html).toContain('data-confirmed="true"');
+    },
+  );
+  it.each(["zh-TW", "en"] as const)(
     "keeps failed projects and their own retry in results in %s",
     (locale) => {
       const failed = Object.assign(
@@ -983,6 +1046,39 @@ describe("GuidedOnboardingView", () => {
       expect(buttons[0][1]).toContain("disabled");
     },
   );
+  it.each(LANGUAGES.map(({ tag }) => tag))(
+    "leads draft completion with a non-clickable local card and one next action in %s",
+    (locale) => {
+      const markup = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale,
+            state: state({
+              step: "draft",
+              locales: { default: locale, supported: [locale] },
+            }),
+            cardPreview: {
+              cards: { [`light-${locale}`]: { png_base64: "fixture" } },
+            },
+          })}
+        />,
+      );
+      const card = markup.match(
+        /<div class="publication-draft-card">([\s\S]*?)<\/div>/,
+      )![1];
+      expect(card).toContain(`aria-label="${localPreviewLabel(locale)}"`);
+      expect(card).toContain('role="img"');
+      expect(card).not.toContain("<a");
+      const footer = markup.slice(
+        markup.indexOf('<footer class="p4-w2__confirm p4-w2__draft-confirm"'),
+      );
+      expect(footer.match(/px-button--primary/g)).toHaveLength(1);
+      expect(footer).toMatch(
+        /<details[^>]*><summary>[\s\S]*?<pre class="p7-draft-yaml px-field"/,
+      );
+    },
+  );
+
   it.each(["zh-TW", "en"] as const)(
     "keeps draft validation beside compact guidance before the YAML in %s",
     (locale) => {
@@ -999,7 +1095,7 @@ describe("GuidedOnboardingView", () => {
         '<h2 class="visually-hidden" id="guided-draft-heading">',
       );
       const tools = html.match(
-        /<div class="p4-w2__tools">([\s\S]*?)<\/details><\/div><pre/,
+        /<div class="p4-w2__tools">([\s\S]*?)<\/details><\/div><div class="publication-draft-card"/,
       )![1];
       expect(tools).toMatch(
         /<span class="px-badge" role="status">[^<]+: 0 · [^<]+: 0<\/span>/,
@@ -1008,6 +1104,12 @@ describe("GuidedOnboardingView", () => {
         `<summary>ⓘ <span class="visually-hidden">${locale === "en" ? "Field guidance" : "填寫說明"}</span></summary>`,
       );
       const help = tools.slice(tools.indexOf('<details class="p4-w2__info'));
+      expect(html.indexOf('class="publication-draft-card"')).toBeLessThan(
+        html.indexOf('class="p7-draft-yaml px-field"'),
+      );
+      expect(html).toMatch(
+        /<details class="p4-w2__info px-info"><summary>[\s\S]*?<pre class="p7-draft-yaml px-field"/,
+      );
       expect(help).not.toContain(' open=""');
       expect(help).toContain(
         locale === "en" ? "The draft stays on your host" : "草稿保存在你的主機",
@@ -2076,6 +2178,13 @@ describe("GuidedOnboardingView", () => {
       expect(markup).toContain(
         locale === "en" ? "Edit confirmed content" : "編輯已確認內容",
       );
+      const project = markup.match(
+        /<details class="p5-contributions__project px-panel"[^>]*>([\s\S]*?)<\/summary>/,
+      )![0];
+      expect(project).not.toContain('open=""');
+      expect(project).toContain(proposal.summary[locale]);
+      expect(markup).toContain(proposal.summary.en);
+      expect(markup).toContain(proposal.summary["zh-TW"]);
     },
   );
 

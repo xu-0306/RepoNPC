@@ -409,6 +409,16 @@ cannot promise immediate remote revocation.
 
 ## 5. Pages, gateway and card target
 
+**2026-11-10 amendment (ADR-086 / AC-104):** The owner may read a clearly
+unpublished local README/card preview before configuring or verifying Pages.
+The additive private `readme-preview` JSON route shares the deterministic public
+snapshot and final README generator, with relative local paths, no unverified
+Pages/Funnel destination, no attachment and no network/model call. It does not
+create a receipt. Formal downloads and share targets keep all verification,
+digest, GIF, source, size and private-access checks. The sharing workspace uses
+one four-step publishing progress, one current panel and collapsed optional
+setup; confirmed language versions, warnings and editing remain available.
+
 A1's exact github.io origin remains the credential-free CORS authority. A5
 stores the full HTTPS Pages URL/base path privately and requires its origin to
 match A1. URL entered, matching exported content, and owner-reported A1 external

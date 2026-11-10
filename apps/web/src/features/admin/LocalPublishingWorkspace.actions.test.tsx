@@ -51,6 +51,93 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+it("previews locally before Pages is configured, blocks duplicate requests and keeps downloads locked", async () => {
+  let finish!: (value: unknown) => void;
+  const request = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const view = workspace("en", request as <T>() => Promise<T>);
+  const guide = () =>
+    view.render().find((node) => "onPreviewReadme" in node.props)!;
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal("document", { getElementById: () => ({ focus: vi.fn() }) });
+  (guide().props.onPreviewReadme as () => void)();
+  (guide().props.onPreviewReadme as () => void)();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith(
+    "/api/admin/sharing/readme-preview?locale=en",
+  );
+  finish({
+    markdown: "> Local preview · not published\n\n# Owner",
+    card_png_base64: "safe-png-fixture",
+    label: "Local preview · not published",
+    local_preview: true,
+  });
+  await vi.waitFor(() =>
+    expect(guide().props.readmePreview).toContain("# Owner"),
+  );
+  expect(guide().props.localPreviewCard).toBe("safe-png-fixture");
+  (guide().props.onDownloadReadme as () => void)();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(guide().props.verifiedPagesUrl).toBeNull();
+});
+
+it.each([false, true])(
+  "rejects malformed local previews and handles private request failures (%s)",
+  async (malformed) => {
+    const request = vi.fn(async () => {
+      if (malformed) return { markdown: "untrusted-response-canary" };
+      throw new Error("private-request-canary");
+    });
+    const view = workspace("en", request as <T>() => Promise<T>);
+    const guide = () =>
+      view.render().find((node) => "onPreviewReadme" in node.props)!;
+    (guide().props.onPreviewReadme as () => void)();
+    await vi.waitFor(() => expect(guide().props.notice).not.toBe(""));
+    expect(guide().props.readmePreview).toBeNull();
+    expect(guide().props.localPreviewCard).toBeUndefined();
+    expect(guide().props.notice).not.toMatch(
+      /(?:untrusted-response|private-request)-canary/,
+    );
+  },
+);
+
+it("discards an in-flight local preview when Pages verification changes", async () => {
+  let finish!: (value: unknown) => void;
+  const request = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const view = workspace("en", request as <T>() => Promise<T>);
+  const guide = () =>
+    view.render().find((node) => "onPreviewReadme" in node.props)!;
+  (guide().props.onPreviewReadme as () => void)();
+  const pages = view.render().find((node) => "observedState" in node.props)!;
+  (pages.props.onStateChange as (value: unknown) => void)({
+    pages_url: "https://fixture.github.io/project/",
+    configured: true,
+    verified: true,
+    verified_at: "2026-11-10T00:00:00Z",
+    verified_content_sha256: "a".repeat(64),
+  });
+  guide();
+  finish({
+    local_preview: true,
+    markdown: "stale content",
+    card_png_base64: "fixture",
+    label: "Local preview · not published",
+  });
+  await vi.waitFor(() => expect(guide().props.busy).toBe(false));
+  expect(guide().props.readmePreview).toBeNull();
+  expect(guide().props.localPreviewCard).toBeUndefined();
+});
+
 it.each(["zh-TW", "en"] as const)(
   "refreshes the README live-chat status after the gateway changes in %s",
   async (locale) => {
@@ -550,7 +637,11 @@ const sourceFailureCodes = new Set([
 ]);
 
 const publicationErrors = [
-  ["GITHUB_RATE_LIMITED", "GitHub 目前限制", "GitHub is limiting"],
+  [
+    "GITHUB_RATE_LIMITED",
+    "為了避免被 GitHub 擋下",
+    "RepoNPC paused work that needs new data",
+  ],
   ["GITHUB_ERROR", "GitHub 暫時無法使用", "GitHub is temporarily unavailable"],
   [
     "EMPTY_REPOSITORY",
@@ -730,7 +821,9 @@ it.each(["zh-TW", "en"] as const)(
           )
           .join("");
         expect(text).toContain(
-          locale === "zh-TW" ? "GitHub 目前限制" : "GitHub is limiting",
+          locale === "zh-TW"
+            ? "為了避免被 GitHub 擋下"
+            : "RepoNPC paused work that needs new data",
         );
         if (retryAt === "2026-10-20T00:02:00Z") {
           expect(text).toContain(

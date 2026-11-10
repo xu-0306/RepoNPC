@@ -384,7 +384,9 @@ describe("BatchAnalysisPanel", () => {
       />,
     );
 
-    expect(markup).toContain("GitHub is limiting new work.");
+    expect(markup).toContain(
+      "RepoNPC paused work that needs new data to avoid being blocked by GitHub.",
+    );
     expect(markup).toContain("Try again in about 30s.");
     expect(markup).toMatch(/<button[^>]*disabled[^>]*>Run preflight again/);
     expect(markup).not.toContain("GITHUB_RATE_LIMITED");
@@ -600,7 +602,9 @@ describe("BatchAnalysisPanel", () => {
       />,
     );
 
-    expect(markup).toContain("GitHub is limiting new work.");
+    expect(markup).toContain(
+      "RepoNPC paused work that needs new data to avoid being blocked by GitHub.",
+    );
     expect(markup).toContain("Try again in about 1m 30s.");
     expect(markup).toMatch(/<button[^>]*disabled[^>]*>Run preflight again/);
     expect(markup).toContain("No analysis batch has been created.");

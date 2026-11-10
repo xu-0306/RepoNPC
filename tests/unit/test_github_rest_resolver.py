@@ -178,10 +178,12 @@ def test_primary_and_secondary_limits_are_retryable(status, headers, payload) ->
         transport=FakeTransport([response(payload, status=status, headers=headers)]),
         limiter=GitHubRateLimiter(now=lambda: NOW),
     )
-    with pytest.raises(BatchResolverError) as raised:
-        resolver.resolve_all(selections=(RepositorySelection("owner/repo"),))
-    assert raised.value.code == "GITHUB_RATE_LIMITED"
-    assert raised.value.retry_after_seconds
+    result = resolver.resolve_all(selections=(RepositorySelection("owner/repo"),))
+    assert result.repositories == ()
+    assert len(result.blockers) == 1
+    assert result.blockers[0].slug == "owner/repo"
+    assert result.blockers[0].code == "GITHUB_RATE_LIMITED"
+    assert result.blockers[0].retry_after_seconds
 
 
 @pytest.mark.parametrize(
@@ -215,13 +217,15 @@ def test_one_to_fifty_selections_resume_without_repeating_resolved_calls(
     )
 
     for _attempt in range(4):
-        try:
-            result = resolver.resolve_all(selections=selections)
+        result = resolver.resolve_all(selections=selections)
+        if not result.blockers:
             break
-        except BatchResolverError as error:
-            assert error.code == "GITHUB_RATE_LIMITED"
-            clock.value += timedelta(hours=1, seconds=1)
-            transport.reset()
+        assert all(
+            blocker.code == "GITHUB_RATE_LIMITED" and blocker.retry_after_seconds
+            for blocker in result.blockers
+        )
+        clock.value += timedelta(hours=1, seconds=1)
+        transport.reset()
     else:
         pytest.fail("selection resolution did not make forward progress")
 
@@ -325,13 +329,13 @@ def test_archive_cache_prediction_controls_immediate_capacity_blocker() -> None:
         capacity=BatchCapacity(1, 1, 1, 1, 1),
     )
     assert [(item.slug, item.code, item.retry_after_seconds) for item in blocked.blockers] == [
-        ("github", "GITHUB_RATE_LIMITED", 3600)
+        ("owner/repo", "GITHUB_RATE_LIMITED", 3600)
     ]
     from reponpc.api.admin import _preflight_payload
 
     for plan in (miss, blocked):
         assert _preflight_payload(plan)["blockers"] == [
-            {"slug": "github", "code": "GITHUB_RATE_LIMITED"}
+            {"slug": "github" if plan is miss else "owner/repo", "code": "GITHUB_RATE_LIMITED"}
         ]
 
 

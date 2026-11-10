@@ -7,6 +7,7 @@ import "./guidedAnalysis.css";
 import "../../p4-w1.css";
 import "../../p4-w2.css";
 import "./profileTranslation.css";
+import "./realUseFlow.css";
 
 import { messages } from "../../i18n/messages";
 import {
@@ -18,6 +19,7 @@ import {
 import {
   formatRepositorySize,
   guidedErrorMessage,
+  normalizeGithubAccount,
   profileIsComplete,
   localizedFor,
   contributionIsComplete,
@@ -40,6 +42,9 @@ import { CheckboxField } from "./CheckboxField";
 import type { ClaimKind } from "./ClaimEditor";
 import { DraftValidation } from "./AdminWorkspace";
 import { SiteLanguages } from "./SiteLanguages";
+import { Base64PngCanvas } from "./Base64PngCanvas";
+import { localPreviewLabel } from "./localPreview";
+import { guidedFieldTarget } from "./guidedValidation";
 import { ProfileTranslationFields } from "./ProfileTranslationFields";
 import {
   emptyProfileTranslationItems,
@@ -87,6 +92,7 @@ type Copy = {
   accountHeading: string;
   accountLabel: string;
   accountHelp: string;
+  invalidAccount: string;
   discover: string;
   discoverAgain: string;
   searchLabel: string;
@@ -283,6 +289,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     accountHeading: "探索公開專案",
     accountLabel: "GitHub 使用者名稱或個人檔案 URL",
     accountHelp: "只會讀取公開專案資訊；勾選並確認前不會下載程式碼或呼叫模型。",
+    invalidAccount: "請填 GitHub 帳號或 github.com 的個人頁網址。",
     discover: "探索專案",
     discoverAgain: "載入下一頁",
     searchLabel: "篩選已載入的專案",
@@ -506,6 +513,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       review: "Review",
       draft: "Draft ready",
     },
+    invalidAccount: "Enter a GitHub username or a github.com profile URL.",
     accountHeading: "Discover public projects",
     accountLabel: "GitHub username or profile URL",
     accountHelp:
@@ -1338,11 +1346,22 @@ function ContributionEditor({
           >
             {contributionPendingSlug === repository.metadata.slug
               ? copy.suggesting
-              : copy.suggest}
+              : repository.newAnalysisAvailable
+                ? chromeLocale(locale) === "zh-TW"
+                  ? "更新建議並重新確認"
+                  : "Update suggestion and review again"
+                : copy.suggest}
           </button>
           {disabledReason(suggestReason, `guided-suggest-reason-${slugId}`)}
         </header>
 
+        {repository.newAnalysisAvailable && (
+          <p role="status">
+            {chromeLocale(locale) === "zh-TW"
+              ? "有新的分析可用。已確認文字會保留，按更新後再確認。"
+              : "New analysis is available. Your confirmed text is kept. Review and confirm after updating."}
+          </p>
+        )}
         {!proposal && !repository.confirmedContribution && (
           <>
             <p>{copy.manualEntryHelp}</p>
@@ -1791,8 +1810,11 @@ function RepositoriesStep({
   onResolve: GuidedOnboardingViewProps["onResolve"];
 }) {
   const [search, setSearch] = useState("");
+  const [accountInput, setAccountInput] = useState(state.githubAccount);
   const selectedCount = selectedRepositories(state).length;
-  const accountMissing = state.githubAccount.trim().length === 0;
+  const accountMissing = accountInput.trim().length === 0;
+  const normalizedAccount = normalizeGithubAccount(accountInput);
+  const accountInvalid = !accountMissing && normalizedAccount === null;
   const discoveryFinished =
     state.discoveryPage > 0 &&
     (state.discoveryPage >= 5 || !state.discoveryHasMore);
@@ -1813,16 +1835,20 @@ function RepositoriesStep({
       ? copy.disabledSelectionConfirmed
       : discoveryFinished
         ? copy.discoveryComplete
-        : accountMissing
-          ? copy.disabledNeedsAccount
-          : null;
+        : accountInvalid
+          ? copy.invalidAccount
+          : accountMissing
+            ? copy.disabledNeedsAccount
+            : null;
   const selectionReason = busy
     ? copy.disabledBusy
-    : selectedCount === 0
-      ? copy.disabledNoSelection
-      : state.selectionConfirmed
-        ? copy.disabledSelectionConfirmed
-        : null;
+    : accountInvalid
+      ? copy.invalidAccount
+      : selectedCount === 0
+        ? copy.disabledNoSelection
+        : state.selectionConfirmed
+          ? copy.disabledSelectionConfirmed
+          : null;
 
   function resolve(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1847,22 +1873,38 @@ function RepositoriesStep({
           <summary>{copy.accountLabel}</summary>
           <label htmlFor="guided-github-account">{copy.accountLabel}</label>
           <input
-            aria-describedby="guided-account-help"
+            aria-describedby="guided-account-help guided-account-error"
+            aria-invalid={accountInvalid || undefined}
             disabled={state.selectionConfirmed || busy}
             id="guided-github-account"
-            onChange={(event) =>
-              onAction({ type: "SET_ACCOUNT", account: event.target.value })
-            }
-            value={state.githubAccount}
+            onChange={(event) => setAccountInput(event.target.value)}
+            onBlur={() => {
+              if (!accountInput.trim())
+                onAction({ type: "SET_ACCOUNT", account: "" });
+              if (normalizedAccount !== null) {
+                setAccountInput(normalizedAccount);
+                onAction({ type: "SET_ACCOUNT", account: normalizedAccount });
+              }
+            }}
+            value={accountInput}
           />
           <p id="guided-account-help">{copy.accountHelp}</p>
+          <p
+            id="guided-account-error"
+            role={accountInvalid ? "alert" : undefined}
+          >
+            {accountInvalid ? copy.invalidAccount : ""}
+          </p>
           <button
             aria-describedby={
               discoverReason ? "guided-discover-reason" : undefined
             }
             disabled={Boolean(discoverReason)}
             onClick={() => {
-              const account = state.githubAccount.trim();
+              const account = normalizeGithubAccount(accountInput);
+              if (account === null) return;
+              onAction({ type: "SET_ACCOUNT", account });
+              setAccountInput(account);
               const page = state.discoveryPage + 1;
               onDiscover(account, page);
             }}
@@ -2353,7 +2395,7 @@ function ContributionsStep({
         <details
           className="p5-contributions__project px-panel"
           key={repository.metadata.slug}
-          open={index === 0}
+          open={!repository.confirmedContribution && index === 0}
         >
           <summary className="p5-contributions__project-heading">
             <strong>{repository.metadata.slug}</strong>
@@ -2365,6 +2407,20 @@ function ContributionsStep({
             <span className="p5-contributions__chevron" aria-hidden="true">
               ▶
             </span>
+            {repository.confirmedContribution && (
+              <span>
+                {localized(repository.confirmedContribution.summary, locale)}
+              </span>
+            )}
+            {repository.confirmedContribution && (
+              <span>
+                {repository.newAnalysisAvailable
+                  ? chromeLocale(locale) === "zh-TW"
+                    ? "有新的分析可用"
+                    : "New analysis available"
+                  : copy.editConfirmed}
+              </span>
+            )}
           </summary>
           <ContributionEditor
             locale={locale}
@@ -2791,6 +2847,7 @@ function ReviewStep({
 
 function DraftStep({
   draft,
+  cardPreview,
   validation,
   onOpenPublication,
   state,
@@ -2802,6 +2859,7 @@ function DraftStep({
   onDownloadDraft,
 }: {
   draft: GuidedOnboardingViewProps["draft"];
+  cardPreview: GuidedOnboardingViewProps["cardPreview"];
   validation: GuidedOnboardingViewProps["validation"];
   onOpenPublication: GuidedOnboardingViewProps["onOpenPublication"];
   state: GuidedOnboardingState;
@@ -2816,6 +2874,10 @@ function DraftStep({
     "idle" | "pending" | "done" | "failed"
   >("idle");
   const chinese = chromeLocale(locale) === "zh-TW";
+  const card =
+    cardPreview?.cards?.[
+      `light-${state.locales.supported.includes(locale) ? locale : state.locales.default}`
+    ];
   return (
     <section
       aria-labelledby="guided-draft-heading"
@@ -2841,14 +2903,27 @@ function DraftStep({
           </p>
         </details>
       </div>
-      <pre
-        className="p7-draft-yaml px-field"
-        role="region"
-        aria-label={chinese ? "設定草稿（YAML）" : "Configuration draft (YAML)"}
-        tabIndex={0}
-      >
-        {draft}
-      </pre>
+      <div className="publication-draft-card">
+        <p className="px-badge" role="status">
+          {localPreviewLabel(locale)}
+        </p>
+        {card?.png_base64 ? (
+          <Base64PngCanvas
+            width={600}
+            height={180}
+            pngBase64={card.png_base64}
+            pngUrl={card.png_url}
+            label={localPreviewLabel(locale)}
+            failureText={chinese ? "名片預覽失敗" : "Card preview failed"}
+          />
+        ) : (
+          <p>
+            {chinese
+              ? "名片預覽尚未產生。可按下一步重新預覽。"
+              : "The card preview is not available yet. Retry the preview in the next step."}
+          </p>
+        )}
+      </div>
       <footer className="p4-w2__confirm p4-w2__draft-confirm">
         <button
           className="px-button px-button--primary"
@@ -2856,15 +2931,29 @@ function DraftStep({
           onClick={onOpenPublication}
           type="button"
         >
-          {chinese ? "預覽與分享" : "Preview & share"}
+          {chinese ? "下一步：預覽與分享" : "Next: preview and share"}
         </button>
         <details className="p4-w2__info px-info">
           <summary>
             <span aria-hidden="true" className="p4-w2__actions-icon">
               ⋯
             </span>
-            <span className="p4-w2__actions-text">{copy.p4Actions}</span>
+            <span className="p4-w2__actions-text">
+              {chinese
+                ? "進階：查看與備份設定檔"
+                : "Advanced: view and back up settings"}
+            </span>
           </summary>
+          <pre
+            className="p7-draft-yaml px-field"
+            role="region"
+            aria-label={
+              chinese ? "設定草稿（YAML）" : "Configuration draft (YAML)"
+            }
+            tabIndex={0}
+          >
+            {draft}
+          </pre>
           <div className="guided-onboarding__draft-actions">
             <button
               className="px-button px-button--secondary"
@@ -2936,6 +3025,7 @@ function DraftStep({
 
 export function GuidedOnboardingView({
   draft,
+  cardPreview,
   validation,
   onOpenPublication,
   locale,
@@ -2943,6 +3033,7 @@ export function GuidedOnboardingView({
   busy,
   contributionPendingSlug,
   errorCode,
+  errorFields = [],
   batchAnalysisView,
   batchAnalysisTerminal,
   batchAnalysisActive,
@@ -2969,6 +3060,9 @@ export function GuidedOnboardingView({
   const errorRef = useRef<HTMLParagraphElement>(null);
   const previousStep = useRef(state.step);
   const interacted = useRef(false);
+  const errorTargetId = errorFields
+    .map((field) => guidedFieldTarget(field.path, state))
+    .find((value) => value !== null)?.id;
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
     if (previousStep.current !== state.step) {
@@ -2982,8 +3076,22 @@ export function GuidedOnboardingView({
     }
   }, [state.step]);
   useEffect(() => {
-    if (errorCode) errorRef.current?.focus();
-  }, [errorCode]);
+    if (!errorCode) return;
+    const element = errorTargetId
+      ? document.getElementById(errorTargetId)
+      : null;
+    if (element) {
+      for (
+        let parent = element.parentElement;
+        parent;
+        parent = parent.parentElement
+      )
+        if (parent instanceof HTMLDetailsElement) parent.open = true;
+      element.setAttribute("aria-invalid", "true");
+      element.focus();
+      element.scrollIntoView({ block: "center" });
+    } else errorRef.current?.focus();
+  }, [errorCode, errorFields, errorTargetId]);
   const copy = COPY[chromeLocale(locale)];
   const translationModelReason = analysisSelectionPending
     ? copy.checkingProvider
@@ -3107,7 +3215,23 @@ export function GuidedOnboardingView({
           role="alert"
           tabIndex={-1}
         >
-          <strong>{copy.errorHeading}</strong> {error}
+          <strong>{copy.errorHeading}</strong>{" "}
+          {errorFields.length
+            ? chromeLocale(locale) === "zh-TW"
+              ? "請修正下方欄位後再試。"
+              : "Correct the fields below and try again."
+            : error}
+          {errorFields.map((field) => (
+            <span key={field.path}>
+              {" "}
+              <a
+                href={`#${guidedFieldTarget(field.path, state)?.id ?? "guided-onboarding-heading"}`}
+              >
+                {field.path}
+              </a>{" "}
+              ({field.code})
+            </span>
+          ))}
         </p>
       )}
       {state.rawYamlHasUnmappedChanges && (
@@ -3214,6 +3338,7 @@ export function GuidedOnboardingView({
           {state.step === "draft" && (
             <DraftStep
               draft={draft}
+              cardPreview={cardPreview}
               validation={validation}
               onOpenPublication={onOpenPublication}
               busy={busy}

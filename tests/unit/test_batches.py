@@ -10,10 +10,15 @@ from reponpc.admin.analysis_selection import AnalysisModelPair
 from reponpc.admin.batch_resolver import (
     BatchCapacity,
     BatchPreflightPlanner,
+    CachePrediction,
     GitHubHttpResponse,
     GitHubRateLimiter,
+    GitHubRateResource,
     GitHubRESTMetadataResolver,
+    MetadataResolution,
     RepositorySelection,
+    ResolutionBlocker,
+    ResolvedRepository,
 )
 from reponpc.admin.batch_runtime import (
     BatchCreateRequest,
@@ -88,6 +93,88 @@ def _service(
 
 def _selection() -> RepositorySelection:
     return RepositorySelection(slug="octocat/demo", confirmed=True)
+
+
+@pytest.mark.parametrize("unresolved", [False, True])
+def test_rate_paused_project_does_not_block_three_cached_projects(tmp_path, unresolved):
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    selections = tuple(RepositorySelection(f"owner/project-{index}") for index in range(4))
+    calls = []
+
+    def runner(item, _cancelled):
+        calls.append(item.input.slug)
+        if item.input.slug == selections[0].slug:
+            raise BatchExecutionError("GITHUB_RATE_LIMITED", retry_after_seconds=600)
+        return {"repository": {"slug": item.input.slug}}
+
+    service = _service(tmp_path, runner=runner)
+    service._capacity = BatchCapacity(1, 1, 1, 1, 1)
+    limiter = GitHubRateLimiter(now=lambda: now)
+    limiter.observe(
+        resource=GitHubRateResource.CORE,
+        status=200,
+        headers={
+            "X-RateLimit-Remaining": "25",
+            "X-RateLimit-Reset": str(int((now + timedelta(minutes=10)).timestamp())),
+        },
+    )
+
+    class Resolver:
+        def resolve_all(self, *, selections):
+            return MetadataResolution(
+                tuple(
+                    ResolvedRepository(
+                        selection.slug,
+                        "node",
+                        "main",
+                        SHA,
+                        False,
+                        "https://api.github.com/repos/" + selection.slug + "/tarball/" + SHA,
+                    )
+                    for selection in selections
+                    if not unresolved or selection != selections[0]
+                ),
+                (ResolutionBlocker(selections[0].slug, "GITHUB_RATE_LIMITED", 600),)
+                if unresolved
+                else (),
+            )
+
+        def finish_attempt(self, _selections):
+            pass
+
+    service._planner = BatchPreflightPlanner(resolver=Resolver(), limiter=limiter)  # type: ignore[arg-type]
+    service._cache_prediction = lambda repository, *_args: CachePrediction(
+        repository.slug != selections[0].slug, repository.slug != selections[0].slug
+    )
+    plan = service.preflight(BatchPreflightInput(selections))
+    assert all(blocker.code == "GITHUB_RATE_LIMITED" for blocker in plan.blockers)
+    batch, _created = service.create(
+        plan_id=plan.plan_id, selections=selections, idempotency_key="cached-first"
+    )
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        snapshot = service.get(batch.batch_id)
+        if sum(item.state == "complete" for item in snapshot.items) == 3:
+            break
+        time.sleep(0.01)
+    assert sum(item.state == "complete" for item in snapshot.items) == 3
+    assert calls[:3] == [selection.slug for selection in selections[1:]]
+    if unresolved:
+        assert snapshot.state == "completed"
+        assert plan.blockers[0].retry_after_seconds == 600
+    else:
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and not any(
+            item.state == "waiting_rate_limit" for item in snapshot.items
+        ):
+            snapshot = service.get(batch.batch_id)
+            time.sleep(0.01)
+        assert snapshot.items[-1].state == "waiting_rate_limit"
+        assert snapshot.items[-1].retry_at is not None
+        assert calls.count(selections[0].slug) == 1
+        service.action(batch.batch_id, action="cancel")
 
 
 def _pair(generation: int) -> AnalysisModelPair:

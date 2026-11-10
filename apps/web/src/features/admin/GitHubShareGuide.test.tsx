@@ -43,6 +43,27 @@ function props(
 
 describe("Verified Pages README route", () => {
   it.each(["zh-TW", "en"] as const)(
+    "keeps local preview available and sharing downloads locked before verification in %s",
+    (locale) => {
+      const input = props(locale, null);
+      const html = renderToStaticMarkup(<GitHubShareGuide {...input} />);
+      const preview = html.match(
+        /<button[^>]*>[^<]*(?:預覽 README 內容|Preview README content)<\/button>/,
+      )![0];
+      expect(preview).not.toContain('disabled=""');
+      expect(html).toContain(
+        locale === "zh-TW"
+          ? "本機預覽・尚未上線"
+          : "Local preview · not published",
+      );
+      const download = html.match(
+        /<button[^>]*>[^<]*(?:下載 README.md|Download README.md)<\/button>/,
+      )![0];
+      expect(download).toContain('disabled=""');
+      expect(html).not.toContain('id="github-share-pages-markdown"');
+    },
+  );
+  it.each(["zh-TW", "en"] as const)(
     "offers the complete README first with placement and preservation guidance in %s",
     (locale) => {
       const input = props(locale, "https://fixture.github.io/project/");

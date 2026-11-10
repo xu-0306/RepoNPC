@@ -59,6 +59,7 @@ export interface BatchPreflightPlan {
   serverConcurrency: number;
   maximumGenerationAttempts: number;
   estimatedDuration: BatchDurationEstimate | null;
+  waiting?: { slugs: string[]; retryAfterSeconds?: number };
 }
 
 export type BatchPreflightState =
@@ -142,6 +143,7 @@ export interface BatchProgressState {
   attentionItems: number;
   cancelledItems: number;
   elapsedSeconds: number;
+  overdue?: boolean;
   estimatedRemaining: BatchDurationEstimate | null;
   effectiveConcurrency: number | null;
   serverConcurrency: number | null;
@@ -705,6 +707,8 @@ export function BatchAnalysisPanel({
 
             {progress ? (
               <ProgressSummary
+                jobId={job.id}
+                status={job.status}
                 copy={copy}
                 locale={locale}
                 progress={progress}
@@ -821,6 +825,15 @@ function PreflightSummary({
       )}
       {preflight.status === "ready" && (
         <>
+          {preflight.plan.waiting && (
+            <p role="status">
+              {preflight.plan.waiting.slugs.join(", ")}:{" "}
+              {githubRateLimitLabel(locale)}.{" "}
+              {preflight.plan.waiting.retryAfterSeconds
+                ? copy.retryAfter(preflight.plan.waiting.retryAfterSeconds)
+                : ""}
+            </p>
+          )}
           <p className="guided-onboarding__confirmed" role="status">
             {copy.preflightReady}
           </p>
@@ -853,7 +866,9 @@ function PreflightSummary({
           </dl>
         </>
       )}
-      {(preflight.status === "failed" || preflight.status === "blocked") && (
+      {(preflight.status === "failed" ||
+        preflight.status === "blocked" ||
+        (preflight.status === "ready" && preflight.plan.waiting)) && (
         <PreflightRetryButton
           canRetry={canRetry}
           copy={copy}
@@ -861,7 +876,9 @@ function PreflightSummary({
           retryAfterSeconds={
             preflight.status === "failed"
               ? preflight.error.retryAfterSeconds
-              : preflight.retryAfterSeconds
+              : preflight.status === "ready"
+                ? preflight.plan.waiting?.retryAfterSeconds
+                : preflight.retryAfterSeconds
           }
         />
       )}
@@ -910,12 +927,51 @@ function PreflightRetryButton({
 function ProgressSummary({
   copy,
   locale,
-  progress,
+  progress: reportedProgress,
+  jobId,
+  status,
 }: {
   copy: Copy;
   locale: Locale;
   progress: BatchProgressState;
+  jobId: string;
+  status: BatchJobStatus;
 }) {
+  const [liveProgress, setLiveProgress] = useState(reportedProgress);
+  useEffect(() => {
+    setLiveProgress(reportedProgress);
+    if (
+      !reportedProgress ||
+      !["queued", "running"].includes(status) ||
+      reportedProgress.activeItems === 0
+    )
+      return;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
+      const estimate = reportedProgress.estimatedRemaining;
+      const overdue = Boolean(
+        reportedProgress.overdue ||
+          (estimate && seconds > estimate.maximumSeconds),
+      );
+      setLiveProgress({
+        ...reportedProgress,
+        elapsedSeconds: reportedProgress.elapsedSeconds + seconds,
+        overdue,
+        estimatedRemaining:
+          estimate && !overdue
+            ? {
+                ...estimate,
+                minimumSeconds: Math.max(0, estimate.minimumSeconds - seconds),
+                maximumSeconds: Math.max(0, estimate.maximumSeconds - seconds),
+              }
+            : null,
+        announcement: null,
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [reportedProgress, jobId, status]);
+  const progress = liveProgress ?? reportedProgress;
   return (
     <section
       aria-labelledby="batch-aggregate-progress-heading"
@@ -923,6 +979,13 @@ function ProgressSummary({
     >
       <h4 id="batch-aggregate-progress-heading">{copy.progress}</h4>
       <p>{copy.progressSummary(progress)}</p>
+      {progress.overdue && (
+        <p role="status">
+          {chromeLocale(locale) === "zh-TW"
+            ? "比預期久。下方顯示目前階段，可繼續等候或暫停。"
+            : "Taking longer than expected. The current stage is shown below. You can wait or pause."}
+        </p>
+      )}
       <div
         className="px-progress"
         role="progressbar"
