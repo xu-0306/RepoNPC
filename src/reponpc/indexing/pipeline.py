@@ -44,7 +44,7 @@ from reponpc.providers.local_sentence_transformers import (
 )
 
 BUILD_RECEIPT_NAME = "bundle-build.json"
-PARSER_CHUNKER_VERSION = "p2-02-v2-source-roles"
+PARSER_CHUNKER_VERSION = "p2-02-v3-source-topics"
 MAX_BUNDLE_BYTES = 536_870_912
 _REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
@@ -158,6 +158,9 @@ def build_index_bundle(
         repositories=tuple((snapshot.slug, snapshot.commit_sha) for snapshot in resolved_snapshots),
         embedding=provider.identity(),
         parser_chunker_version=PARSER_CHUNKER_VERSION,
+        repository_topics=tuple(
+            (snapshot.slug, snapshot.topics) for snapshot in resolved_snapshots
+        ),
     )
     index_result = IndexDatabaseBuilder(provider, passage_cache=passage_cache).build(
         config=config,

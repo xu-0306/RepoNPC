@@ -35,6 +35,16 @@ def optional_repository_count(value: object) -> int | None:
     return value
 
 
+def repository_topics(value: object) -> tuple[str, ...]:
+    if (
+        not isinstance(value, (list, tuple))
+        or len(value) > 20
+        or any(not isinstance(topic, str) or not 1 <= len(topic) <= 64 for topic in value)
+    ):
+        raise ValueError("repository topics are invalid")
+    return tuple(dict.fromkeys(value))
+
+
 @dataclass(frozen=True, slots=True)
 class EmbeddingIdentity:
     """The immutable embedding contract shared by an index and its reader."""
@@ -144,8 +154,10 @@ class ResolvedRepository:
     language: str | None = None
     stars: int | None = None
     forks: int | None = None
+    topics: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        repository_topics(self.topics)
         if not _REPOSITORY_SLUG_RE.fullmatch(self.slug):
             raise ValueError("repository slug must be owner/name")
         if not COMMIT_RE.fullmatch(self.commit_sha):

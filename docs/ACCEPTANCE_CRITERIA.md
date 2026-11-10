@@ -1311,6 +1311,8 @@ Version 0.2.5 extends AC-055/056/057/060 with ADR-032's connection-rebinding cor
 
 **AC-039 / AC-080 extension (ADR-085 revision, 2026-11-10):** Fake-model requests include the non-programming reader, the four ordered supported questions, everyday-first wording, one neutral paired bad/good example and field descriptions. Extra fields, missing titles, unknown evidence IDs, personal attribution and excess cards remain rejected; zero supported cards remains valid. Separately review real-model before/after cards from the four real-use projects for purpose, audience, parts and technologies, without converting unsupported uncertainty into factual claims. No lexical blacklist is an acceptance oracle.
 
+**AC-028 / AC-039 / AC-040 extension (ADR-088, 2026-11-10):** Fake providers return separately typed technology/purpose labels in every current site language, including derived Chinese behavior. Validate 12 total/six per kind, 1–64 characters including prefix, exact locales and duplicate/control/extra/unknown rejection. An invalid result yields the explicit existing schema failure without a retry or raw-topic fallback; a valid empty result remains empty. At most the existing two contribution/description requests occur, with personal-claim generation still isolated. Confirmed edited labels reach the escaped README; unconfirmed proposals cannot export. Manual lists accept 100 and reject 101. Raw topics independently match lexical search while retrieved/cited source content and embeddings remain original; changing only topics changes the bundle identity. Real-model readability is reported separately.
+
 Release acceptance MUST report:
 
 - application version and bundle ID;

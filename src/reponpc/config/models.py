@@ -187,7 +187,9 @@ class RepositoryConfig(StrictModel):
     ref: str | None = None
     role: LocalizedText
     summary: LocalizedText
-    tags: tuple[Annotated[str, Field(min_length=1, max_length=64)], ...] = ()
+    tags: tuple[Annotated[str, Field(min_length=1, max_length=64)], ...] = Field(
+        default=(), max_length=100
+    )
     demo_url: str | None = None
     include: tuple[str, ...]
     exclude: tuple[str, ...] = ()

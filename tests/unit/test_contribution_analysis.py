@@ -84,7 +84,7 @@ def test_public_text_prompt_example_is_not_tied_to_one_language_or_project(
 
 class DescriptionChat(FakeChat):
     def generate(self, messages, response_schema, max_output_tokens, timeout):
-        if set(response_schema["properties"]) == {"summary"}:
+        if set(response_schema["properties"]) == {"summary", "tags"}:
             self.calls += 1
             self.messages.append(messages)
             self.max_output_tokens.append(max_output_tokens)
@@ -93,7 +93,17 @@ class DescriptionChat(FakeChat):
                     "summary": {
                         "zh-TW": "協助家庭分享食譜。",
                         "en": "Helps families share recipes.",
-                    }
+                    },
+                    "tags": [
+                        {
+                            "kind": "technology",
+                            "label": {"zh-TW": "技術: Python", "en": "Technology: Python"},
+                        },
+                        {
+                            "kind": "purpose",
+                            "label": {"zh-TW": "用途: 分享食譜", "en": "Purpose: Recipe sharing"},
+                        },
+                    ],
                 },
                 finish_reason="stop",
                 duration_ms=1,
@@ -135,12 +145,12 @@ def _suggest(service, **overrides):
     )
 
 
-def test_analysis_produces_project_description_and_deterministic_tags(tmp_path):
+def test_analysis_produces_project_description_and_grouped_readable_tags(tmp_path):
     service, _database, _resolver, chat = _service(tmp_path, chat=DescriptionChat())
     result = _suggest(service, analysis=_analysis())
     assert result["confirmed"] is False
     assert result["proposal"]["summary"]["en"] == "Helps families share recipes."
-    assert result["proposal"]["tags"] == ["recipes", "Python"]
+    assert result["proposal"]["tags"] == ["技術: Python", "用途: 分享食譜"]
     assert result["proposal"]["role"]["en"] == "Co-maintainer"
     assert chat.calls == 2
     assert "A recipe sharing app." not in chat.messages[0][-1].content
@@ -271,7 +281,7 @@ def test_description_response_cannot_add_personal_fields(tmp_path):
     class InjectedChat(DescriptionChat):
         def generate(self, *args):
             result = super().generate(*args)
-            if set(args[1]["properties"]) == {"summary"}:
+            if set(args[1]["properties"]) == {"summary", "tags"}:
                 return replace(result, content={**result.content, "role": {"en": "Sole author"}})
             return result
 
@@ -326,7 +336,7 @@ def test_confirmed_description_and_tags_reach_readme_golden(tmp_path, locale):
     role = "共同維護者" if locale == "zh-TW" else "Co\\-maintainer"
     assert (
         paragraph == "[octocat/demo](<https://github.com/octocat/demo>)\n\n"
-        f"{summary}\n\n{role}\n\nrecipes · Python"
+        f"{summary}\n\n{role}\n\n技術: Python · 用途: 分享食譜"
     )
     assert "Maintained public modules" not in rendered
     assert "SERVER DESCRIPTION" not in rendered

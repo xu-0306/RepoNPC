@@ -1998,8 +1998,8 @@ describe("GuidedOnboardingView", () => {
       );
       expect(markup).toContain(
         locale === "en"
-          ? "Enter one technology name per line to help recruiters search."
-          : "每行填一個技術名稱，方便招募人員搜尋。",
+          ? "Enter one tag per line. Mark it as a technology or a purpose."
+          : "每行填一個標籤。請標明是技術或用途。",
       );
       expect(markup).toContain(
         'aria-describedby="guided-summary-help-octocat-demo-en"',

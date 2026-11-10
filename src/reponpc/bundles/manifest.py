@@ -170,6 +170,7 @@ def bundle_id_for(
     repositories: tuple[tuple[str, str], ...],
     embedding: EmbeddingIdentity,
     parser_chunker_version: str,
+    repository_topics: tuple[tuple[str, tuple[str, ...]], ...] = (),
 ) -> str:
     """Return UTC timestamp plus a deterministic suffix from identity inputs."""
 
@@ -181,6 +182,7 @@ def bundle_id_for(
         "repositories": [{"slug": slug, "commit_sha": sha} for slug, sha in repositories],
         "embedding": embedding_as_dict(embedding),
         "parser_chunker_version": parser_chunker_version,
+        "repository_topics": repository_topics,
     }
     suffix = hashlib.sha256(canonical_json_bytes(identity)).hexdigest()[:12]
     return instant.strftime("%Y%m%dT%H%M%SZ") + "-" + suffix

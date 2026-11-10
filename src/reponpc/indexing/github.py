@@ -29,6 +29,7 @@ from reponpc.indexing.sources import (
     ResolvedRepository,
     optional_repository_count,
     optional_repository_language,
+    repository_topics,
 )
 
 
@@ -204,6 +205,10 @@ class GitHubSourceResolver:
 
             getter = bounded_getter
         metadata = getter(f"/repos/{quote(owner, safe='')}/{quote(repository, safe='')}")
+        try:
+            topics = repository_topics(metadata.get("topics", []))
+        except ValueError as exc:
+            raise SourceResolutionError("github_repository_invalid") from exc
         default_branch = _required_text(metadata, "default_branch", "github_repository_invalid")
         html_url = _required_text(metadata, "html_url", "github_repository_invalid")
         _validate_allowed_url(html_url, self.allowed_hosts)
@@ -235,6 +240,7 @@ class GitHubSourceResolver:
             language=optional_repository_language(metadata.get("language")),
             stars=optional_repository_count(metadata.get("stargazers_count")),
             forks=optional_repository_count(metadata.get("forks_count")),
+            topics=topics,
         )
 
     def participation(

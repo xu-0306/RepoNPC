@@ -19,6 +19,36 @@ SHA = "b" * 40
 BLOB_SHA = "c" * 40
 
 
+@pytest.mark.parametrize(
+    "topics", [["topic-original", "topic-original"], ["x"] * 21, [42], "topic"]
+)
+def test_resolver_retains_bounded_raw_topics_for_search(monkeypatch, topics):
+    requests = []
+
+    def get(_self, path):
+        requests.append(path)
+        if "/commits/" in path:
+            return {"sha": SHA}
+        if "/git/trees/" in path:
+            return {"truncated": False, "tree": []}
+        return {
+            "default_branch": "main",
+            "html_url": "https://github.com/fixture/demo",
+            "topics": topics,
+        }
+
+    monkeypatch.setattr(GitHubSourceResolver, "_get_json", get)
+    if topics == ["topic-original", "topic-original"]:
+        assert GitHubSourceResolver().resolve(slug="fixture/demo", ref=None).topics == (
+            "topic-original",
+        )
+    else:
+        with pytest.raises(SourceResolutionError) as error:
+            GitHubSourceResolver().resolve(slug="fixture/demo", ref=None)
+        assert error.value.code == "github_repository_invalid"
+        assert requests == ["/repos/fixture/demo"]
+
+
 def _linked_commit(sha: str, month: str, login: str = "octocat") -> dict[str, object]:
     return {
         "sha": sha,

@@ -388,7 +388,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     summaryLabel: "專案描述",
     summaryHelp: "這段話寫給不懂程式的人看，你可以修改。",
     tagsLabel: "標籤",
-    tagsHelp: "每行填一個技術名稱，方便招募人員搜尋。",
+    tagsHelp: "每行填一個標籤。請標明是技術或用途。",
     invalidTags: "請移除空白標籤。每個標籤最多 64 個字。",
     claimsHeading: "貢獻描述",
     claimLabel: (kind) =>
@@ -628,7 +628,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     summaryHelp:
       "This is for people who do not know programming, and you can edit it.",
     tagsLabel: "Tags",
-    tagsHelp: "Enter one technology name per line to help recruiters search.",
+    tagsHelp: "Enter one tag per line. Mark it as a technology or a purpose.",
     invalidTags: "Remove empty tags. Each tag can have up to 64 characters.",
     claimsHeading: "Contribution descriptions",
     claimLabel: (kind) =>

@@ -527,6 +527,10 @@ class IndexDatabaseBuilder:
         source_id: int,
         evidence: EvidenceRecord,
     ) -> None:
+        search_content = evidence.content
+        topics = evidence.metadata.get("github_topics")
+        if isinstance(topics, tuple) and topics:
+            search_content += "\n" + " ".join(str(topic) for topic in topics)
         connection.execute(
             """
             INSERT INTO evidence(
@@ -562,7 +566,7 @@ class IndexDatabaseBuilder:
                 evidence.title,
                 evidence.symbol,
                 evidence.path,
-                evidence.content,
+                search_content,
             ),
         )
         connection.execute(
@@ -573,7 +577,7 @@ class IndexDatabaseBuilder:
                 evidence.title,
                 evidence.symbol,
                 evidence.path,
-                evidence.content,
+                search_content,
             ),
         )
 
@@ -844,6 +848,7 @@ def _candidate_evidence(
         metadata={
             "source_type": _source_type(path),
             "source_role": source_role(path, source_content),
+            **({"github_topics": snapshot.topics} if snapshot.topics else {}),
             **(
                 {"parent_signature": candidate.parent_signature}
                 if candidate.parent_signature

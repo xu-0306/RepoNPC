@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import UTC, datetime
 
 import pytest
 
 from reponpc.admin.onboarding import _analysis_candidates, _analysis_config, _pack_analysis_context
 from reponpc.bundles.index_reader import IndexReadError, ReadOnlyIndex
 from reponpc.bundles.manager import BundleManager
-from reponpc.bundles.manifest import ManifestError, parse_bundle_manifest
+from reponpc.bundles.manifest import ManifestError, bundle_id_for, parse_bundle_manifest
 from reponpc.indexing.exclusions import SourceEntryKind
 from reponpc.indexing.index_database import IndexDatabaseBuilder
 from reponpc.indexing.sources import RepositoryBlob, ResolvedConfiguration, ResolvedRepository
@@ -17,7 +18,7 @@ from tests.integration.test_bundle_activation import _verified
 from tools.measure_index_sources import MeasurementEmbedding, measure, synthetic_sources
 
 
-def _index(tmp_path, sources=None):
+def _index(tmp_path, sources=None, *, topics=()):
     sources = synthetic_sources() if sources is None else sources
     provider = MeasurementEmbedding()
     config, content = _analysis_config(
@@ -37,6 +38,7 @@ def _index(tmp_path, sources=None):
             RepositoryBlob(path, SourceEntryKind.REGULAR_FILE, len(text.encode()), text.encode())
             for path, text in sources.items()
         ),
+        topics=topics,
     )
     built = IndexDatabaseBuilder(provider).build(
         config=config,
@@ -179,3 +181,41 @@ def test_schema_three_missing_role_column_fails_safely(tmp_path):
     with pytest.raises(IndexReadError) as error:
         ReadOnlyIndex.open(path, expected_embedding=provider.identity())
     assert error.value.code == "index_schema_incompatible"
+
+
+def test_raw_topics_are_search_hints_and_never_become_cited_source_content(tmp_path):
+    provider, _snapshot, path = _index(
+        tmp_path,
+        {"README.md": "# Parcel\nArrange deliveries.\n"},
+        topics=("delivery-routing-topic",),
+    )
+    reader = ReadOnlyIndex.open(path, expected_embedding=provider.identity())
+    try:
+        ids = reader.lexical_candidates("delivery-routing-topic", limit=5)
+        assert ids
+        evidence = reader.evidence(ids[0])
+        assert evidence.metadata["github_topics"] == ["delivery-routing-topic"]
+        assert evidence.path == "README.md"
+        assert evidence.content == "# Parcel\nArrange deliveries."
+        packed = reader.pack_context(ids, max_context_tokens=10000, token_counter=len)
+        assert "delivery-routing-topic" not in packed.text
+        assert "Arrange deliveries." in packed.text
+    finally:
+        reader.close()
+
+
+def test_bundle_identity_changes_when_only_search_topics_change():
+    values = dict(
+        built_at=datetime(2026, 11, 10, tzinfo=UTC),
+        configuration_bytes=b"fixture",
+        repositories=(("fixture/parcel-desk", "a" * 40),),
+        embedding=MeasurementEmbedding().identity(),
+        parser_chunker_version="fixture-v3",
+    )
+    first = bundle_id_for(**values, repository_topics=(("fixture/parcel-desk", ("topic-a",)),))
+    assert first == bundle_id_for(
+        **values, repository_topics=(("fixture/parcel-desk", ("topic-a",)),)
+    )
+    assert first != bundle_id_for(
+        **values, repository_topics=(("fixture/parcel-desk", ("topic-b",)),)
+    )
