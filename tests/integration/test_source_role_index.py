@@ -123,7 +123,10 @@ def test_test_product_with_readme_still_gets_implementation_coverage(tmp_path):
     sources = {
         "README.md": "# Contract suite\nThis product checks service contracts.\n",
         **{
-            f"tests/test_contract_{number}.py": f"def test_contract_{number}():\n    actual = {number}\n    assert actual == {number}\n"
+            f"tests/test_contract_{number}.py": (
+                f"def test_contract_{number}():\n"
+                f"    actual = {number}\n    assert actual == {number}\n"
+            )
             for number in range(8)
         },
     }
