@@ -145,6 +145,14 @@ type Copy = {
   prepareAnalysis: string;
   createBatch: string;
   batchPreflightRequired: string;
+  batchTerminalRequired: string;
+  checkNextBatch: string;
+  batchPreflightLoading: string;
+  batchPreflightFailed: string;
+  batchPreflightBlocked: string;
+  batchPreflightExpired: string;
+  batchActionPending: string;
+  batchStatusUnknown: string;
   batchCreationPending: string;
   continueContributions: string;
   continueManually: string;
@@ -351,6 +359,15 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     prepareAnalysis: "準備批次分析",
     createBatch: "開始批次分析",
     batchPreflightRequired: "請先完成可用的分析前檢查。",
+    batchTerminalRequired:
+      "上一批分析已結束。請先重新執行分析前檢查，再開始下一批。",
+    checkNextBatch: "重新檢查以開始下一批",
+    batchPreflightLoading: "正在檢查分析條件，請稍候。",
+    batchPreflightFailed: "分析前檢查未完成，請重新檢查。",
+    batchPreflightBlocked: "請先處理分析前檢查列出的問題。",
+    batchPreflightExpired: "分析前檢查已過期，請重新檢查。",
+    batchActionPending: "正在處理目前批次，請稍候。",
+    batchStatusUnknown: "請先重新檢查目前批次狀態。",
     batchCreationPending: "正在建立批次分析。",
     continueContributions: "描述我的貢獻",
     continueManually: "略過分析，手動填寫貢獻",
@@ -587,6 +604,15 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     prepareAnalysis: "Prepare batch analysis",
     createBatch: "Start batch analysis",
     batchPreflightRequired: "Complete an available preflight before starting.",
+    batchTerminalRequired:
+      "The previous batch has ended. Run preflight again before starting a new batch.",
+    checkNextBatch: "Check again for a new batch",
+    batchPreflightLoading: "Checking analysis conditions; please wait.",
+    batchPreflightFailed: "Preflight did not finish; run it again.",
+    batchPreflightBlocked: "Resolve the issues listed in preflight first.",
+    batchPreflightExpired: "Preflight has expired; run it again.",
+    batchActionPending: "Updating the current batch; please wait.",
+    batchStatusUnknown: "Check the current batch status first.",
     batchCreationPending: "Creating the analysis batch.",
     continueContributions: "Describe my contribution",
     continueManually: "Skip analysis and enter contribution manually",
@@ -2066,9 +2092,12 @@ function AnalysisStep({
   batchAnalysisActive,
   batchCanCreate = false,
   batchCreatePending = false,
+  batchPreflight,
+  batchActions,
   onAction,
   onAnalyze,
   onCreateBatch,
+  onRetryBatchPreflight,
   onRefreshAnalysisSelection,
 }: {
   state: GuidedOnboardingState;
@@ -2082,9 +2111,12 @@ function AnalysisStep({
   batchAnalysisActive?: boolean;
   batchCanCreate?: boolean;
   batchCreatePending?: boolean;
+  batchPreflight?: GuidedOnboardingViewProps["batchPreflight"];
+  batchActions?: GuidedOnboardingViewProps["batchActions"];
   onAction: GuidedOnboardingViewProps["onAction"];
   onAnalyze: GuidedOnboardingViewProps["onAnalyze"];
   onCreateBatch?: GuidedOnboardingViewProps["onCreateBatch"];
+  onRetryBatchPreflight?: GuidedOnboardingViewProps["onRetryBatchPreflight"];
   onRefreshAnalysisSelection: GuidedOnboardingViewProps["onRefreshAnalysisSelection"];
 }) {
   const hasBatchAnalysis = batchAnalysisView !== undefined;
@@ -2141,6 +2173,32 @@ function AnalysisStep({
       ),
     };
   };
+  const checkNextBatch = batchAnalysisTerminal && onRetryBatchPreflight;
+  const batchStartReason = hasActiveBatch
+    ? copy.disabledAnalysisRunning
+    : busy
+      ? copy.disabledBusy
+      : batchActions?.pending
+        ? copy.batchActionPending
+        : batchActions?.error?.code === "ANALYSIS_RESULT_UNKNOWN"
+          ? copy.batchStatusUnknown
+          : batchCreatePending
+            ? batchPreflight?.status === "loading"
+              ? copy.batchPreflightLoading
+              : copy.batchCreationPending
+            : checkNextBatch || batchCanCreate
+              ? null
+              : batchAnalysisTerminal
+                ? copy.batchTerminalRequired
+                : batchPreflight?.status === "failed"
+                  ? batchPreflight.error.code === "ANALYSIS_PLAN_STALE"
+                    ? copy.batchPreflightExpired
+                    : copy.batchPreflightFailed
+                  : batchPreflight?.status === "blocked"
+                    ? copy.batchPreflightBlocked
+                    : batchPreflight?.status === "loading"
+                      ? copy.batchPreflightLoading
+                      : copy.batchPreflightRequired;
   const startBatchAction = onCreateBatch && (
     <div className="guided-onboarding__analysis-action">
       <button
@@ -2151,25 +2209,22 @@ function AnalysisStep({
         }
         aria-busy={batchCreatePending || undefined}
         aria-describedby={
-          !batchCanCreate || batchCreatePending
-            ? "guided-batch-create-reason"
-            : undefined
+          batchStartReason ? "guided-batch-create-reason" : undefined
         }
-        disabled={!batchCanCreate || batchCreatePending}
-        onClick={onCreateBatch}
+        disabled={batchStartReason !== null}
+        onClick={checkNextBatch || onCreateBatch}
         type="button"
       >
-        {copy.createBatch}
+        {checkNextBatch ? copy.checkNextBatch : copy.createBatch}
       </button>
-      {(!batchCanCreate || batchCreatePending) && (
+      {batchStartReason && (
         <p
           className="guided-onboarding__disabled-reason"
           id="guided-batch-create-reason"
-          role={batchCreatePending ? "status" : undefined}
+          role="status"
+          aria-live="polite"
         >
-          {batchCreatePending
-            ? copy.batchCreationPending
-            : copy.batchPreflightRequired}
+          {batchStartReason}
         </p>
       )}
     </div>
@@ -2177,7 +2232,7 @@ function AnalysisStep({
   const batchDetails = (
     <>
       {batchAnalysisView}
-      {(batchAnalysisTerminal || hasActiveBatch) && startBatchAction}
+      {hasActiveBatch && startBatchAction}
     </>
   );
   return (
@@ -2270,6 +2325,7 @@ function AnalysisStep({
         </>
       )}
       <footer className="guided-analysis__actions">
+        {batchAnalysisTerminal && startBatchAction}
         {hasBatchAnalysis &&
           !batchAnalysisTerminal &&
           !hasActiveBatch &&
@@ -3039,6 +3095,8 @@ export function GuidedOnboardingView({
   batchAnalysisActive,
   batchCanCreate,
   batchCreatePending,
+  batchPreflight,
+  batchActions,
   modelSetupView,
   modelSetupReturn,
   analysisSelection,
@@ -3048,6 +3106,7 @@ export function GuidedOnboardingView({
   onResolve,
   onAnalyze,
   onCreateBatch,
+  onRetryBatchPreflight,
   onRefreshAnalysisSelection,
   onSuggestContribution,
   onTranslateProfile,
@@ -3296,11 +3355,14 @@ export function GuidedOnboardingView({
               batchAnalysisView={batchAnalysisView}
               batchCanCreate={batchCanCreate}
               batchCreatePending={batchCreatePending}
+              batchPreflight={batchPreflight}
+              batchActions={batchActions}
               copy={copy}
               locale={locale}
               onAction={onAction}
               onAnalyze={onAnalyze}
               onCreateBatch={onCreateBatch}
+              onRetryBatchPreflight={onRetryBatchPreflight}
               onRefreshAnalysisSelection={onRefreshAnalysisSelection}
               analysisSelection={analysisSelection}
               analysisSelectionPending={analysisSelectionPending}

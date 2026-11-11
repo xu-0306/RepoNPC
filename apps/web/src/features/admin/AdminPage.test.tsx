@@ -15,7 +15,11 @@ import {
 import { analysisModelConfirmationMessage } from "./analysisModelConfirmation";
 import { modelConnectionFailureMessage } from "./modelConnectionFeedback";
 import { adminErrorStateReducer, initialAdminErrorState } from "./adminErrors";
-import { preflightState, type BatchPreflightBody } from "./batchPreflight";
+import {
+  isBatchPlanFresh,
+  preflightState,
+  type BatchPreflightBody,
+} from "./batchPreflight";
 import safeModelPair from "./__fixtures__/analysisModelPair.safe.json";
 
 describe("analysis repository overview", () => {
@@ -71,6 +75,22 @@ describe("analysis repository overview", () => {
 });
 
 describe("batch preflight mapping", () => {
+  it("rejects an expired plan before it can be reused", () => {
+    const plan = {
+      plan_id: "plan-safe-identifier",
+      expires_at: "2026-09-09T00:05:00Z",
+    } as BatchPreflightBody;
+    expect(isBatchPlanFresh(plan, Date.parse("2026-09-09T00:04:59Z"))).toBe(
+      true,
+    );
+    expect(isBatchPlanFresh(plan, Date.parse("2026-09-09T00:05:00Z"))).toBe(
+      false,
+    );
+    expect(isBatchPlanFresh({ ...plan, expires_at: "not-a-timestamp" })).toBe(
+      false,
+    );
+  });
+
   it.each([
     ["ARCHIVED_NOT_ALLOWED", "archived"],
     ["NOT_FOUND", "not_found"],

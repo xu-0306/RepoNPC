@@ -1471,3 +1471,33 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Verification:** `GuidedOnboardingView.test.tsx`, `BatchAnalysisPanel.test.tsx`
   and an isolated fixture-browser recovery/cancel/error/terminal check. Real-browser
   recovery on the owner's running batches remains separate from offline fixtures.
+
+### AC-111 - A terminal batch can start the next batch safely (2026-11-11)
+
+**Maps to:** FR-025/033, NFR-002/003/009; supplements AC-040/044/046/108.
+
+- **Given** a completed, partially completed, failed or cancelled batch remains
+  visible with a ready preflight,
+- **When** the owner returns to the analysis step,
+- **Then** an enabled “check again for a new batch” action appears outside
+  collapsed diagnostics and reuses the existing preflight flow. Recent
+  recoverable terminal results do not block rechecking; a genuinely active batch
+  is restored instead. A fresh selection-bound ready plan enables Start, while
+  previous result/owner text remains available. Old preflight details identify
+  the current batch instead of promising another batch can already be created.
+- A ready preflight with an active queued/running/paused/cancelling batch keeps
+  its existing behavior and does not expose a second refresh path. A plan whose
+  `expires_at` has passed is never submitted; the next start attempt obtains a
+  fresh plan first. Waiting plans expire visibly at their existing deadline;
+  malformed or already-expired replacement plans do not start work. Disabled
+  controls state their actual reason, including no retryable projects after a
+  terminal batch. Failed, blocked, expired and provider-unavailable preflight
+  states retain actionable recovery and manual continuation.
+- All registered languages retain equivalent labels and semantics. Controls are
+  keyboard accessible with readable descriptions, existing live-status behavior,
+  44-by-44 CSS-pixel targets, reduced motion and no horizontal scrolling at
+  390/1440 pixels. No new API, storage, model, index or provider fallback is
+  introduced.
+- **Verification:** `GuidedOnboardingView.test.tsx`, `BatchAnalysisPanel.test.tsx`,
+  `AdminPage.test.tsx`, `analysisQualityRequests.test.tsx` and the fixture-browser terminal → preflight → next-batch
+  flow. Real model/GitHub behavior remains a separate rerun.

@@ -6,6 +6,7 @@ import {
 } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { LANGUAGES } from "../../i18n/languages";
 
 import {
   BatchAnalysisPanel,
@@ -201,8 +202,9 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("Batch analysis");
     expect(markup).toContain('data-preflight-status="ready"');
     expect(markup).toContain(
-      "Preflight is complete. The batch can be created.",
+      "This check belongs to the current batch; check again before starting a new one.",
     );
+    expect(markup).not.toContain("The batch can be created.");
     expect(markup).toContain("Anonymous GitHub REST budget");
     expect(markup).not.toContain("GitHub connection");
     expect(markup).not.toContain("Reconnect required");
@@ -558,7 +560,7 @@ describe("BatchAnalysisPanel", () => {
     );
 
     expect(markup).toContain("批次分析");
-    expect(markup).toContain("分析前檢查已完成，可以建立批次。");
+    expect(markup).toContain("這份檢查對應目前批次；開始下一批前請重新檢查。");
     expect(markup).toContain("即時進度已連接。");
     expect(markup).toContain("暫停批次");
     expect(markup).toContain("取消批次");
@@ -692,6 +694,77 @@ describe("BatchAnalysisPanel", () => {
     );
   });
 
+  it.each([
+    "completed",
+    "completed_with_errors",
+    "failed",
+    "cancelled",
+  ] as const)(
+    "offers a fresh preflight for a ready plan with a %s batch",
+    (status) => {
+      const markup = renderToStaticMarkup(
+        <BatchAnalysisPanel
+          {...props({
+            preflight,
+            job: {
+              ...job,
+              status,
+              items: [
+                {
+                  ...job.items[0],
+                  slug: "lumen/river-stats",
+                  state: "complete",
+                  stage: "complete",
+                },
+              ],
+            },
+            progress: null,
+          })}
+        />,
+      );
+
+      expect(markup).toContain(
+        "This check belongs to the current batch; check again before starting a new one.",
+      );
+      expect(markup).not.toContain("The batch can be created.");
+      for (const label of [
+        "Pause batch",
+        "Resume batch",
+        "Cancel batch",
+        "Retry all available projects",
+      ])
+        expect(markup).toMatch(
+          new RegExp(`<button[^>]*disabled[^>]*>${label}</button>`),
+        );
+      expect(markup).toContain(
+        "This batch has no projects that can be retried.",
+      );
+      expect(markup).toContain(
+        '<button type="button">Run preflight again</button>',
+      );
+      expect(markup).not.toMatch(
+        /<button[^>]*disabled[^>]*>Run preflight again/,
+      );
+    },
+  );
+
+  it.each(["running", "paused", "cancelling"] as const)(
+    "keeps the preflight refresh out of an %s batch",
+    (status) => {
+      const markup = renderToStaticMarkup(
+        <BatchAnalysisPanel
+          {...props({
+            preflight,
+            job: { ...job, status },
+            progress: null,
+          })}
+        />,
+      );
+
+      expect(markup).not.toContain("Run preflight again");
+    },
+  );
+
   it("shows successor reanalysis when the current round is exhausted", () => {
     const onReanalyzeCurrent = vi.fn();
     const view = props({
@@ -732,6 +805,49 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("Reanalyze this project");
     expect(markup).not.toContain("Live progress disconnected");
   });
+
+  it.each(LANGUAGES)(
+    "explains pending and unknown preflight controls in $tag",
+    ({ tag, chrome }) => {
+      for (const unknown of [false, true]) {
+        const markup = renderToStaticMarkup(
+          <BatchAnalysisPanel
+            {...props({
+              locale: tag,
+              job: { ...job, status: "failed" },
+              actions: unknown
+                ? {
+                    pending: null,
+                    error: {
+                      scope: "batch_action",
+                      code: "ANALYSIS_RESULT_UNKNOWN",
+                      batchId: job.id,
+                    },
+                  }
+                : { pending: "retry", error: null },
+            })}
+          />,
+        );
+        expect(markup).toMatch(
+          /<button[^>]*aria-describedby="batch-preflight-retry-reason"[^>]*disabled/,
+        );
+        expect(markup).toContain(
+          unknown
+            ? chrome === "zh-TW"
+              ? "伺服器可能已接受操作，但目前無法確認結果。"
+              : "The server may have accepted the operation, but its result is not confirmed yet."
+            : chrome === "zh-TW"
+              ? "正在處理分析，請稍候。"
+              : "Updating analysis; please wait.",
+        );
+        expect(markup).not.toContain(
+          chrome === "zh-TW"
+            ? "這一批沒有可重試的專案。"
+            : "This batch has no projects that can be retried.",
+        );
+      }
+    },
+  );
 
   it.each([
     ["en", "Recent recoverable batch", "Dismiss this batch"],

@@ -193,6 +193,7 @@ export interface BatchActionAvailability {
 
 export interface BatchAnalysisPanelProps {
   locale: Locale;
+  preflightPending?: boolean;
   preflight: BatchPreflightState;
   job: BatchJobSnapshot | null;
   recovery: boolean;
@@ -218,6 +219,8 @@ type Copy = {
   preflightIdle: string;
   preflightLoading: string;
   preflightReady: string;
+  preflightForBatch: string;
+  preflightExpired: string;
   preflightBlocked: string;
   preflightFailed: string;
   repositories: string;
@@ -272,6 +275,8 @@ type Copy = {
   resumeUnavailable: string;
   cancelUnavailable: string;
   retryUnavailable: string;
+  noRetryItems: string;
+  preflightUpdating: string;
   reanalyzeUnavailable: (
     blocker: BatchRepositoryItem["retryBlocker"],
   ) => string;
@@ -299,6 +304,8 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     preflightLoading:
       "正在檢查匿名 GitHub REST 配額、快取、容量與 provider 狀態。",
     preflightReady: "分析前檢查已完成，可以建立批次。",
+    preflightForBatch: "這份檢查對應目前批次；開始下一批前請重新檢查。",
+    preflightExpired: "分析前檢查已過期，請重新檢查。",
     preflightBlocked: "分析前檢查已封鎖；請先處理下列項目。",
     preflightFailed: "分析前檢查未完成。請重新檢查後再建立批次。",
     repositories: "已選 repositories",
@@ -384,6 +391,8 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     resumeUnavailable: "只有已暫停的批次可以繼續。",
     cancelUnavailable: "只有佇列中、執行中或已暫停的批次可以取消。",
     retryUnavailable: "請等候分析結束。結束後才能重試可重試的專案。",
+    noRetryItems: "這一批沒有可重試的專案。",
+    preflightUpdating: "正在處理分析，請稍候。",
     reanalyzeUnavailable: (blocker) =>
       blocker === "SUCCESSOR_EXISTS"
         ? "此項目已有後繼分析；請讀取該輪次，不要改寫來源紀錄。"
@@ -432,6 +441,9 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     preflightLoading:
       "Checking anonymous GitHub capacity, cache, and provider readiness.",
     preflightReady: "Preflight is complete. The batch can be created.",
+    preflightForBatch:
+      "This check belongs to the current batch; check again before starting a new one.",
+    preflightExpired: "Preflight has expired; run it again.",
     preflightBlocked: "Preflight is blocked. Resolve the items below first.",
     preflightFailed:
       "Preflight did not complete. Check status again before creating a batch.",
@@ -531,6 +543,8 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       "Only a queued, running, or paused batch can be cancelled.",
     retryUnavailable:
       "Wait for analysis to finish. Then retry the projects that can be retried.",
+    noRetryItems: "This batch has no projects that can be retried.",
+    preflightUpdating: "Updating analysis; please wait.",
     reanalyzeUnavailable: (blocker) =>
       blocker === "SUCCESSOR_EXISTS"
         ? "This item already has a successor. Open that round instead of rewriting the source record."
@@ -617,6 +631,7 @@ function isTerminalJob(status: BatchJobStatus): boolean {
 export function BatchAnalysisPanel({
   locale,
   preflight,
+  preflightPending = false,
   job,
   recovery,
   progress,
@@ -660,11 +675,26 @@ export function BatchAnalysisPanel({
 
       <details
         className="p4-w1-preflight"
-        open={!job && preflight.status !== "ready"}
+        open={
+          Boolean(job && !activeJob) || (!job && preflight.status !== "ready")
+        }
       >
         <summary>{copy.preflightHeading}</summary>
         <PreflightSummary
-          canRetry={!activeJob}
+          canRetry={
+            !activeJob &&
+            !preflightPending &&
+            actions.pending === null &&
+            !batchMutationResultUnknown(actions)
+          }
+          job={job}
+          retryUnavailable={
+            activeJob
+              ? copy.retryUnavailable
+              : batchMutationResultUnknown(actions)
+                ? copy.resultUnknown
+                : copy.preflightUpdating
+          }
           copy={copy}
           locale={locale}
           onRetry={onRetryPreflight}
@@ -788,12 +818,16 @@ function PreflightSummary({
   locale,
   onRetry,
   preflight,
+  job,
+  retryUnavailable,
 }: {
   copy: Copy;
   canRetry: boolean;
   locale: Locale;
   onRetry: () => void;
   preflight: BatchPreflightState;
+  job: BatchJobSnapshot | null;
+  retryUnavailable: string;
 }) {
   return (
     <section
@@ -841,7 +875,7 @@ function PreflightSummary({
             </p>
           )}
           <p className="guided-onboarding__confirmed" role="status">
-            {copy.preflightReady}
+            {job ? copy.preflightForBatch : copy.preflightReady}
           </p>
           <dl className="guided-onboarding__repository-meta">
             <dt>{copy.repositories}</dt>
@@ -874,9 +908,11 @@ function PreflightSummary({
       )}
       {(preflight.status === "failed" ||
         preflight.status === "blocked" ||
-        (preflight.status === "ready" && preflight.plan.waiting)) && (
+        (preflight.status === "ready" &&
+          (preflight.plan.waiting || !job || isTerminalJob(job.status)))) && (
         <PreflightRetryButton
           canRetry={canRetry}
+          unavailable={retryUnavailable}
           copy={copy}
           onRetry={onRetry}
           retryAfterSeconds={
@@ -897,11 +933,13 @@ function PreflightRetryButton({
   copy,
   onRetry,
   retryAfterSeconds,
+  unavailable,
 }: {
   canRetry: boolean;
   copy: Copy;
   onRetry: () => void;
   retryAfterSeconds: number | undefined;
+  unavailable: string;
 }) {
   const [remaining, setRemaining] = useState(
     Math.max(0, retryAfterSeconds ?? 0),
@@ -919,14 +957,29 @@ function PreflightRetryButton({
   }, [retryAfterSeconds]);
 
   return (
-    <button
-      disabled={!canRetry || remaining > 0}
-      onClick={onRetry}
-      type="button"
-    >
-      {copy.retryPreflight}
-      {remaining > 0 ? ` · ${copy.retryAfter(remaining)}` : ""}
-    </button>
+    <>
+      <button
+        aria-describedby={
+          !canRetry ? "batch-preflight-retry-reason" : undefined
+        }
+        disabled={!canRetry || remaining > 0}
+        onClick={onRetry}
+        type="button"
+      >
+        {copy.retryPreflight}
+        {remaining > 0 ? ` · ${copy.retryAfter(remaining)}` : ""}
+      </button>
+      {!canRetry && (
+        <p
+          id="batch-preflight-retry-reason"
+          className="guided-onboarding__disabled-reason"
+          role="status"
+          aria-live="polite"
+        >
+          {unavailable}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -1102,7 +1155,13 @@ function BatchControls({
       action: "retry",
       label: copy.retry,
       available: availability.retry,
-      unavailable: copy.retryUnavailable,
+      unavailable: batchMutationResultUnknown(actions)
+        ? copy.resultUnknown
+        : actions.pending === "retry"
+          ? copy.actionPending("retry")
+          : isTerminalJob(job.status)
+            ? copy.noRetryItems
+            : copy.retryUnavailable,
       onClick: () => onRetry(job.id),
     },
   ];
@@ -1434,6 +1493,7 @@ function repositoryErrorMessage(
 }
 
 function operationErrorMessage(error: BatchOperationError, copy: Copy): string {
+  if (error.code === "ANALYSIS_PLAN_STALE") return copy.preflightExpired;
   const retry = error.retryAfterSeconds
     ? ` ${copy.retryAfter(error.retryAfterSeconds)}`
     : "";

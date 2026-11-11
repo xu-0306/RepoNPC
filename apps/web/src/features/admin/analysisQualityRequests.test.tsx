@@ -12,7 +12,10 @@ import { GuidedOnboardingView } from "./GuidedOnboardingView";
 import {
   serializeGuidedOnboarding,
   initialGuidedOnboardingState,
+  type GuidedOnboardingViewProps,
 } from "./guidedOnboarding";
+import type { BatchJobStatus } from "./BatchAnalysisPanel";
+import type { BatchPreflightBody } from "./batchPreflight";
 import type { ModelConnectionView } from "./ModelConnectionPanel";
 
 const hooks = vi.hoisted(() => ({
@@ -91,6 +94,365 @@ function elements(node: ReactNode): Node[] {
   );
 }
 afterEach(() => vi.unstubAllGlobals());
+
+async function batchFixture(status: BatchJobStatus = "completed") {
+  hooks.values = [];
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const slug = "aurora/harbor-metrics";
+  const saved = initialGuidedOnboardingState(false, "en");
+  saved.step = "analysis";
+  saved.selectionConfirmed = true;
+  saved.modelsConfigured = true;
+  saved.repositories = [
+    {
+      metadata: {
+        slug,
+        name: "harbor-metrics",
+        description: null,
+        primary_language: "Rust",
+        default_branch: "trunk",
+        is_fork: false,
+        is_archived: false,
+        updated_at: null,
+        html_url: `https://github.com/${slug}`,
+      },
+      ref: null,
+      include: [],
+      exclude: [],
+      selected: true,
+      confirmedSelectionFingerprint: null,
+      analysisStatus: "idle",
+      analysis: null,
+      ownerStatement: "I maintain the public data reader.",
+      proposal: null,
+      previousContribution: null,
+      confirmedContribution: null,
+    },
+  ];
+  const storage = new Map([
+    ["reponpc.guided-onboarding.v1", serializeGuidedOnboarding(saved)],
+  ]);
+  vi.stubGlobal("window", {
+    location: { hash: "", pathname: "/admin", search: "" },
+    history: { replaceState: vi.fn() },
+    sessionStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
+    setTimeout: (callback: () => void, delay: number) => {
+      const timer = setTimeout(callback, delay);
+      timers.add(timer);
+      return timer;
+    },
+    clearTimeout,
+  });
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      addEventListener = vi.fn();
+      close = vi.fn();
+    },
+  );
+  let planCount = 0;
+  let responseMode: "ready" | "failed" | "blocked" | "expired" = "ready";
+  let lastPlan: BatchPreflightBody | null = null;
+  const creates: Array<{
+    plan_id: string;
+    selections: Array<{ slug: string }>;
+    idempotency_key: string;
+  }> = [];
+  const snapshot = (state: BatchJobStatus) => ({
+    batch_id: `synthetic-round-${creates.length}`,
+    state,
+    recovery: true,
+    plan_id: lastPlan?.plan_id ?? "restored-plan",
+    selection_hash: "b".repeat(64),
+    maximum_generation_attempts: 1,
+    created_at: new Date().toISOString(),
+    completed_at: new Date().toISOString(),
+    items: [
+      {
+        item_id: "river-item",
+        slug,
+        stage: "complete",
+        state: "complete",
+        retryable: false,
+        reanalyzable: false,
+        result: null,
+      },
+    ],
+    progress: {
+      total: 1,
+      complete: 1,
+      active: 0,
+      queued: 0,
+      failed: 0,
+      cancelled: 0,
+      needs_retry_confirmation: 0,
+    },
+  });
+  let reportedBatch: ReturnType<typeof snapshot> | null = null;
+  const response = (body: unknown, code = 200) =>
+    new Response(JSON.stringify(body), { status: code });
+  const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/admin/onboarding/analysis-batches/active")
+      return reportedBatch
+        ? response(reportedBatch)
+        : response({ error: { code: "NOT_FOUND" } }, 404);
+    if (path === "/api/admin/onboarding/analysis-batches/preflight") {
+      planCount++;
+      if (responseMode === "failed")
+        return response(
+          {
+            error: { code: "GITHUB_ERROR", message: "private-upstream-canary" },
+          },
+          503,
+        );
+      lastPlan = {
+        plan_id: `fresh-plan-${planCount}`,
+        expires_at: new Date(
+          Date.now() + (responseMode === "expired" ? -1 : 60_000),
+        ).toISOString(),
+        selection_hash: "b".repeat(64),
+        repositories: [
+          {
+            slug,
+            commit_sha: "c".repeat(40),
+            default_branch: "trunk",
+            is_archived: false,
+          },
+        ],
+        cache_predictions: {},
+        core_budget: { remaining: 58, limit: 60 },
+        provider_ready: true,
+        capacity: {
+          github_requests: 1,
+          archive_staging: 1,
+          index_work: 1,
+          generation: 1,
+          whole_job_items: 1,
+        },
+        maximum_generation_attempts: 1,
+        duration: null,
+        blockers:
+          responseMode === "blocked"
+            ? [{ slug: "provider", code: "MODEL_UNAVAILABLE" }]
+            : [],
+        warnings: [],
+      };
+      return response(lastPlan);
+    }
+    if (path === "/api/admin/onboarding/analysis-batches") {
+      creates.push(JSON.parse(init!.body as string));
+      reportedBatch = snapshot(status);
+      return response({ batch: reportedBatch, created: true });
+    }
+    switch (path) {
+      case "/api/admin/auth/methods":
+        return response({ mode: "password", password: { available: true } });
+      case "/api/admin/session/resume":
+        return response({ csrf_token: "fixture-csrf" });
+      case "/api/admin/portfolio":
+        return response({ content: "", sprite_base64: null, revision: "1" });
+      case "/api/admin/index/status":
+        return response({});
+      case "/api/admin/model-connections":
+        return response({ connections: [] });
+      case "/api/admin/chat-profiles":
+      case "/api/admin/embedding-profiles":
+        return response({ profiles: [] });
+      case "/api/admin/analysis-selection":
+        return response({
+          eligible: true,
+          reason: "READY",
+          selection: {
+            generation: 1,
+            chat_profile_id: "chat",
+            embedding_profile_id: "finder",
+          },
+          chat: {},
+          embedding: {},
+        });
+      default:
+        throw new Error(`Unexpected fixture path: ${path}`);
+    }
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  let root: ReactNode;
+  async function draw() {
+    for (let frame = 0; frame < 20; frame++) {
+      hooks.cursor = 0;
+      hooks.effects = [];
+      hooks.dirty = false;
+      root = AdminPage({ locale: "en" });
+      for (const effect of hooks.effects) effect();
+      for (let task = 0; task < 20; task++) await Promise.resolve();
+      if (!hooks.dirty) return;
+    }
+    throw new Error("Batch fixture did not settle");
+  }
+  function guided() {
+    const workspace = elements(root).find(
+      (node) => "guidedView" in node.props,
+    )!;
+    return (
+      workspace.props.guidedView as ReactElement<GuidedOnboardingViewProps>
+    ).props;
+  }
+  await draw();
+  return {
+    draw,
+    guided,
+    creates,
+    fetchMock,
+    planCount: () => planCount,
+    mode: (next: typeof responseMode) => {
+      responseMode = next;
+    },
+    reportActive: () => {
+      reportedBatch = snapshot("running");
+    },
+    cleanup: () => {
+      for (const timer of timers) clearTimeout(timer);
+    },
+  };
+}
+
+describe("next batch preflight integration (AC-111)", () => {
+  it("rejects an already expired replacement without submitting or retrying it", async () => {
+    const fixture = await batchFixture();
+    try {
+      fixture.mode("expired");
+      fixture.guided().onCreateBatch!();
+      await fixture.draw();
+      expect(fixture.planCount()).toBe(1);
+      expect(fixture.creates).toHaveLength(0);
+      expect(fixture.guided().batchPreflight).toMatchObject({
+        status: "failed",
+        error: { code: "ANALYSIS_PLAN_STALE" },
+      });
+      expect(fixture.guided().batchCanCreate).toBe(false);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+  it.each([
+    "completed",
+    "completed_with_errors",
+    "failed",
+    "cancelled",
+  ] as const)(
+    "checks again after a %s batch, including recoverable terminal lookup",
+    async (status) => {
+      const fixture = await batchFixture(status);
+      try {
+        fixture.guided().onCreateBatch!();
+        await fixture.draw();
+        expect(fixture.guided().batchAnalysisTerminal).toBe(true);
+        expect(fixture.guided().batchPreflight?.status).toBe("ready");
+        expect(fixture.guided().batchCanCreate).toBe(false);
+        fixture.guided().onRetryBatchPreflight!();
+        await fixture.draw();
+        expect(fixture.planCount()).toBe(2);
+        expect(fixture.guided().batchAnalysisTerminal).toBe(false);
+        expect(fixture.guided().batchCanCreate).toBe(true);
+        expect(fixture.guided().state.repositories[0].ownerStatement).toBe(
+          "I maintain the public data reader.",
+        );
+        fixture.guided().onCreateBatch!();
+        await fixture.draw();
+        expect(fixture.creates.map(({ plan_id }) => plan_id)).toEqual([
+          "fresh-plan-1",
+          "fresh-plan-2",
+        ]);
+        expect(
+          new Set(fixture.creates.map(({ idempotency_key }) => idempotency_key))
+            .size,
+        ).toBe(2);
+        expect(fixture.creates[1].selections.map(({ slug }) => slug)).toEqual([
+          "aurora/harbor-metrics",
+        ]);
+      } finally {
+        fixture.cleanup();
+      }
+    },
+  );
+
+  it.each(["failed", "blocked", "expired"] as const)(
+    "preserves the %s preflight result without creating a new batch",
+    async (mode) => {
+      const fixture = await batchFixture();
+      try {
+        fixture.guided().onCreateBatch!();
+        await fixture.draw();
+        fixture.mode(mode);
+        fixture.guided().onRetryBatchPreflight!();
+        await fixture.draw();
+        expect(fixture.guided().batchPreflight?.status).toBe(
+          mode === "blocked" ? "blocked" : "failed",
+        );
+        expect(fixture.guided().batchCanCreate).toBe(false);
+        expect(fixture.creates).toHaveLength(1);
+        fixture.mode("ready");
+        fixture.guided().onRetryBatchPreflight!();
+        await fixture.draw();
+        expect(fixture.guided().batchCanCreate).toBe(true);
+      } finally {
+        fixture.cleanup();
+      }
+    },
+  );
+
+  it("expires a waiting plan and only submits its fresh replacement", async () => {
+    vi.useFakeTimers();
+    const fixture = await batchFixture();
+    try {
+      fixture.guided().onCreateBatch!();
+      await fixture.draw();
+      fixture.guided().onRetryBatchPreflight!();
+      await fixture.draw();
+      expect(fixture.guided().batchCanCreate).toBe(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await fixture.draw();
+      expect(fixture.guided().batchPreflight).toEqual({
+        status: "failed",
+        error: { scope: "preflight", code: "ANALYSIS_PLAN_STALE" },
+      });
+      expect(fixture.guided().batchCanCreate).toBe(false);
+      fixture.guided().onRetryBatchPreflight!();
+      await fixture.draw();
+      fixture.guided().onCreateBatch!();
+      await fixture.draw();
+      expect(fixture.creates.map(({ plan_id }) => plan_id)).toEqual([
+        "fresh-plan-1",
+        "fresh-plan-3",
+      ]);
+    } finally {
+      fixture.cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  it("recovers a newly active batch instead of replacing it with a preflight", async () => {
+    const fixture = await batchFixture();
+    try {
+      fixture.guided().onCreateBatch!();
+      await fixture.draw();
+      fixture.reportActive();
+      fixture.guided().onRetryBatchPreflight!();
+      await fixture.draw();
+      expect(fixture.guided().batchAnalysisActive).toBe(true);
+      expect(fixture.guided().batchCanCreate).toBe(false);
+      fixture.guided().onRetryBatchPreflight!();
+      await fixture.draw();
+      expect(fixture.planCount()).toBe(1);
+      expect(fixture.creates).toHaveLength(1);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+});
 
 describe("analysis setup request integration", () => {
   it("keeps a probed model selectable after interface detection changes the connection revision", async () => {

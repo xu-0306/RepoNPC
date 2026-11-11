@@ -67,6 +67,7 @@ import {
 import type { AdminModelState, AdminWorkspaceStatus } from "./AdminStatusCards";
 import {
   batchDuration,
+  isBatchPlanFresh,
   preflightState,
   type BatchPreflightBody,
 } from "./batchPreflight";
@@ -1534,6 +1535,31 @@ export function AdminPage({
   const batchStreamBatchId = batchSnapshot?.id ?? null;
   const batchStreamTerminal =
     batchSnapshot !== null && isTerminalBatch(batchSnapshot.status);
+  useEffect(() => {
+    if (
+      batchPlan === null ||
+      batchPreflight.status !== "ready" ||
+      batchSnapshot !== null ||
+      batchCreatePending
+    )
+      return;
+    const expire = () => {
+      setBatchPlan(null);
+      batchPlanRef.current = null;
+      batchIdempotency.current = null;
+      setBatchPreflight({
+        status: "failed",
+        error: { scope: "preflight", code: "ANALYSIS_PLAN_STALE" },
+      });
+    };
+    const remaining = Date.parse(batchPlan.expires_at) - Date.now();
+    if (!(remaining > 0)) {
+      expire();
+      return;
+    }
+    const timer = window.setTimeout(expire, remaining);
+    return () => window.clearTimeout(timer);
+  }, [batchPlan, batchPreflight.status, batchSnapshot, batchCreatePending]);
   const applyBatchSnapshot = useCallback((snapshot: BatchSnapshotBody) => {
     const job = batchJob(snapshot);
     if (typeof snapshot.recovery === "boolean") {
@@ -2671,6 +2697,12 @@ export function AdminPage({
     setBatchActions({ pending: null, error: null });
     try {
       let plan = batchPlan;
+      if (plan !== null && !isBatchPlanFresh(plan)) {
+        plan = null;
+        setBatchPlan(null);
+        batchPlanRef.current = null;
+        batchIdempotency.current = null;
+      }
       if (plan === null) {
         setBatchPreflight({ status: "loading" });
         plan = await request<BatchPreflightBody>(
@@ -2687,6 +2719,8 @@ export function AdminPage({
         setBatchPreflight(preflightState(plan));
       }
       if (preflightState(plan).status !== "ready") return;
+      if (!isBatchPlanFresh(plan))
+        throw new AdminRequestError("ANALYSIS_PLAN_STALE", 409);
       const existingKey = batchIdempotency.current;
       const idempotencyKey =
         existingKey?.planId === plan.plan_id
@@ -2715,6 +2749,14 @@ export function AdminPage({
       applyBatchSnapshot(result.batch);
     } catch (error) {
       if (generation === batchSnapshotGeneration.current) {
+        if (
+          error instanceof AdminRequestError &&
+          error.message === "ANALYSIS_PLAN_STALE"
+        ) {
+          setBatchPlan(null);
+          batchPlanRef.current = null;
+          batchIdempotency.current = null;
+        }
         if (batchPlanRef.current === null) {
           setBatchPreflight({
             status: "failed",
@@ -2738,6 +2780,8 @@ export function AdminPage({
       !authenticated ||
       !activeBatchLoaded ||
       batchCreatePending ||
+      (batchSnapshot !== null && !isTerminalBatch(batchSnapshot.status)) ||
+      batchMutationResultUnknown(batchActions) ||
       batchMutationPending.current
     )
       return;
@@ -2754,9 +2798,11 @@ export function AdminPage({
           "/api/admin/onboarding/analysis-batches/active",
         );
         if (generation !== batchSnapshotGeneration.current) return;
-        applyBatchSnapshot(active);
-        setBatchPreflight({ status: "idle" });
-        return;
+        if (!isTerminalBatch(batchJobStatus(active.state))) {
+          applyBatchSnapshot(active);
+          setBatchPreflight({ status: "idle" });
+          return;
+        }
       } catch (error) {
         if (
           !(error instanceof AdminRequestError) ||
@@ -3926,6 +3972,7 @@ export function AdminPage({
               batchPreflight.status !== "idle" || batchSnapshot !== null ? (
                 <BatchAnalysisPanel
                   actions={batchActions}
+                  preflightPending={batchCreatePending}
                   job={batchSnapshot}
                   locale={locale}
                   recovery={batchRecovery}
@@ -3957,11 +4004,14 @@ export function AdminPage({
             }
             batchCanCreate={
               batchPlan !== null &&
+              isBatchPlanFresh(batchPlan) &&
               batchPreflight.status === "ready" &&
               batchSnapshot === null &&
               !batchCreatePending
             }
             batchCreatePending={batchCreatePending}
+            batchPreflight={batchPreflight}
+            batchActions={batchActions}
             modelSetupView={guidedModelSetup}
             modelSetupReturn={Boolean(guidedState.modelSetupReturn)}
             busy={busy}
@@ -3973,6 +4023,7 @@ export function AdminPage({
             onAction={applyGuidedAction}
             onAnalyze={(slug) => void analyzeRepository(slug)}
             onCreateBatch={() => void createAnalysisBatch()}
+            onRetryBatchPreflight={() => void retryAnalysisPreflight()}
             onCopyDraft={copyGuidedDraft}
             draft={draft}
             cardPreview={preview}

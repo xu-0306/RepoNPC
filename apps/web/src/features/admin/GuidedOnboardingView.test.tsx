@@ -2197,6 +2197,12 @@ describe("GuidedOnboardingView", () => {
     expect(terminalMarkup).not.toMatch(
       /<button[^>]*disabled[^>]*>Describe my contribution<\/button>/,
     );
+    expect(terminalMarkup).toMatch(
+      /<button[^>]*disabled[^>]*>Start batch analysis<\/button>/,
+    );
+    expect(terminalMarkup).toContain(
+      "The previous batch has ended. Run preflight again before starting a new batch.",
+    );
     expect(terminalMarkup).toMatch(/<button[^>]*>Back<\/button>/);
     expect(terminalMarkup).toContain('data-analysis-result="octocat/demo"');
     expect(terminalMarkup).toContain("src/parser.ts");
@@ -2243,6 +2249,107 @@ describe("GuidedOnboardingView", () => {
       '<span aria-hidden="true" class="p4-w2__actions-icon">⋯</span><span class="p4-w2__actions-text">Other actions</span></summary>',
     );
   });
+
+  it.each(LANGUAGES)(
+    "offers the next-batch check outside diagnostics in $tag",
+    ({ tag, chrome }) => {
+      const markup = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale: tag,
+            state: state({ step: "analysis" }),
+            batchAnalysisView: <section>Previous batch</section>,
+            batchAnalysisTerminal: true,
+            batchAnalysisActive: false,
+            batchCanCreate: false,
+            onCreateBatch: vi.fn(),
+            onRetryBatchPreflight: vi.fn(),
+          })}
+        />,
+      );
+      const label =
+        chrome === "zh-TW"
+          ? "重新檢查以開始下一批"
+          : "Check again for a new batch";
+      expect(markup).toMatch(new RegExp(`<button[^>]*>${label}</button>`));
+      expect(markup).not.toMatch(
+        new RegExp(`<button[^>]*disabled[^>]*>${label}</button>`),
+      );
+      expect(markup.indexOf(label)).toBeGreaterThan(
+        markup.indexOf("</details>"),
+      );
+      expect(markup).not.toContain(
+        chrome === "zh-TW"
+          ? "請先完成可用的分析前檢查。"
+          : "Complete an available preflight before starting.",
+      );
+    },
+  );
+
+  it.each(LANGUAGES)(
+    "describes failed, blocked, expired and active batch controls in $tag",
+    ({ tag, chrome }) => {
+      const cases = [
+        [
+          {
+            status: "failed",
+            error: { scope: "preflight", code: "GITHUB_ERROR" },
+          },
+          false,
+          chrome === "zh-TW"
+            ? "分析前檢查未完成，請重新檢查。"
+            : "Preflight did not finish; run it again.",
+        ],
+        [
+          {
+            status: "failed",
+            error: { scope: "preflight", code: "ANALYSIS_PLAN_STALE" },
+          },
+          false,
+          chrome === "zh-TW"
+            ? "分析前檢查已過期，請重新檢查。"
+            : "Preflight has expired; run it again.",
+        ],
+        [
+          {
+            status: "blocked",
+            blockers: [{ kind: "provider_unavailable", slug: "provider" }],
+          },
+          false,
+          chrome === "zh-TW"
+            ? "請先處理分析前檢查列出的問題。"
+            : "Resolve the issues listed in preflight first.",
+        ],
+        [
+          { status: "idle" },
+          true,
+          chrome === "zh-TW"
+            ? "等待目前分析完成。"
+            : "Wait for the current analysis to finish.",
+        ],
+      ] as const;
+      for (const [preflight, active, reason] of cases) {
+        const markup = renderToStaticMarkup(
+          <GuidedOnboardingView
+            {...props({
+              locale: tag,
+              state: state({ step: "analysis" }),
+              batchAnalysisView: <section>Batch fixture</section>,
+              batchAnalysisTerminal: false,
+              batchAnalysisActive: active,
+              batchPreflight:
+                preflight as GuidedOnboardingViewProps["batchPreflight"],
+              onCreateBatch: vi.fn(),
+            })}
+          />,
+        );
+        expect(markup).toMatch(
+          /<button[^>]*aria-describedby="guided-batch-create-reason"[^>]*disabled/,
+        );
+        expect(markup).toContain(reason);
+      }
+    },
+  );
 
   it.each(["zh-TW", "en"] as const)(
     "renders editable project description and tags in %s",

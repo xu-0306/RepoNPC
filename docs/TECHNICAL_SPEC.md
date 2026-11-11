@@ -1081,6 +1081,22 @@ the analysis step. Preserve keyboard access, 44-by-44 CSS-pixel control targets,
 reduced motion and no horizontal scrolling at 390/1440 pixels. This changes no
 API, storage, model, index or cache contract.
 
+**2026-11-11 N06 correction (AC-111; FR-025/033, NFR-002/003/009):** A terminal
+batch remains visible for result review but cannot be used as proof that a new
+batch is ready. A visible “check again for a new batch” action outside diagnostics
+reuses the existing preflight flow, including its active-batch lookup. A recent
+recoverable terminal batch does not block that check; a genuinely active batch
+is restored instead. Successful rechecking clears the terminal view and only a
+fresh ready plan enables Start. Previous preflight details describe the current
+batch rather than claiming another batch can already be created. Ready plans
+also retain a recheck action without waiting items. Disabled actions describe
+the actual active, pending, failed, blocked or expired condition. A waiting plan
+expires at its existing `expires_at`; an expired or malformed plan is never
+submitted, including one that expires between display and creation. Active-batch
+controls, cancellation, navigation locks and manual continuation are preserved.
+This reuses the existing preflight/create endpoints and adds no API, storage,
+model, index or provider-fallback contract.
+
 #### Repository discovery and manual resolution
 
 - `POST /api/admin/onboarding/repositories/discover` accepts `{account,page}` where `account` is a GitHub username or `https://github.com/{owner}` profile URL, `page` is 1–5, and the fixed page size is 50. It returns normalized public metadata only: slug, name, description, primary language, default branch, fork/archived flags, updated time, HTML URL, and optional `size_kb` (whole repository including history, in KB), plus `{page,has_more}`.

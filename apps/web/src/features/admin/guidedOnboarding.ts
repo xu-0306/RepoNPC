@@ -311,6 +311,8 @@ export interface GuidedOnboardingViewProps {
   batchAnalysisActive?: boolean;
   batchCanCreate?: boolean;
   batchCreatePending?: boolean;
+  batchPreflight?: import("./BatchAnalysisPanel").BatchPreflightState;
+  batchActions?: import("./BatchAnalysisPanel").BatchActionState;
   modelSetupView?: ReactNode;
   modelSetupReturn?: boolean;
   analysisSelection: AnalysisSelectionView | null;
@@ -320,6 +322,7 @@ export interface GuidedOnboardingViewProps {
   onResolve: (repository: string, ref: string | null) => void;
   onAnalyze: (slug: string) => void;
   onCreateBatch?: () => void;
+  onRetryBatchPreflight?: () => void;
   onRefreshAnalysisSelection: () => void;
   onSuggestContribution: (slug: string) => void;
   onTranslateProfile?: TranslateProfile;

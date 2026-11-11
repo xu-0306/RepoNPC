@@ -58,6 +58,13 @@ export interface BatchPreflightBody {
   warnings: string[];
 }
 
+export function isBatchPlanFresh(
+  plan: BatchPreflightBody,
+  now = Date.now(),
+): boolean {
+  return Date.parse(plan.expires_at) > now;
+}
+
 export function batchDuration(
   duration: BatchDurationBody | null,
 ): BatchDurationEstimate | null {
