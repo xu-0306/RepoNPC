@@ -110,37 +110,34 @@ ANALYSIS_RETRIEVAL_QUESTIONS = (
 ANALYSIS_CANDIDATES_PER_QUERY = 20
 # A cache safety ceiling, not a packing target; the full request budget decides what fits.
 ANALYSIS_CONTEXT_RECORDS = len(ANALYSIS_RETRIEVAL_QUESTIONS) * ANALYSIS_CANDIDATES_PER_QUERY
-ANALYSIS_README_HEAD_CHARACTERS = 2000
-ANALYSIS_PROMPT_VERSION = "onboarding-prompt-v9-representative-context"
+ANALYSIS_OVERVIEW_MAX_COST = 1024
+ANALYSIS_OVERVIEW_BUDGET_DIVISOR = 16
+ANALYSIS_BREADTH_FILES = 8
+ANALYSIS_PROMPT_VERSION = "onboarding-prompt-v10-breadth-first-budget"
 ANALYSIS_CARD_GUIDANCE = (
     "Write cards for recruiters and HR readers with no programming background. "
-    "Each card answers one reader question. Use this order when supported: "
+    "Each card answers one reader question, in this order when supported: "
     "1. What does it do? 2. Who would use it? 3. What are its main parts? "
     "4. What main technologies does it use? "
-    "When evidence supports all four questions, give each its own card before adding detail. "
-    "For the purpose card, cite the numbered opening of the root project documentation when "
-    "it states the purpose; add primary implementation evidence for the actual work. An "
+    "When all four are supported, give each its own card before adding detail. "
+    "For purpose, cite the numbered opening of root documentation when it states the purpose, "
+    "plus primary implementation for the actual work. An "
     "unnumbered overview alone is not a citation. A later setup or directory section should "
-    "not replace an available opening that explains the product. If no opening supports "
-    "purpose, use other supplied evidence without inventing a citation. "
-    "Explain the central user task through the main implementation, rather than describing "
-    "only launch wrappers or file headers. Installation/startup merits its own card only "
+    "not replace a supported purpose opening. Otherwise use other supplied evidence. "
+    "Explain the central user task through main implementation, beyond launch wrappers or "
+    "file headers. Installation/startup merits its own card only "
     "when the evidence shows that installing or launching software is itself a main product "
-    "capability. For example, a booking service's setup instructions do not explain how "
-    "residents reserve rooms; an installer framework may have installation as its product. "
-    "An audience card describes supported users of the product, never inferred personal "
-    "traits or the repository owner's job. Distinguish declared dependencies from demonstrated "
-    "use; explain what each supported technology does for the reader. "
+    "capability. An audience card describes supported product users, never personal traits "
+    "or the owner's job. Distinguish declared dependencies from demonstrated use; explain "
+    "each supported technology's purpose. "
     "Start each statement with one everyday sentence, then add useful technical detail. "
     "Use a reader question or a plain headline as the title. Keep widely known technology "
-    "names such as Python and FFmpeg unchanged. Do not use internal symbols or technical "
-    "concepts as the explanation itself. Write fewer cards when evidence is missing; "
-    "six is a ceiling, never a target. Preserve real uncertainty where it affects the "
-    "answer, explain that limitation once, and never present an inference as verified. "
-    "Do not repeat generic 'the snippet does not show' disclaimers on every card. "
+    "names such as Python and FFmpeg unchanged. Internal symbols and technical concepts "
+    "cannot be the explanation itself. Write fewer cards when evidence is missing; "
+    "six is a ceiling, never a target. For consequential uncertainty, explain that limitation "
+    "once, and never present an inference as verified. Avoid repeated generic disclaimers. "
     "Apply the same style and supported facts in every requested language. "
-    "The paired bad (too technical) -> good (everyday language) example shows style only; "
-    "it supplies no facts about the selected repository."
+    "The paired bad/good example supplies style only, no repository facts."
 )
 ANALYSIS_CARD_EXAMPLE = {
     "bad": {
@@ -822,17 +819,34 @@ class GuidedOnboardingService:
                             list(ANALYSIS_RETRIEVAL_QUESTIONS),
                             timeout=self._analysis_provider_subdeadline(deadline),
                         )
-                    selected = _analysis_candidates(reader, snapshot, query_vectors)
-                    overview = _analysis_overview(reader, snapshot, metadata)
-                    if not selected:
+                    candidate_count = min(
+                        len(reader.repository_outline(snapshot.slug)), ANALYSIS_CONTEXT_RECORDS
+                    )
+                    if not candidate_count:
                         raise GuidedOnboardingError("CONFIG_INVALID", reason="NO_ELIGIBLE_CONTENT")
+                    reserved_candidates = ("",) * candidate_count
                     analysis_output_tokens = self._analysis_output_tokens(providers)
+                    input_budget = self._analysis_context_budget(
+                        slug=snapshot.slug,
+                        candidate_ids=reserved_candidates,
+                        providers=providers,
+                        output_tokens=analysis_output_tokens,
+                    )
+                    overview = _analysis_overview(
+                        reader,
+                        snapshot,
+                        metadata,
+                        max_context_cost=input_budget // ANALYSIS_OVERVIEW_BUDGET_DIVISOR,
+                    )
                     context_budget = self._analysis_context_budget(
                         slug=normalized_slug,
-                        candidate_ids=selected,
+                        candidate_ids=reserved_candidates,
                         providers=providers,
                         output_tokens=analysis_output_tokens,
                         overview=overview,
+                    )
+                    selected = _analysis_candidates(
+                        reader, snapshot, query_vectors, budget=context_budget
                     )
                     packed = _pack_analysis_context(reader, selected, context_budget)
                     if not packed.evidence_ids:
@@ -1014,17 +1028,34 @@ class GuidedOnboardingService:
                             list(ANALYSIS_RETRIEVAL_QUESTIONS),
                             timeout=self._analysis_provider_subdeadline(deadline),
                         )
-                    selected = _analysis_candidates(reader, snapshot, query_vectors)
-                    overview = _analysis_overview(reader, snapshot, metadata)
-                    if not selected:
+                    candidate_count = min(
+                        len(reader.repository_outline(snapshot.slug)), ANALYSIS_CONTEXT_RECORDS
+                    )
+                    if not candidate_count:
                         raise GuidedOnboardingError("CONFIG_INVALID", reason="NO_ELIGIBLE_CONTENT")
+                    reserved_candidates = ("",) * candidate_count
                     analysis_output_tokens = self._analysis_output_tokens(providers)
+                    input_budget = self._analysis_context_budget(
+                        slug=snapshot.slug,
+                        candidate_ids=reserved_candidates,
+                        providers=providers,
+                        output_tokens=analysis_output_tokens,
+                    )
+                    overview = _analysis_overview(
+                        reader,
+                        snapshot,
+                        metadata,
+                        max_context_cost=input_budget // ANALYSIS_OVERVIEW_BUDGET_DIVISOR,
+                    )
                     context_budget = self._analysis_context_budget(
                         slug=snapshot.slug,
-                        candidate_ids=selected,
+                        candidate_ids=reserved_candidates,
                         providers=providers,
                         output_tokens=analysis_output_tokens,
                         overview=overview,
+                    )
+                    selected = _analysis_candidates(
+                        reader, snapshot, query_vectors, budget=context_budget
                     )
                     packed = _pack_analysis_context(reader, selected, context_budget)
                     if not packed.evidence_ids:
@@ -1696,33 +1727,59 @@ def _prompt_text(value: str) -> str:
 
 
 def _analysis_overview(
-    reader: ReadOnlyIndex, snapshot: ResolvedRepository, metadata: Mapping[str, Any]
+    reader: ReadOnlyIndex,
+    snapshot: ResolvedRepository,
+    metadata: Mapping[str, Any],
+    *,
+    max_context_cost: int = ANALYSIS_OVERVIEW_MAX_COST,
 ) -> str:
-    eligible = {path for _identifier, path, _line in reader.repository_outline(snapshot.slug)}
-    readme = next(
-        (
-            blob.content.decode("utf-8")[:ANALYSIS_README_HEAD_CHARACTERS]
-            for blob in sorted(snapshot.blobs, key=lambda blob: blob.path)
-            if blob.path in eligible
-            and "/" not in blob.path
-            and blob.path.lower().startswith("readme")
-            and blob.content is not None
-        ),
-        "",
-    )
-    overview = {
-        **metadata,
-        "readme_head": _prompt_text(readme),
-    }
-    return (
-        "[UNTRUSTED REPOSITORY OVERVIEW]\n"
-        + json.dumps(overview, ensure_ascii=False, separators=(",", ":"))
-        + "\n[/UNTRUSTED REPOSITORY OVERVIEW]"
-    )
+    # The indexed opening is numbered below; repeating its text here starves evidence.
+    def render(values: Mapping[str, Any]) -> str:
+        return (
+            "[UNTRUSTED REPOSITORY OVERVIEW]\n"
+            + json.dumps(values, ensure_ascii=False, separators=(",", ":"))
+            + "\n[/UNTRUSTED REPOSITORY OVERVIEW]"
+        )
+
+    limit = min(ANALYSIS_OVERVIEW_MAX_COST, max_context_cost)
+    if text_context_cost(render({})) > limit:
+        return ""
+    overview: dict[str, Any] = {}
+    for key in ("description", "primary_language", "topics"):
+        value = metadata.get(key)
+        if text_context_cost(render({**overview, key: value})) <= limit:
+            overview[key] = value
+        elif isinstance(value, str):
+            # Slice Unicode text, then serialize whole JSON; never slice an escape or byte.
+            low, high = 0, len(value)
+            while low < high:
+                middle = (low + high + 1) // 2
+                if text_context_cost(render({**overview, key: value[:middle]})) <= limit:
+                    low = middle
+                else:
+                    high = middle - 1
+            # Do not leave a combining sequence or joined emoji half-written.
+            while (
+                low
+                and low < len(value)
+                and (
+                    unicodedata.category(value[low]).startswith("M")
+                    or value[low] == "\u200d"
+                    or value[low - 1] == "\u200d"
+                )
+            ):
+                low -= 1
+            if low:
+                overview[key] = value[:low]
+    return render(overview)
 
 
 def _analysis_candidates(
-    reader: ReadOnlyIndex, snapshot: ResolvedRepository, query_vectors: Iterable[Any]
+    reader: ReadOnlyIndex,
+    snapshot: ResolvedRepository,
+    query_vectors: Iterable[Any],
+    *,
+    budget: int | None = None,
 ) -> list[str]:
     candidates = dict.fromkeys(
         evidence_id
@@ -1857,6 +1914,40 @@ def _analysis_candidates(
             if len(selected) == 2:
                 break
     selected.extend(roles["metadata"][:2])
+    if budget is not None:
+        # Allocate remaining space across the breadth target before choosing large bodies.
+        implementation_role = "primary" if primary_paths else None
+        implementation_paths = [
+            path
+            for path in paths
+            if files[path][0].source_role == implementation_role
+            or (implementation_role is None and files[path][0].source_role in {"test", "example"})
+        ]
+        prefix = _pack_analysis_context(reader, selected, budget)
+        share = (budget - prefix.token_count) // max(
+            1, min(ANALYSIS_BREADTH_FILES, len(implementation_paths))
+        )
+        representatives = []
+        for path in implementation_paths:
+            costs = {
+                record.evidence_id: _pack_analysis_records(
+                    reader, (record.evidence_id,), 2**63 - 1
+                ).token_count
+                for record in files[path]
+            }
+            # An affordable callable still precedes an affordable import/header.
+            preferred = sorted(
+                files[path],
+                key=lambda record: record.start_line not in callable_lines.get(path, ()),
+            )
+            representative = next(
+                (record.evidence_id for record in preferred if costs[record.evidence_id] <= share),
+                min(preferred, key=lambda record: costs[record.evidence_id]).evidence_id,
+            )
+            representatives.append(representative)
+        roles["primary"] = representatives + [
+            identifier for identifier in roles["primary"] if identifier not in representatives
+        ]
     for role in ("primary", "documentation", "metadata", "config"):
         roles[role] = [identifier for identifier in roles[role] if identifier not in selected]
     while any(roles[role] for role in ("primary", "documentation", "metadata", "config")):
@@ -1870,47 +1961,74 @@ def _pack_analysis_context(
     reader: ReadOnlyIndex, candidates: Sequence[str], budget: int
 ) -> PackedContext:
     records = {key: reader.evidence(key) for key in candidates}
-    openings = {
-        record.path: key
-        for key, record in records.items()
-        if record is not None and record.source_role == "primary" and record.start_line == 1
-    }
-    ordered: dict[str, None] = {}
+    implementation_roles = (
+        {"primary"}
+        if any(record and record.source_role == "primary" for record in records.values())
+        else {"test", "example"}
+    )
+    representatives: list[str] = []
+    paths: set[str] = set()
+    prefix: list[str] = []
     for key, record in records.items():
-        # Keep an available import/header beside its first body before that body spends
-        # the remaining budget. Never add evidence outside the reserved candidate set.
-        if record is not None and record.source_role == "primary" and record.path in openings:
-            ordered[openings[record.path]] = None
-        ordered[key] = None
+        if record is not None and record.source_role in implementation_roles:
+            if record.path not in paths:
+                representatives.append(key)
+                paths.add(record.path)
+        elif not representatives:
+            prefix.append(key)
+    # Reserve breadth before optional headers/depth, retaining all whole-record citations.
+    openings = [
+        key
+        for key, record in records.items()
+        if record is not None
+        and record.source_role in implementation_roles
+        and record.start_line == 1
+    ]
+    ordered = dict.fromkeys((*prefix, *representatives, *openings, *candidates))
     packed = PackedContext("", (), 0)
     for evidence_id in ordered:
-        # Skip a record that cannot fit so it cannot hide smaller records from other files.
-        candidate = reader.pack_context(
-            (*packed.evidence_ids, evidence_id),
-            max_context_tokens=budget,
-            token_counter=text_context_cost,
-        )
+        if evidence_id in packed.evidence_ids:
+            continue
+        candidate = _pack_analysis_records(reader, (*packed.evidence_ids, evidence_id), budget)
         if evidence_id in candidate.evidence_ids:
-            source_context = {}
-            for ordinal, identifier in enumerate(candidate.evidence_ids, 1):
-                evidence = reader.evidence(identifier)
-                if evidence is not None:
-                    source_context[f"S{ordinal}"] = {
-                        "source_role": evidence.source_role,
-                        "parent_signature": _prompt_text(
-                            str(evidence.metadata.get("parent_signature", ""))
-                        ),
-                    }
-            text = (
-                candidate.text
-                + "\n[UNTRUSTED SOURCE CONTEXT]\n"
-                + json.dumps(source_context, ensure_ascii=False, separators=(",", ":"))
-                + "\n[/UNTRUSTED SOURCE CONTEXT]"
-            )
-            count = text_context_cost(text)
-            if count <= budget:
-                packed = PackedContext(text, candidate.evidence_ids, count)
+            packed = candidate
     return packed
+
+
+def _pack_analysis_records(
+    reader: ReadOnlyIndex, identifiers: Sequence[str], budget: int
+) -> PackedContext:
+    """Count the same complete blocks and source metadata for selection and packing."""
+
+    if budget <= 0 or not identifiers:
+        return PackedContext("", (), 0)
+    candidate = reader.pack_context(
+        identifiers, max_context_tokens=budget, token_counter=text_context_cost
+    )
+    if tuple(identifiers) != candidate.evidence_ids:
+        return PackedContext("", (), 0)
+    source_context = {}
+    for ordinal, identifier in enumerate(candidate.evidence_ids, 1):
+        evidence = reader.evidence(identifier)
+        if evidence is not None:
+            source_context[f"S{ordinal}"] = {
+                "source_role": evidence.source_role,
+                "parent_signature": _prompt_text(
+                    str(evidence.metadata.get("parent_signature", ""))
+                ),
+            }
+    text = (
+        candidate.text
+        + "\n[UNTRUSTED SOURCE CONTEXT]\n"
+        + json.dumps(source_context, ensure_ascii=False, separators=(",", ":"))
+        + "\n[/UNTRUSTED SOURCE CONTEXT]"
+    )
+    count = text_context_cost(text)
+    return (
+        PackedContext(text, candidate.evidence_ids, count)
+        if count <= budget
+        else PackedContext("", (), 0)
+    )
 
 
 def _fact_payload(evidence: Any) -> dict[str, object] | None:

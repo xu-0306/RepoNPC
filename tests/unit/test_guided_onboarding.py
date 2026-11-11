@@ -53,6 +53,7 @@ from reponpc.providers.contracts import (
     ProviderMessage,
     ProviderResult,
     request_context_cost,
+    text_context_cost,
 )
 from reponpc.providers.ollama import OllamaChatProvider, _validate_context
 from reponpc.providers.response_diagnostics import ProviderResponseError, ResponseIssue
@@ -1788,9 +1789,14 @@ def test_analysis_readme_overview_is_bounded_filtered_and_budgeted(tmp_path, exc
         .content.split("[UNTRUSTED REPOSITORY OVERVIEW]\n")[1]
         .split("\n[/UNTRUSTED REPOSITORY OVERVIEW]")[0]
     )
-    head = json.loads(overview)["readme_head"]
-    assert len(head) <= onboarding_module.ANALYSIS_README_HEAD_CHARACTERS
-    assert ("README_HEAD" in head) is not excluded
+    assert "readme_head" not in json.loads(overview)
+    assert (
+        text_context_cost(
+            "[UNTRUSTED REPOSITORY OVERVIEW]\n" + overview + "\n[/UNTRUSTED REPOSITORY OVERVIEW]"
+        )
+        <= onboarding_module.ANALYSIS_OVERVIEW_MAX_COST
+    )
+    assert ("README_HEAD" in messages[-1].content) is not excluded
     schema = _analysis_response_schema(
         re.findall(r"\[UNTRUSTED DATA (S\d+) ", messages[-1].content)
     )

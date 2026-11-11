@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from reponpc.admin import onboarding as onboarding_module
 from reponpc.admin.onboarding import GuidedOnboardingError, GuidedOnboardingService
 from reponpc.chat.limits import ChatLimits
 from reponpc.indexing.exclusions import SourceEntryKind
@@ -177,6 +178,27 @@ def _passage_work(provider: CountingEmbedding) -> int:
 
 def _passage_cache_files(tmp_path: Path) -> list[Path]:
     return sorted((tmp_path / "passage-cache").glob("*.json"))
+
+
+def test_breadth_prompt_upgrade_reuses_every_cached_passage(tmp_path, monkeypatch) -> None:
+    current = onboarding_module.ANALYSIS_PROMPT_VERSION
+    assert current == "onboarding-prompt-v10-breadth-first-budget"
+    resolver = CountingResolver()
+    first_embedding = CountingEmbedding()
+    monkeypatch.setattr(
+        onboarding_module, "ANALYSIS_PROMPT_VERSION", "onboarding-prompt-v9-representative-context"
+    )
+    _failed_analysis(
+        _service(tmp_path, resolver, first_embedding, FailingChat(), runtime_name="v9-runtime")
+    )
+    assert _passage_work(first_embedding) > 0
+    monkeypatch.setattr(onboarding_module, "ANALYSIS_PROMPT_VERSION", current)
+    next_embedding = CountingEmbedding()
+    _failed_analysis(
+        _service(tmp_path, resolver, next_embedding, FailingChat(), runtime_name="v10-runtime")
+    )
+    assert _passage_work(next_embedding) == 0
+    assert len(next_embedding.query_batches) == 1
 
 
 def test_failed_analysis_reuses_passage_vectors_after_retry_and_restart(

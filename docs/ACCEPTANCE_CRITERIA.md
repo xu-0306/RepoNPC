@@ -1472,6 +1472,17 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
   and an isolated fixture-browser recovery/cancel/error/terminal check. Real-browser
   recovery on the owner's running batches remains separate from offline fixtures.
 
+### AC-109 - Breadth-first analysis packing without CJK overview starvation
+
+**Maps to:** FR-003/004/006/027/033/035/042, NFR-001/002/003/011/014, ADR-092 (2026-11-11).
+
+- At context 32768/output 16384, a synthetic approximately 3000-character Japanese or Simplified-Chinese README, dependency manifest and 30 main files with differently sized complete callable records packs the numbered root opening, dependency record and representatives of at least eight distinct main files. Record v9 and v10 counts on identical data; the ASCII control must retain at least its v9 source count. With fewer than eight main files whose representatives fit jointly, cover every main file.
+- The complete unnumbered overview cost never exceeds 1024 escaped-JSON units or one sixteenth of the post-fixed-request input allowance. No duplicate README excerpt is included. Quotes, backslashes, emoji and combining characters remain whole Unicode strings in valid serialized JSON. Huge metadata/README and missing README stay bounded; limits too small for a valid request fail safely with existing `CONFIG_INVALID` before generation.
+- Prefer an affordable complete callable over a cheaper file header and an unaffordable long body. Preserve root-document/dependency priority, structural ordering, test/example policy and test-only products; renamed files/functions and another implementation language prove that sample names or intent keywords are not the selection rule.
+- Every packed source retains its complete indexed content and exact fact/prompt line range. Local IDs remain contiguous, candidate count stays at most 60, and the complete request/schema/output/framing validation passes. Existing evidence allowlists, model-citation validation, retries, no-fallback and security checks remain unchanged.
+- The v9 validated-analysis result is not served under v10; v10 results subsequently hit normally. Derived-index identity remains equal and unchanged passage vectors are reused with zero new passage embedding work. This does not imply that temporary index staging is skipped. Parser/chunker identity and immutable index/bundle contracts do not change.
+- **Verification:** deterministic `test_analysis_breadth_budget.py`, `test_analysis_budget_cache.py`, `test_analysis_cache_reuse.py` plus existing selection/packing/onboarding regression suites. Real-model review separately rebuilds the same four owner-designated projects, inspects distinct fact paths and supported core-function cards; offline packing counts alone do not establish answer quality.
+
 ### AC-110 - Private closed chat-validation diagnostic subcodes (2026-11-11)
 
 **Maps to:** FR-009/010/013/043/044, NFR-001/002/012/013; supplements AC-033/063/107 and ADR-064's fixed-code logging boundary.
