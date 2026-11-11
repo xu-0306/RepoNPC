@@ -449,6 +449,8 @@ def _log_no_match(validated: ValidatedAnswer) -> None:
 
     if validated.no_match_reason is not None:
         _LOGGER.emit(logging.INFO, f"chat.answer.no_match.{validated.no_match_reason.lower()}")
+        for diagnostic in validated.diagnostic_codes:
+            _LOGGER.emit(logging.INFO, f"chat.answer.{diagnostic.value}")
 
 
 def _raise_if_cancelled(cancel_requested: threading.Event | None) -> None:

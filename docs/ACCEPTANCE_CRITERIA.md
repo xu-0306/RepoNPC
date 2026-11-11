@@ -1472,6 +1472,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
   and an isolated fixture-browser recovery/cancel/error/terminal check. Real-browser
   recovery on the owner's running batches remains separate from offline fixtures.
 
+<<<<<<< ours
 ### AC-111 - A terminal batch can start the next batch safely (2026-11-11)
 
 **Maps to:** FR-025/033, NFR-002/003/009; supplements AC-040/044/046/108.
@@ -1501,3 +1502,13 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Verification:** `GuidedOnboardingView.test.tsx`, `BatchAnalysisPanel.test.tsx`,
   `AdminPage.test.tsx`, `analysisQualityRequests.test.tsx` and the fixture-browser terminal → preflight → next-batch
   flow. Real model/GitHub behavior remains a separate rerun.
+=======
+### AC-110 - Private closed chat-validation diagnostic subcodes (2026-11-11)
+
+**Maps to:** FR-009/010/013/043/044, NFR-001/002/012/013; supplements AC-033/063/107 and ADR-064's fixed-code logging boundary.
+
+- Synthetic invalid output triggers each of the nine `chat.answer.envelope_invalid` suffixes in SECURITY §5: JSON parsing, missing/extra fields, type/length/other schema errors and required/unexpected/unselected project declarations. Both direct JSON parsing exceptions and Pydantic `json_invalid` use `json_parse`. Each schema category is emitted once per answer; distinct categories remain visible. An unknown Pydantic type safely maps to `schema_other`.
+- The complete diagnostic vocabulary is closed and tested, including existing multiple-cause source-ID, markup and unexpected-validation failures. Existing reason events remain present exactly once. Every event has only timestamp, severity and fixed event name, with no content, identifiers or arbitrary exception details.
+- Unique question/output/prompt-history/slug/path/key/field-name/evidence canaries are absent from both stderr and file logs. All registered languages retain the same visitor copy, no-match classification, empty rejected citations/suggestions, absent temporary contact links and one generation call. Subcodes never enter public delivery/SSE or persisted FAQ/export data. Valid answers and segment-only drops emit no envelope diagnostic.
+- **Verification:** `test_chat_answer_diagnostics.py`, `test_chat_diagnostic_privacy.py`, existing grounding/answer/project-scope/FAQ tests and safe-log regressions. Prompts, schema acceptance, retry/cache policy and `CHAT_POLICY_VERSION` stay unchanged; no migration or reindex. Real-model failure distributions require a separate owner-host replay and cannot be inferred from synthetic tests.
+>>>>>>> theirs

@@ -733,13 +733,18 @@ def test_no_match_safe_log_uses_only_exact_closed_event(
         assert delivery.contact_link is None
     assert chat.calls == 1
     records = [record for record in caplog.records if record.name == "reponpc.chat.service"]
-    assert len(records) == 1
-    record = records[0]
-    payload = json.loads(record.getMessage())
-    assert record.levelno == logging.INFO
-    assert payload["severity"] == "INFO"
-    assert payload["event"] == "chat.answer.no_match." + reason.lower()
-    assert set(payload) == {"timestamp", "severity", "event"}
+    expected_events = ["chat.answer.no_match." + reason.lower()]
+    if reason == "ENVELOPE_SCHEMA_INVALID":
+        expected_events.append("chat.answer.envelope_invalid.json_parse")
+    elif reason == "SOURCE_ID_UNKNOWN":
+        expected_events.append("chat.answer.source_id_unknown.not_selected")
+    assert len(records) == len(expected_events)
+    assert [json.loads(record.getMessage())["event"] for record in records] == expected_events
+    for record in records:
+        payload = json.loads(record.getMessage())
+        assert record.levelno == logging.INFO
+        assert payload["severity"] == "INFO"
+        assert set(payload) == {"timestamp", "severity", "event"}
     for canary in (
         question_canary,
         answer_canary,

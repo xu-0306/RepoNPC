@@ -6,6 +6,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from json import JSONDecodeError
 from typing import Any, Literal
 
@@ -74,11 +75,64 @@ def no_match_kind(reason: NoMatchReason) -> NoMatchKind:
     return _NO_MATCH_KINDS[reason]
 
 
+class AnswerDiagnostic(StrEnum):
+    """Closed owner-log suffixes; never include provider text or identifiers."""
+
+    JSON_PARSE = "envelope_invalid.json_parse"
+    SCHEMA_MISSING_FIELD = "envelope_invalid.schema_missing_field"
+    SCHEMA_EXTRA_FIELD = "envelope_invalid.schema_extra_field"
+    SCHEMA_TYPE = "envelope_invalid.schema_type"
+    SCHEMA_LENGTH = "envelope_invalid.schema_length"
+    SCHEMA_OTHER = "envelope_invalid.schema_other"
+    SLUGS_REQUIRED = "envelope_invalid.slugs_required"
+    SLUGS_UNEXPECTED = "envelope_invalid.slugs_unexpected"
+    SLUGS_NOT_SELECTED = "envelope_invalid.slugs_not_selected"
+    SOURCE_ID_INVALID_FORMAT = "source_id_unknown.invalid_format"
+    SOURCE_ID_NOT_SELECTED = "source_id_unknown.not_selected"
+    MARKUP_URL = "model_authored_markup.url"
+    MARKUP_HTML = "model_authored_markup.html"
+    MARKUP_LINK = "model_authored_markup.link"
+    MARKUP_SOURCE_MARKER = "model_authored_markup.source_marker"
+    UNEXPECTED_VALUE = "validation_unexpected.value"
+    UNEXPECTED_TYPE = "validation_unexpected.type"
+    UNEXPECTED_ATTRIBUTE = "validation_unexpected.attribute"
+    UNEXPECTED_KEY = "validation_unexpected.key"
+
+
+_SCHEMA_DIAGNOSTICS = {
+    "json_invalid": AnswerDiagnostic.JSON_PARSE,
+    "missing": AnswerDiagnostic.SCHEMA_MISSING_FIELD,
+    "extra_forbidden": AnswerDiagnostic.SCHEMA_EXTRA_FIELD,
+    "bool_type": AnswerDiagnostic.SCHEMA_TYPE,
+    "string_type": AnswerDiagnostic.SCHEMA_TYPE,
+    "tuple_type": AnswerDiagnostic.SCHEMA_TYPE,
+    "model_type": AnswerDiagnostic.SCHEMA_TYPE,
+    "json_type": AnswerDiagnostic.SCHEMA_TYPE,
+    "literal_error": AnswerDiagnostic.SCHEMA_TYPE,
+    "too_short": AnswerDiagnostic.SCHEMA_LENGTH,
+    "too_long": AnswerDiagnostic.SCHEMA_LENGTH,
+    "string_too_short": AnswerDiagnostic.SCHEMA_LENGTH,
+    "string_too_long": AnswerDiagnostic.SCHEMA_LENGTH,
+}
+
+
+def _schema_diagnostics(error: ValidationError) -> tuple[AnswerDiagnostic, ...]:
+    """Map only Pydantic types, deduplicating categories without retaining input."""
+
+    return tuple(
+        dict.fromkeys(
+            _SCHEMA_DIAGNOSTICS.get(item["type"], AnswerDiagnostic.SCHEMA_OTHER)
+            for item in error.errors(include_url=False, include_context=False, include_input=False)
+        )
+    )
+
+
 class _EnvelopeIntegrityError(ValueError):
     """An envelope-level failure that must reject the complete answer."""
 
-    def __init__(self, reason: NoMatchReason) -> None:
+    def __init__(self, reason: NoMatchReason, diagnostic: AnswerDiagnostic | None = None) -> None:
         self.reason = reason
+        self.diagnostic = diagnostic
         super().__init__(reason)
 
 
@@ -134,6 +188,7 @@ class ValidatedAnswer:
     discarded_reason_codes: tuple[str, ...] = ()
     discarded_segments: tuple[tuple[int, tuple[str, ...]], ...] = ()
     no_match_reason: NoMatchReason | None = None
+    diagnostic_codes: tuple[AnswerDiagnostic, ...] = ()
 
 
 def validate_v2_answer(
@@ -159,15 +214,20 @@ def validate_v2_answer(
             else AnswerEnvelope.model_validate(raw)
         )
         multi_project = len(project_slugs) > 1
-        if any(
-            (segment.repository_slugs is not None) != multi_project
-            or (
-                segment.repository_slugs is not None
-                and not set(segment.repository_slugs).issubset(project_slugs)
-            )
-            for segment in envelope.segments
-        ):
-            raise _EnvelopeIntegrityError("ENVELOPE_SCHEMA_INVALID")
+        for segment in envelope.segments:
+            if (segment.repository_slugs is not None) != multi_project:
+                raise _EnvelopeIntegrityError(
+                    "ENVELOPE_SCHEMA_INVALID",
+                    AnswerDiagnostic.SLUGS_REQUIRED
+                    if multi_project
+                    else AnswerDiagnostic.SLUGS_UNEXPECTED,
+                )
+            if segment.repository_slugs is not None and not set(segment.repository_slugs).issubset(
+                project_slugs
+            ):
+                raise _EnvelopeIntegrityError(
+                    "ENVELOPE_SCHEMA_INVALID", AnswerDiagnostic.SLUGS_NOT_SELECTED
+                )
         return _validate_v2_envelope(
             envelope,
             selected_evidence,
@@ -177,12 +237,43 @@ def validate_v2_answer(
             suggested_questions=suggestions,
             site_locales=site_locales,
         )
-    except ValidationError, JSONDecodeError:
-        return no_match_answer(locale, suggestions, reason="ENVELOPE_SCHEMA_INVALID")
+    except ValidationError as exc:
+        return no_match_answer(
+            locale,
+            suggestions,
+            reason="ENVELOPE_SCHEMA_INVALID",
+            diagnostic_codes=_schema_diagnostics(exc),
+        )
+    except JSONDecodeError:
+        return no_match_answer(
+            locale,
+            suggestions,
+            reason="ENVELOPE_SCHEMA_INVALID",
+            diagnostic_codes=(AnswerDiagnostic.JSON_PARSE,),
+        )
     except _EnvelopeIntegrityError as exc:
-        return no_match_answer(locale, suggestions, reason=exc.reason)
-    except ValueError, TypeError, AttributeError, KeyError:
-        return no_match_answer(locale, suggestions, reason="VALIDATION_UNEXPECTED")
+        return no_match_answer(
+            locale,
+            suggestions,
+            reason=exc.reason,
+            diagnostic_codes=(exc.diagnostic,) if exc.diagnostic is not None else (),
+        )
+    except (ValueError, TypeError, AttributeError, KeyError) as exc:
+        diagnostic = (
+            AnswerDiagnostic.UNEXPECTED_TYPE
+            if isinstance(exc, TypeError)
+            else AnswerDiagnostic.UNEXPECTED_ATTRIBUTE
+            if isinstance(exc, AttributeError)
+            else AnswerDiagnostic.UNEXPECTED_KEY
+            if isinstance(exc, KeyError)
+            else AnswerDiagnostic.UNEXPECTED_VALUE
+        )
+        return no_match_answer(
+            locale,
+            suggestions,
+            reason="VALIDATION_UNEXPECTED",
+            diagnostic_codes=(diagnostic,),
+        )
 
 
 def _validate_v2_envelope(
@@ -205,18 +296,23 @@ def _validate_v2_envelope(
         raise _EnvelopeIntegrityError("SELECTED_MAP_INVALID")
 
     for segment in envelope.segments:
-        if (
-            _URL_RE.search(segment.text)
-            or _HTML_RE.search(segment.text)
-            or _LINK_RE.search(segment.text)
-            or _SOURCE_MARKER_RE.search(segment.text)
+        for pattern, diagnostic in (
+            (_URL_RE, AnswerDiagnostic.MARKUP_URL),
+            (_HTML_RE, AnswerDiagnostic.MARKUP_HTML),
+            (_LINK_RE, AnswerDiagnostic.MARKUP_LINK),
+            (_SOURCE_MARKER_RE, AnswerDiagnostic.MARKUP_SOURCE_MARKER),
         ):
-            raise _EnvelopeIntegrityError("MODEL_AUTHORED_MARKUP")
-        if any(
-            not _SOURCE_ID_RE.fullmatch(source_id) or source_id not in selected
-            for source_id in segment.source_ids
-        ):
-            raise _EnvelopeIntegrityError("SOURCE_ID_UNKNOWN")
+            if pattern.search(segment.text):
+                raise _EnvelopeIntegrityError("MODEL_AUTHORED_MARKUP", diagnostic)
+        for source_id in segment.source_ids:
+            if not _SOURCE_ID_RE.fullmatch(source_id):
+                raise _EnvelopeIntegrityError(
+                    "SOURCE_ID_UNKNOWN", AnswerDiagnostic.SOURCE_ID_INVALID_FORMAT
+                )
+            if source_id not in selected:
+                raise _EnvelopeIntegrityError(
+                    "SOURCE_ID_UNKNOWN", AnswerDiagnostic.SOURCE_ID_NOT_SELECTED
+                )
         if segment.kind == "inference" and any(
             selected[source_id].evidence_class == "MODEL_INFERENCE"
             for source_id in segment.source_ids
@@ -382,6 +478,7 @@ def no_match_answer(
     reason: NoMatchReason,
     discarded_reason_codes: tuple[str, ...] = (),
     discarded_segments: tuple[tuple[int, tuple[str, ...]], ...] = (),
+    diagnostic_codes: tuple[AnswerDiagnostic, ...] = (),
 ) -> ValidatedAnswer:
     """Match the visitor copy to safe suggestions and keep its reason owner-only."""
 
@@ -401,6 +498,7 @@ def no_match_answer(
         discarded_reason_codes,
         discarded_segments,
         reason,
+        diagnostic_codes,
     )
 
 
