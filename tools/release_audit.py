@@ -85,7 +85,7 @@ def _safe_child(root: Path, relative: str) -> Path:
 def _read_text(path: Path) -> str | None:
     try:
         return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
+    except OSError, UnicodeError:
         return None
 
 
@@ -188,7 +188,7 @@ def _parse_dated_evidence(root: Path, path: Path) -> tuple[bool, str]:
         return False, "evidence file is missing or unreadable"
     try:
         payload = json.loads(raw)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return False, "evidence file is not valid JSON"
     if not isinstance(payload, dict):
         return False, "evidence file must contain a JSON object"

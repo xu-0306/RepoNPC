@@ -356,7 +356,20 @@ export function contributionSuggestionBody(
     value.original_statement !== expectedStatement ||
     value.confirmed !== false ||
     !isRecord(value.proposal) ||
-    !hasOnlyKeys(value.proposal, ["role", "summary", "claims"]) ||
+    !hasOnlyKeys(
+      value.proposal,
+      value.proposal.tags === undefined
+        ? ["role", "summary", "claims"]
+        : ["role", "summary", "tags", "claims"],
+    ) ||
+    (value.proposal.tags !== undefined &&
+      (!Array.isArray(value.proposal.tags) ||
+        value.proposal.tags.some(
+          (tag) =>
+            typeof tag !== "string" ||
+            !tag.trim() ||
+            Array.from(tag).length > 64,
+        ))) ||
     !isLocalizedContribution(value.proposal.role, supported) ||
     !isLocalizedContribution(value.proposal.summary, supported) ||
     !Array.isArray(value.proposal.claims) ||
@@ -663,6 +676,26 @@ export function batchAnalysisResult(
   if (!repository || typeof repository !== "object") return null;
   const values = repository as Record<string, unknown>;
   if (
+    (values.description !== undefined &&
+      values.description !== null &&
+      (typeof values.description !== "string" ||
+        Array.from(values.description).length > 500)) ||
+    (values.primary_language !== undefined &&
+      values.primary_language !== null &&
+      (typeof values.primary_language !== "string" ||
+        Array.from(values.primary_language).length > 100)) ||
+    (values.topics !== undefined &&
+      (!Array.isArray(values.topics) ||
+        values.topics.length > 20 ||
+        !values.topics.every(
+          (topic) =>
+            typeof topic === "string" &&
+            Array.from(topic).length > 0 &&
+            Array.from(topic).length <= 64,
+        )))
+  )
+    return null;
+  if (
     typeof values.slug !== "string" ||
     typeof values.commit_sha !== "string" ||
     typeof values.default_branch !== "string" ||
@@ -692,6 +725,16 @@ export function batchAnalysisResult(
       commit_sha: values.commit_sha,
       default_branch: values.default_branch,
       html_url: values.html_url,
+      ...(typeof values.description === "string" || values.description === null
+        ? { description: values.description }
+        : {}),
+      ...(typeof values.primary_language === "string" ||
+      values.primary_language === null
+        ? { primary_language: values.primary_language }
+        : {}),
+      ...(Array.isArray(values.topics)
+        ? { topics: values.topics as string[] }
+        : {}),
     },
     facts: facts as RepositoryFact[],
     inferences: inferences as ModelInference[],
@@ -1309,6 +1352,9 @@ export function AdminPage({
   const batchSnapshotGeneration = useRef(0);
   const contributionRequestGeneration = useRef(0);
   const contributionRequestPending = useRef<number | null>(null);
+  const [contributionPendingSlug, setContributionPendingSlug] = useState<
+    string | null
+  >(null);
   const contributionRequestAbort = useRef<AbortController | null>(null);
   const accessBootstrapStarted = useRef(false);
   const authenticated = Boolean(csrfToken);
@@ -1319,7 +1365,10 @@ export function AdminPage({
     contributionRequestAbort.current?.abort();
     contributionRequestAbort.current = null;
     contributionRequestPending.current = null;
-    if (releaseBusy && ownedBusyState) setBusy(false);
+    if (releaseBusy && ownedBusyState) {
+      setContributionPendingSlug(null);
+      setBusy(false);
+    }
   }, []);
 
   useEffect(
@@ -1543,6 +1592,7 @@ export function AdminPage({
           return guidedOnboardingReducer(next, {
             type: "ANALYSIS_UNAVAILABLE",
             slug: item.slug,
+            errorCode: item.error_reason ?? item.error_code ?? "PROVIDER_ERROR",
           });
         }
         return next;
@@ -2387,6 +2437,12 @@ export function AdminPage({
           else applyChatProfile(saved);
         },
       );
+      if (action === "probe") {
+        await Promise.all([
+          refreshModelConnections(),
+          refreshEmbeddingProfiles(),
+        ]);
+      }
       await refreshChatProfiles();
       await refreshAnalysisSelection();
     } catch (error) {
@@ -2477,7 +2533,12 @@ export function AdminPage({
       // Only an accepted transition invalidates the active request. This also
       // releases its busy ownership so a newer request is not blocked by an
       // older promise's delayed finally callback.
-      invalidateContributionRequest(true);
+      if (
+        !contributionPendingSlug ||
+        !("slug" in action) ||
+        action.slug === contributionPendingSlug
+      )
+        invalidateContributionRequest(true);
       if (invalidatesBatch) {
         batchSnapshotGeneration.current += 1;
         batchEventSource.current?.close();
@@ -3020,16 +3081,17 @@ export function AdminPage({
         }),
       );
     } catch (analysisError) {
-      setGuidedState((current) =>
-        guidedOnboardingReducer(current, {
-          type: "ANALYSIS_UNAVAILABLE",
-          slug,
-        }),
-      );
       const code =
         analysisError instanceof Error
           ? analysisError.message
           : "PROVIDER_ERROR";
+      setGuidedState((current) =>
+        guidedOnboardingReducer(current, {
+          type: "ANALYSIS_UNAVAILABLE",
+          slug,
+          errorCode: code,
+        }),
+      );
       dispatchAdminError({ type: "SET_GUIDED_ERROR", code });
     } finally {
       setBusy(false);
@@ -3037,7 +3099,13 @@ export function AdminPage({
   }
 
   async function suggestContribution(slug: string) {
-    if (contributionRequestPending.current !== null) return;
+    if (contributionRequestPending.current !== null) {
+      dispatchAdminError({
+        type: "SET_GUIDED_ERROR",
+        code: "CONCURRENCY_LIMIT",
+      });
+      return;
+    }
     const repository = selectedRepositories(guidedState).find(
       (candidate) => candidate.metadata.slug === slug,
     );
@@ -3047,6 +3115,7 @@ export function AdminPage({
     const abortController = new AbortController();
     contributionRequestAbort.current = abortController;
     contributionRequestPending.current = generation;
+    setContributionPendingSlug(slug);
     setBusy(true);
     dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
     try {
@@ -3056,6 +3125,7 @@ export function AdminPage({
         originalStatement,
         guidedState.locales.supported,
         abortController.signal,
+        repository.analysis,
       );
       if (
         !shouldApplyContributionResponse(
@@ -3108,6 +3178,7 @@ export function AdminPage({
       ) {
         contributionRequestAbort.current = null;
         contributionRequestPending.current = null;
+        setContributionPendingSlug(null);
         setBusy(false);
       }
     }
@@ -3858,6 +3929,7 @@ export function AdminPage({
             }
             onRefreshAnalysisSelection={() => void refreshAnalysisSelection()}
             onSuggestContribution={(slug) => void suggestContribution(slug)}
+            contributionPendingSlug={contributionPendingSlug}
             onTranslateProfile={translateProfile}
             state={guidedState}
           />

@@ -2,6 +2,7 @@ import type { LanguageTag } from "../../i18n/languages";
 import {
   selectedRepositories,
   type GuidedOnboardingState,
+  type RepositoryAnalysis,
 } from "./guidedOnboarding";
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -12,11 +13,30 @@ export function requestContributionSuggestion(
   ownerStatement: string,
   locales: readonly LanguageTag[],
   signal: AbortSignal,
+  analysis?: RepositoryAnalysis | null,
 ) {
   return request<unknown>("/api/admin/onboarding/contributions/suggest", {
     method: "POST",
     signal,
-    body: JSON.stringify({ slug, owner_statement: ownerStatement, locales }),
+    body: JSON.stringify({
+      slug,
+      owner_statement: ownerStatement,
+      locales,
+      ...(analysis
+        ? {
+            analysis: {
+              slug: analysis.repository.slug,
+              description: analysis.repository.description ?? null,
+              primary_language: analysis.repository.primary_language ?? null,
+              topics: analysis.repository.topics ?? [],
+              inferences: analysis.inferences.map(({ title, statement }) => ({
+                title,
+                statement,
+              })),
+            },
+          }
+        : {}),
+    }),
   });
 }
 
@@ -47,6 +67,9 @@ export function requestOnboardingDraft<T>(
         exclude: repository.exclude,
         role: repository.confirmedContribution?.role,
         summary: repository.confirmedContribution?.summary,
+        ...(repository.confirmedContribution?.tags !== undefined
+          ? { tags: repository.confirmedContribution.tags }
+          : {}),
         claims: repository.confirmedContribution?.claims ?? [],
       })),
       base_config: baseConfig,

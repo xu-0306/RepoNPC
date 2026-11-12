@@ -120,6 +120,12 @@ def request_context_cost(messages: tuple[ProviderMessage, ...], schema: Any) -> 
     return len(json.dumps(request, sort_keys=True, separators=(",", ":")).encode("utf-8")) + 256
 
 
+def text_context_cost(value: str) -> int:
+    """Count text in the ASCII-escaped JSON unit used by request_context_cost."""
+
+    return len(json.dumps(value)) - 2
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderUsage:
     """Nullable provider-reported token accounting."""

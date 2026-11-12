@@ -19,6 +19,56 @@ import {
 } from "./guidedOnboarding";
 
 describe("repository size", () => {
+  it.each(["zh-TW", "en"] as const)(
+    "explains suggestion concurrency in %s",
+    (locale) => {
+      const message = guidedErrorMessage(
+        locale,
+        "CONCURRENCY_LIMIT",
+        "contributions",
+      );
+      expect(message).toContain(locale === "zh-TW" ? "建議" : "suggestion");
+      expect(message).not.toContain("429");
+    },
+  );
+  it.each(["zh-TW", "en"] as const)(
+    "names projects in a remaining draft collision in %s",
+    (locale) => {
+      const repository = selectedState().repositories[0];
+      const repositories = ["octocat/alpha", "octocat/bravo"].map((slug) => ({
+        ...repository,
+        metadata: { ...repository.metadata, slug },
+        confirmedContribution: {
+          ...proposal,
+          evidence_class: "OWNER_ASSERTION" as const,
+        },
+      }));
+      const message = guidedErrorMessage(
+        locale,
+        "CONFIG_INVALID",
+        "review",
+        repositories,
+      );
+      expect(message).toContain("octocat/alpha");
+      expect(message).toContain("octocat/bravo");
+      expect(message).toContain(
+        locale === "zh-TW" ? "重複的貢獻項目" : "duplicate contribution items",
+      );
+    },
+  );
+  it.each(["zh-TW", "en"] as const)(
+    "explains context overflow in %s",
+    (locale) => {
+      const message = guidedErrorMessage(locale, "PROVIDER_CONTEXT_OVERFLOW");
+      expect(message).toContain(
+        locale === "zh-TW" ? "專案內容超過" : "project content exceeds",
+      );
+      expect(message).toContain(
+        locale === "zh-TW" ? "你的輸入已保留" : "Your input is kept",
+      );
+      expect(message).not.toContain("PROVIDER_CONTEXT_OVERFLOW");
+    },
+  );
   it.each([
     [0, "0 KB"],
     [1023, "1023 KB"],
@@ -1089,6 +1139,58 @@ it.each(["COMPLETE_MODEL_SETUP", "GO_BACK", "START_MANUAL"] as const)(
 );
 
 describe("guided draft recovery", () => {
+  it("keeps description and tags unconfirmed until accepted and requires confirmation after edits", () => {
+    const description = {
+      "zh-TW": "協助家人分享食譜。",
+      en: "Helps families share recipes.",
+    } as LocalizedText;
+    const tagged = {
+      ...proposal,
+      summary: description,
+      tags: ["Python", "recipes"],
+    };
+    let current: GuidedOnboardingState = {
+      ...guidedOnboardingReducer(selectedState(), {
+        type: "CONFIRM_SELECTION",
+      }),
+      step: "contributions",
+    };
+    current = guidedOnboardingReducer(current, {
+      type: "SET_OWNER_STATEMENT",
+      slug: metadata.slug,
+      statement: "I maintain this project.",
+    });
+    current = guidedOnboardingReducer(current, {
+      type: "SET_CONTRIBUTION_PROPOSAL",
+      slug: metadata.slug,
+      originalStatement: "I maintain this project.",
+      proposal: tagged,
+    });
+    expect(current.repositories[0].confirmedContribution).toBeNull();
+    expect(serializeGuidedOnboarding(current)).not.toContain("recipes");
+    current = guidedOnboardingReducer(current, {
+      type: "CONFIRM_CONTRIBUTION",
+      slug: metadata.slug,
+      contribution: tagged,
+    });
+    const restored = parseGuidedOnboarding(serializeGuidedOnboarding(current));
+    expect(restored?.repositories[0].confirmedContribution?.tags).toEqual([
+      "Python",
+      "recipes",
+    ]);
+    expect(restored?.repositories[0].confirmedContribution?.summary).toEqual(
+      description,
+    );
+    current = guidedOnboardingReducer(current, {
+      type: "EDIT_CONFIRMED_CONTRIBUTION",
+      slug: metadata.slug,
+    });
+    expect(current.repositories[0].proposal?.tags).toEqual([
+      "Python",
+      "recipes",
+    ]);
+    expect(current.repositories[0].confirmedContribution).toBeNull();
+  });
   it.each(["zh-TW", "en"] as const)(
     "distinguishes service, input and connection failures in %s",
     (locale) => {

@@ -6,6 +6,7 @@ import io
 import json
 import socket
 import zipfile
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -13,11 +14,38 @@ from PIL import Image
 from reponpc.indexing.public_profile import LocalizedPublicProfile
 from reponpc.providers.http_transport import ProviderHttpResponse
 from reponpc.sharing import pages as pages_module
+from reponpc.sharing.export import _read_regular_file
 from reponpc.sharing.readme import render_profile_readme
 from tests.browser.a5_server import build_application
 from tests.security.test_a5_pages_api_review import _login
 from tests.security.test_a5_sharing_review import _visitor_build
 from tests.unit.test_card_pixel import svg_to_image
+
+
+@pytest.mark.parametrize("growing", [False, True])
+def test_export_file_read_uses_file_size_and_rejects_growth(tmp_path, monkeypatch, growing):
+    path = tmp_path / "visitor.js"
+    content = b"public fixture"
+    path.write_bytes(content)
+    original_open = Path.open
+
+    class CheckedRead(io.BytesIO):
+        def read(self, size=-1):
+            assert 0 < size <= len(content) + 1
+            return super().read(size)
+
+    def open_file(candidate, *args, **kwargs):
+        if candidate == path:
+            return CheckedRead(content + (b"grew" if growing else b""))
+        return original_open(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_file)
+    if growing:
+        with pytest.raises(pages_module.SiteExportError) as raised:
+            _read_regular_file(tmp_path, path.name, 1_000_000_000)
+        assert raised.value.code == "SHARING_EXPORT_INVALID"
+    else:
+        assert _read_regular_file(tmp_path, path.name, 1_000_000_000) == content
 
 
 @pytest.fixture

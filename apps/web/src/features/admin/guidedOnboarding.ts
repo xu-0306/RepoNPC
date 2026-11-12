@@ -93,6 +93,7 @@ export interface RepositoryMetadata {
   updated_at: string | null;
   html_url: string;
   size_kb?: number | null;
+  topics?: string[];
 }
 
 export function formatRepositorySize(sizeKb: number | null | undefined) {
@@ -128,6 +129,7 @@ export interface SuggestedClaim {
 export interface ContributionProposal {
   role: LocalizedText;
   summary: LocalizedText;
+  tags?: string[];
   claims: SuggestedClaim[];
 }
 
@@ -150,6 +152,9 @@ export interface RepositoryAnalysis {
     commit_sha: string;
     default_branch: string;
     html_url: string;
+    description?: string | null;
+    primary_language?: string | null;
+    topics?: string[];
   };
   facts: RepositoryFact[];
   inferences: ModelInference[];
@@ -167,6 +172,7 @@ export interface GuidedRepository {
   confirmedSelectionFingerprint: string | null;
   analysisStatus: AnalysisStatus;
   analysis: RepositoryAnalysis | null;
+  analysisErrorCode?: string;
   ownerStatement: string;
   proposal: ContributionProposal | null;
   proposalSource?: "manual" | "model";
@@ -232,7 +238,7 @@ export type GuidedOnboardingAction =
   | { type: "GO_BACK" }
   | { type: "ANALYSIS_STARTED"; slug: string }
   | { type: "ANALYSIS_COMPLETED"; slug: string; analysis: RepositoryAnalysis }
-  | { type: "ANALYSIS_UNAVAILABLE"; slug: string }
+  | { type: "ANALYSIS_UNAVAILABLE"; slug: string; errorCode?: string }
   | { type: "CONTINUE_TO_CONTRIBUTIONS" }
   | { type: "SET_OWNER_STATEMENT"; slug: string; statement: string }
   | { type: "BEGIN_MANUAL_CONTRIBUTION"; slug: string }
@@ -268,6 +274,7 @@ export interface GuidedOnboardingViewProps {
   onOpenPublication: () => void;
   state: GuidedOnboardingState;
   busy: boolean;
+  contributionPendingSlug?: string | null;
   errorCode: string;
   batchAnalysisView?: ReactNode;
   batchAnalysisTerminal?: boolean;
@@ -385,9 +392,11 @@ export function guidedOnboardingFromConfig(
     const role = localizedText(item.role, locales.supported);
     const summary = localizedText(item.summary, locales.supported);
     const claims = parseConfigClaims(item.claims, locales.supported);
+    const tags = item.tags === undefined ? undefined : stringArray(item.tags);
     const include = stringArray(item.include);
     const exclude = stringArray(item.exclude);
-    if (!role || !summary || !claims || !include || !exclude) return null;
+    if (!role || !summary || !claims || !include || !exclude || tags === null)
+      return null;
     const ref = item.ref === null || item.ref === undefined ? null : item.ref;
     if (typeof ref !== "string" && ref !== null) return null;
     repositories.push({
@@ -404,7 +413,12 @@ export function guidedOnboardingFromConfig(
       analysisStatus: "idle",
       analysis: null,
       ownerStatement: summary[locales.default],
-      proposal: cloneProposal({ role, summary, claims }),
+      proposal: cloneProposal({
+        role,
+        summary,
+        claims,
+        ...(tags ? { tags } : {}),
+      }),
       proposalSource: "manual",
       previousContribution: null,
       confirmedContribution: {
@@ -412,6 +426,7 @@ export function guidedOnboardingFromConfig(
         role,
         summary,
         claims,
+        ...(tags ? { tags } : {}),
       },
     });
   }
@@ -621,6 +636,7 @@ export function guidedOnboardingReducer(
         ...repository,
         analysisStatus: "running",
         analysis: null,
+        analysisErrorCode: undefined,
       }));
     case "ANALYSIS_COMPLETED":
       requireStep(state, "analysis");
@@ -631,6 +647,7 @@ export function guidedOnboardingReducer(
         ...repository,
         analysisStatus: "complete",
         analysis: action.analysis,
+        analysisErrorCode: undefined,
       }));
     case "ANALYSIS_UNAVAILABLE":
       requireStep(state, "analysis");
@@ -638,6 +655,7 @@ export function guidedOnboardingReducer(
         ...repository,
         analysisStatus: "unavailable",
         analysis: null,
+        analysisErrorCode: action.errorCode,
       }));
     case "CONTINUE_TO_CONTRIBUTIONS":
       requireStep(state, "analysis");
@@ -825,6 +843,7 @@ export function guidedOnboardingReducer(
         ) as LocalizedText;
       const proposal = (value: ContributionProposal | null) =>
         value && {
+          ...value,
           role: project(value.role),
           summary: project(value.summary),
           claims: value.claims.map((claim) => ({
@@ -1030,12 +1049,33 @@ export function guidedErrorMessage(
   locale: Locale,
   code: string,
   step?: GuidedStep,
+  repositories: readonly GuidedRepository[] = [],
 ): string {
   const creatingDraft = step === "review";
   if (
     creatingDraft &&
     (code === "VALIDATION_ERROR" || code === "CONFIG_INVALID")
   ) {
+    const claims = repositories.flatMap((repository) =>
+      (repository.confirmedContribution?.claims ?? []).map((claim) => ({
+        id: claim.id,
+        slug: repository.metadata.slug,
+      })),
+    );
+    const duplicates = repositories
+      .filter((repository) =>
+        claims.some(
+          (claim) =>
+            claim.slug === repository.metadata.slug &&
+            claims.filter((other) => other.id === claim.id).length > 1,
+        ),
+      )
+      .map((repository) => repository.metadata.slug);
+    if (duplicates.length) {
+      return chromeLocale(locale) === "zh-TW"
+        ? `這些專案有重複的貢獻項目：${duplicates.join("、")}。請刪除重複項目後再試。你的輸入已保留。`
+        : `These projects have duplicate contribution items: ${duplicates.join(", ")}. Remove the duplicates and try again. Your input is kept.`;
+    }
     return chromeLocale(locale) === "zh-TW"
       ? "草稿內容未通過驗證，目前輸入仍保留。請返回檢查必填欄位、所有網站語言的內容，以及專案、貢獻和基本資料的確認狀態，再重試建立草稿。"
       : "The draft did not pass validation. Your input is kept. Go back and check required fields, all site languages, and project, contribution and profile confirmations, then retry creating the draft.";
@@ -1119,6 +1159,11 @@ export function guidedErrorMessage(
         "模型沒有回傳可用的結果。你的輸入已保留，可稍後重試或改為手動填寫。",
       en: "The model did not return a usable result. Your input is preserved; retry later or continue manually.",
     },
+    PROVIDER_CONTEXT_OVERFLOW: {
+      "zh-TW":
+        "專案內容超過模型可處理的範圍。請減少分析檔案，或改用其他模型。你的輸入已保留。",
+      en: "The project content exceeds what this model can read. Analyze fewer files or choose another model. Your input is kept.",
+    },
     PROVIDER_OUTPUT_LIMIT_REACHED: {
       "zh-TW":
         "模型的輸出（含思考過程）達到上限，因此未採用不完整提案。你的輸入已保留，可重試或改為手動填寫；若常發生，請改用思考較少的模型。",
@@ -1144,8 +1189,14 @@ export function guidedErrorMessage(
       en: "This repository has no content eligible for safe analysis. Adjust include/exclude paths or continue manually.",
     },
     CONCURRENCY_LIMIT: {
-      "zh-TW": "已有一個分析正在進行。請等待完成後再試。",
-      en: "Another analysis is already running. Wait for it to finish before retrying.",
+      "zh-TW":
+        step === "contributions"
+          ? "已有一個專案正在產生建議。請等候完成後再試。"
+          : "已有一個分析正在進行。請等待完成後再試。",
+      en:
+        step === "contributions"
+          ? "A project suggestion is already running. Wait for it to finish and try again."
+          : "Another analysis is already running. Wait for it to finish before retrying.",
     },
     ONBOARDING_MODELS_REQUIRED: {
       "zh-TW":
@@ -1258,6 +1309,7 @@ function requireUnconfirmedSelection(state: GuidedOnboardingState): void {
 
 function cloneProposal(proposal: ContributionProposal): ContributionProposal {
   return {
+    ...(proposal.tags ? { tags: [...proposal.tags] } : {}),
     role: { ...proposal.role },
     summary: { ...proposal.summary },
     claims: proposal.claims.map((claim) => ({
@@ -1323,6 +1375,9 @@ export function contributionIsComplete(
 ): boolean {
   return (
     supported.length > 0 &&
+    (contribution.tags ?? []).every(
+      (tag) => Boolean(tag.trim()) && Array.from(tag).length <= 64,
+    ) &&
     [
       contribution.role,
       contribution.summary,
@@ -1435,6 +1490,16 @@ function parseConfirmedContribution(
     return false;
   const role = localizedText(value.role, supported);
   const summary = localizedText(value.summary, supported);
+  const tags = value.tags;
+  if (
+    tags !== undefined &&
+    (!Array.isArray(tags) ||
+      tags.some(
+        (tag) =>
+          typeof tag !== "string" || !tag.trim() || Array.from(tag).length > 64,
+      ))
+  )
+    return false;
   if (!role || !summary || !Array.isArray(value.claims)) return false;
   const claims: SuggestedClaim[] = [];
   for (const claim of value.claims) {
@@ -1454,7 +1519,13 @@ function parseConfirmedContribution(
       statement,
     });
   }
-  return { evidence_class: "OWNER_ASSERTION", role, summary, claims };
+  return {
+    evidence_class: "OWNER_ASSERTION",
+    role,
+    summary,
+    claims,
+    ...(Array.isArray(tags) ? { tags: [...tags] } : {}),
+  };
 }
 
 function parsePersistedRepository(

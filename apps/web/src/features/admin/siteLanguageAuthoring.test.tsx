@@ -29,6 +29,64 @@ import {
   siteState,
 } from "./__fixtures__/siteLanguages";
 
+it("sends bounded analysis fields and only confirmed project description and tags", async () => {
+  const state = siteState(["zh-TW", "en"]);
+  const repository = state.repositories[0];
+  const request = vi.fn().mockResolvedValue({});
+  const analysis = {
+    repository: {
+      slug: repository.metadata.slug,
+      commit_sha: "a".repeat(40),
+      default_branch: "main",
+      html_url: repository.metadata.html_url,
+      description: "A recipe app.",
+      primary_language: "Python",
+      topics: ["recipes"],
+    },
+    facts: [],
+    inferences: [],
+    skipped_summary: { count: 0, reasons: [] },
+  };
+  await requestContributionSuggestion(
+    request,
+    repository.metadata.slug,
+    "I maintain it.",
+    ["zh-TW", "en"],
+    new AbortController().signal,
+    analysis,
+  );
+  const sent = JSON.parse(request.mock.calls[0][1].body);
+  expect(sent.analysis).toEqual({
+    slug: repository.metadata.slug,
+    description: "A recipe app.",
+    primary_language: "Python",
+    topics: ["recipes"],
+    inferences: [],
+  });
+  expect(sent.analysis).not.toHaveProperty("facts");
+  repository.proposal = { ...repository.proposal!, tags: ["UNCONFIRMED"] };
+  repository.confirmedContribution = {
+    ...repository.confirmedContribution!,
+    tags: ["Python", "recipes"],
+  };
+  await requestOnboardingDraft(request, state, null);
+  const draft = JSON.parse(request.mock.calls[1][1].body);
+  expect(draft.repositories[0].tags).toEqual(["Python", "recipes"]);
+  expect(JSON.stringify(draft)).not.toContain("UNCONFIRMED");
+  const loaded = guidedOnboardingFromConfig({
+    locales: state.locales,
+    profile: {
+      display_name: state.profile.displayName,
+      github_login: state.profile.githubLogin,
+      headline: state.profile.headline,
+      bio: state.profile.bio,
+      greeting: state.profile.greeting,
+    },
+    repositories: [{ ...draft.repositories[0], include: [], exclude: [] }],
+  });
+  expect(loaded?.repositories[0].proposal?.tags).toEqual(["Python", "recipes"]);
+});
+
 function view(locale: LanguageTag, state: ReturnType<typeof siteState>) {
   return renderToStaticMarkup(
     <GuidedOnboardingView

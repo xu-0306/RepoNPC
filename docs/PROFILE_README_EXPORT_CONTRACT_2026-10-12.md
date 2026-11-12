@@ -14,6 +14,23 @@ existing verified RepoNPC Pages site; GitHub README cannot execute chat.
 No generated personal claim, unconfirmed suggestion or unapplied draft enters
 the file. Empty optional sections do not invent content.
 
+ADR-085 / Specification 0.5.5 (owner-approved 2026-11-09) clarifies project
+text: `summary` says what the project does; `role` says what the owner contributed.
+Step 4 turns bounded repository analysis into an editable project description,
+with editable technology tags from GitHub topics and primary language. Personal
+role and claims use only the owner's statement. The owner confirms the exact
+edited fields before draft creation, and applies the draft before export. The
+README renderer still uses only escaped confirmed public configuration, never
+raw analysis, an unconfirmed proposal or a new model request. Tags remain bounded
+by the existing 1–64-character configuration rule; the 500 KiB export limit stays.
+
+The description is for recruiters and HR readers with no programming background.
+It uses one or two short sentences to explain the project, its users and the
+problem it solves, only as supported. Widely known technology names stay unchanged
+for search, with everyday wording understandable without knowing those names.
+Taiwan Traditional Chinese and plain English convey the same facts. The owner
+edits and confirms the final wording; no automated jargon/name list approves it.
+
 The adjacent **預覽 README 內容 / Preview README content** action displays the
 exact complete UTF-8 file in a keyboard-accessible readonly textarea. It is a
 content preview, not a claim about GitHub rendering. Preview state is memory-only

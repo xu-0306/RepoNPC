@@ -19,11 +19,47 @@ from reponpc.admin.model_connections import (
 )
 from reponpc.config.private_files import is_owner_only
 from reponpc.providers.contracts import ProviderError, ProviderFailureCode
-from reponpc.providers.http_transport import UrllibProviderHttpTransport
+from reponpc.providers.http_transport import (
+    UrllibProviderHttpTransport,
+    _resolve_provider_destination,
+)
 from reponpc.runtime.database import RuntimeDatabase
 
 CANARY_KEY = "MODEL_KEY_CANARY_7f35"
 CANARY_URL = "https://gateway.example.test/v1"
+
+
+@pytest.mark.parametrize("hostname", ["::1", "localhost", "127.0.0.1"])
+@pytest.mark.parametrize("allow_private", [True, False])
+def test_ipv6_loopback_provider_matches_ipv4(hostname, allow_private):
+    address = "127.0.0.1" if hostname == "127.0.0.1" else "::1"
+    family = socket.AF_INET if address == "127.0.0.1" else socket.AF_INET6
+
+    def resolver(*_args, **_kwargs):
+        return [(family, socket.SOCK_STREAM, 6, "", (address, 11434))]
+
+    assert validate_resolved_provider_addresses(hostname, resolver=resolver) == (address,)
+    if allow_private:
+        result = _resolve_provider_destination(
+            hostname, 11434, resolver=resolver, allow_private=allow_private
+        )
+        assert result[3][0] == address
+    else:
+        with pytest.raises(ProviderError) as raised:
+            _resolve_provider_destination(
+                hostname, 11434, resolver=resolver, allow_private=allow_private
+            )
+        assert raised.value.code == ProviderFailureCode.UNAVAILABLE
+
+
+@pytest.mark.parametrize("address", ["fe80::1", "ff02::1", "::", "100::1", "2001:db8::1"])
+def test_provider_transport_still_rejects_forbidden_ipv6(address):
+    def resolver(*_args, **_kwargs):
+        return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", (address, 11434, 0, 0))]
+
+    with pytest.raises(ProviderError) as raised:
+        _resolve_provider_destination("fixture.local", 11434, resolver=resolver, allow_private=True)
+    assert raised.value.code == ProviderFailureCode.UNAVAILABLE
 
 
 def _registry(tmp_path: Path) -> tuple[ModelConnectionRegistry, RuntimeDatabase]:

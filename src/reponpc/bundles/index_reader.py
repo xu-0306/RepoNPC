@@ -232,6 +232,21 @@ class ReadOnlyIndex:
         ).fetchone()
         return _evidence_from_row(row) if row is not None else None
 
+    def repository_outline(self, repository_slug: str) -> list[tuple[str, str, int]]:
+        """Return eligible fact locations for analysis coverage, without source bodies."""
+
+        rows = self._connection.execute(
+            """
+            SELECT e.evidence_id, s.path, e.start_line FROM evidence AS e
+            JOIN sources AS s ON s.source_id = e.source_id
+            JOIN repositories AS r ON r.repo_id = s.repo_id
+            WHERE r.slug = ? AND e.evidence_class = 'REPOSITORY_FACT'
+            ORDER BY s.path, e.start_line, e.evidence_id
+            """,
+            (repository_slug,),
+        )
+        return [(str(row[0]), str(row[1]), int(row[2])) for row in rows]
+
     def lexical_smoke_test(self) -> bool:
         """Exercise search using this index's content, not a required topic word."""
         if not self.vectors.evidence_ids:

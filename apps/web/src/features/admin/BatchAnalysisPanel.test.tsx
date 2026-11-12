@@ -115,6 +115,24 @@ function props(
 }
 
 describe("BatchAnalysisPanel", () => {
+  it.each(["zh-TW", "en"] as const)(
+    "names the batch retry action by its real scope in %s",
+    (locale) => {
+      const html = renderToStaticMarkup(
+        <BatchAnalysisPanel {...props({ locale })} />,
+      );
+      expect(html).toContain(
+        locale === "zh-TW"
+          ? "重試所有可重試的專案"
+          : "Retry all available projects",
+      );
+      expect(html).not.toContain(
+        locale === "zh-TW"
+          ? "重試需要確認的項目"
+          : "Retry items that need confirmation",
+      );
+    },
+  );
   describe.each([
     [
       "zh-TW",
@@ -208,7 +226,7 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toMatch(/<button[^>]*disabled[^>]*>Pause batch<\/button>/);
     expect(markup).toMatch(/<button[^>]*>Cancel batch<\/button>/);
     expect(markup).toMatch(
-      /<button[^>]*>Retry items that need confirmation<\/button>/,
+      /<button[^>]*disabled[^>]*>Retry all available projects<\/button>/,
     );
   });
 
@@ -278,7 +296,7 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("may have accepted the operation");
     expect(markup).toContain("Check batch status");
     expect(markup).toMatch(
-      /<button[^>]*disabled[^>]*>Retry items that need confirmation<\/button>/,
+      /<button[^>]*disabled[^>]*>Retry all available projects<\/button>/,
     );
   });
 
@@ -500,7 +518,7 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("即時進度已連接。");
     expect(markup).toContain("暫停批次");
     expect(markup).toContain("取消批次");
-    expect(markup).toContain("重試需要確認的項目");
+    expect(markup).toContain("重試所有可重試的專案");
   });
 
   it.each(["zh-TW", "en"] as const)(

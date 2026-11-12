@@ -474,10 +474,20 @@ def test_profile_translate_injection_is_user_data_only(tmp_path: Path, injection
     [
         (ProviderError(ProviderFailureCode.TIMEOUT), "PROVIDER_TIMEOUT", None),
         (ProviderError(ProviderFailureCode.UNAVAILABLE), "MODEL_UNAVAILABLE", None),
+        (
+            ProviderError(ProviderFailureCode.CONTEXT_OVERFLOW),
+            "PROVIDER_ERROR",
+            "PROVIDER_CONTEXT_OVERFLOW",
+        ),
         *[
             (ProviderError(failure), "PROVIDER_ERROR", None)
             for failure in ProviderFailureCode
-            if failure not in {ProviderFailureCode.TIMEOUT, ProviderFailureCode.UNAVAILABLE}
+            if failure
+            not in {
+                ProviderFailureCode.TIMEOUT,
+                ProviderFailureCode.UNAVAILABLE,
+                ProviderFailureCode.CONTEXT_OVERFLOW,
+            }
         ],
         (
             ProviderResponseError(ResponseIssue.OUTPUT_LIMIT),

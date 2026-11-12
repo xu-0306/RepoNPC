@@ -856,5 +856,5 @@ def _forbidden_provider_address(address: ipaddress.IPv4Address | ipaddress.IPv6A
         candidate.is_link_local
         or candidate.is_multicast
         or candidate.is_unspecified
-        or candidate.is_reserved
+        or (candidate.is_reserved and not candidate.is_loopback)
     )

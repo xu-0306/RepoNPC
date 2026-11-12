@@ -17,6 +17,38 @@ import { adminErrorStateReducer, initialAdminErrorState } from "./adminErrors";
 import { preflightState, type BatchPreflightBody } from "./batchPreflight";
 import safeModelPair from "./__fixtures__/analysisModelPair.safe.json";
 
+describe("analysis repository overview", () => {
+  it("keeps bounded repository metadata for contribution review", () => {
+    const repository = {
+      slug: "octocat/demo",
+      commit_sha: "a".repeat(40),
+      default_branch: "main",
+      html_url: "https://github.com/octocat/demo",
+      description: "Compress videos to a target size.",
+      primary_language: "Python",
+      topics: ["media", "ffmpeg"],
+    };
+    const result = {
+      repository,
+      facts: [],
+      inferences: [],
+      skipped_summary: { count: 0, reasons: [] },
+    };
+    expect(batchAnalysisResult(result)?.repository).toEqual(repository);
+    for (const extra of [
+      { description: "x".repeat(501) },
+      { topics: ["x".repeat(65)] },
+      { topics: Array(21).fill("media") },
+    ])
+      expect(
+        batchAnalysisResult({
+          ...result,
+          repository: { ...repository, ...extra },
+        }),
+      ).toBeNull();
+  });
+});
+
 describe("batch preflight mapping", () => {
   it.each([
     ["ARCHIVED_NOT_ALLOWED", "archived"],
@@ -286,6 +318,25 @@ describe("contribution response boundary", () => {
         `${statement} changed`,
       ),
     ).toBeNull();
+  });
+
+  it("accepts editable tags within the config limits and rejects malformed tags", () => {
+    const tagged = {
+      ...response,
+      proposal: { ...response.proposal, tags: ["Python", "recipes"] },
+    };
+    expect(
+      contributionSuggestionBody(tagged, "octocat/demo", statement),
+    ).toEqual(tagged);
+    for (const tags of [["x".repeat(65)], [""], [42], "Python"]) {
+      expect(
+        contributionSuggestionBody(
+          { ...tagged, proposal: { ...tagged.proposal, tags } },
+          "octocat/demo",
+          statement,
+        ),
+      ).toBeNull();
+    }
   });
 
   it("rejects confirmed, duplicate-ID, and extra-field responses", () => {

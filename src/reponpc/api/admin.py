@@ -61,6 +61,7 @@ from reponpc.admin.model_connections import (
 )
 from reponpc.admin.model_operations import OllamaModelOperation
 from reponpc.admin.onboarding import (
+    ContributionAnalysis,
     GuidedOnboardingError,
     GuidedProfileDraft,
     GuidedRepositoryDraft,
@@ -367,6 +368,7 @@ class ContributionSuggestRequest(_StrictRequest):
     slug: str = Field(min_length=3, max_length=201)
     owner_statement: str = Field(min_length=1, max_length=4000)
     locales: tuple[Locale, ...] = Field(default=ANALYSIS_LOCALES, min_length=1, max_length=4)
+    analysis: ContributionAnalysis | None = None
 
     @model_validator(mode="after")
     def site_languages(self) -> ContributionSuggestRequest:
@@ -3131,9 +3133,11 @@ def create_admin_router(
         origin_error = same_origin(request)
         if origin_error is not None:
             return origin_error
-        configured, _session_hash = boundary
+        configured, session_hash = boundary
         try:
-            snapshot, recovery = await asyncio.to_thread(configured.recoverable_analysis_batch)
+            snapshot, recovery = await asyncio.to_thread(
+                configured.recoverable_analysis_batch, session_hash=session_hash
+            )
         except BatchRuntimeError as exc:
             return _batch_error(request, exc)
         return _batch_response({**_batch_snapshot_payload(snapshot), "recovery": recovery})
@@ -3170,9 +3174,11 @@ def create_admin_router(
         origin_error = same_origin(request)
         if origin_error is not None:
             return origin_error
-        configured, _session_hash = boundary
+        configured, session_hash = boundary
         try:
-            snapshot = await asyncio.to_thread(configured.analysis_batch, batch_id=batch_id)
+            snapshot = await asyncio.to_thread(
+                configured.analysis_batch, batch_id=batch_id, session_hash=session_hash
+            )
         except BatchRuntimeError as exc:
             return _batch_error(request, exc)
         return _batch_response(_batch_snapshot_payload(snapshot))
@@ -3308,6 +3314,7 @@ def create_admin_router(
                 slug=body.slug,
                 owner_statement=body.owner_statement,
                 locales=body.locales,
+                analysis=body.analysis,
             )
         except GuidedOnboardingError as exc:
             return _onboarding_error(request, exc)

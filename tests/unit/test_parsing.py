@@ -2,7 +2,32 @@ from __future__ import annotations
 
 import pytest
 
-from reponpc.indexing.parsing import ChunkCandidate, chunk_source, detect_language
+from reponpc.indexing.parsing import (
+    ChunkCandidate,
+    chunk_source,
+    detect_language,
+    top_level_definition_lines,
+)
+
+
+@pytest.mark.parametrize(
+    "path,source,lines",
+    [
+        (
+            "a.py",
+            "class View:\n    def helper(self): pass\ndef run():\n    def nested(): pass\n",
+            {1, 3},
+        ),
+        (
+            "b.js",
+            "class View { helper() {} }\nexport function run() { function nested() {} }\n",
+            {1, 2},
+        ),
+        ("c.txt", "class View {}\n", set()),
+    ],
+)
+def test_analysis_scope_prefers_top_level_definitions_over_nested_helpers(path, source, lines):
+    assert top_level_definition_lines(source, path=path) == frozenset(lines)
 
 
 @pytest.mark.parametrize(

@@ -485,7 +485,16 @@ class PublicConfig(StrictModel):
                 _localized(claim.statement, supported, f"claims.{claim.id}.statement")
                 claim_ids.append(claim.id)
         if len(claim_ids) != len(set(claim_ids)):
-            raise ValueError("owner claim IDs must be globally unique")
+            duplicates = {identifier for identifier in claim_ids if claim_ids.count(identifier) > 1}
+            repositories = sorted(
+                repository.slug
+                for repository in self.repositories
+                if any(claim.id in duplicates for claim in repository.claims)
+            )
+            raise ValueError(
+                "owner claim IDs must be globally unique; check repositories: "
+                + ", ".join(repositories)
+            )
         return self
 
 

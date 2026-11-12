@@ -42,7 +42,7 @@ def _link(label: str, url: str) -> str:
 def render_profile_readme(
     document: LocalizedPublicProfile, *, pages_url: str, locale: Locale
 ) -> bytes:
-    """Render escaped public text and application-owned links, never model output."""
+    """Render escaped confirmed public text, never raw or unconfirmed model output."""
     profile = document.profile
     copy = _readme_copy()[locale]
     chat_label = copy["chat"]

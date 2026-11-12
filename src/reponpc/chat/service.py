@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 import threading
@@ -28,7 +27,7 @@ from reponpc.i18n.plan import require_enabled
 from reponpc.indexing.public_profile import PublicProfileError, parse_public_profile_bytes
 from reponpc.observability import get_safe_logger
 from reponpc.providers import ProviderError, ProviderFailureCode, ProviderMessage, ProviderUsage
-from reponpc.providers.contracts import request_context_cost
+from reponpc.providers.contracts import request_context_cost, text_context_cost
 from reponpc.providers.response_diagnostics import ProviderResponseError, ResponseIssue
 from reponpc.providers.runtime import ProviderRuntime
 
@@ -216,7 +215,7 @@ class GroundedChatService:
             packed = index.pack_context(
                 evidence_ids,
                 max_context_tokens=evidence_budget,
-                token_counter=_conservative_token_count,
+                token_counter=text_context_cost,
             )
             selected = {
                 f"S{ordinal}": evidence
@@ -479,11 +478,6 @@ def _provider_messages(
     messages.extend(ProviderMessage(item.role, item.content) for item in history)
     messages.append(ProviderMessage("user", message))
     return tuple(messages)
-
-
-def _conservative_token_count(value: str) -> int:
-    # Same unit as request_context_cost: one per byte of the ASCII-escaped JSON string.
-    return len(json.dumps(value)) - 2
 
 
 def _chunks(value: str, size: int) -> tuple[str, ...]:

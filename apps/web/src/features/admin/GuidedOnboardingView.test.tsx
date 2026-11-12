@@ -904,6 +904,86 @@ const confirmedModels: AnalysisSelectionView = {
 
 describe("GuidedOnboardingView", () => {
   it.each(["zh-TW", "en"] as const)(
+    "keeps failed projects and their own retry in results in %s",
+    (locale) => {
+      const failed = Object.assign(
+        repository({
+          metadata: { ...metadata, slug: "octocat/failed", name: "failed" },
+          analysisStatus: "unavailable",
+          analysis: null,
+        }),
+        { analysisErrorCode: "PROVIDER_CONTEXT_OVERFLOW" },
+      );
+      const html = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale,
+            state: state({
+              step: "analysis",
+              repositories: [repository(), failed],
+            }),
+            batchAnalysisView: <section>Batch diagnostics</section>,
+            batchAnalysisTerminal: true,
+          })}
+        />,
+      );
+      expect(html).toContain('data-analysis-result="octocat/demo"');
+      expect(html).toContain('data-analysis-result="octocat/failed"');
+      expect(html).toContain(
+        locale === "zh-TW" ? "專案內容超過" : "project content exceeds",
+      );
+      expect(html).toContain(
+        locale === "zh-TW" ? "重試這個專案" : "Retry this project",
+      );
+      expect(html.match(/data-analysis-result=/g)).toHaveLength(2);
+    },
+  );
+
+  it.each(["zh-TW", "en"] as const)(
+    "blocks other suggestions while one project runs in %s",
+    (locale) => {
+      const extra = { contributionPendingSlug: "octocat/demo" };
+      const html = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale,
+            state: state({
+              step: "contributions",
+              repositories: [
+                repository(),
+                repository({
+                  metadata: {
+                    ...metadata,
+                    slug: "octocat/other",
+                    name: "other",
+                  },
+                }),
+              ],
+            }),
+            busy: false,
+          })}
+          {...extra}
+        />,
+      );
+      expect(html).toContain(
+        locale === "zh-TW"
+          ? "請等候這個專案的建議完成"
+          : "Wait for this project’s suggestion to finish",
+      );
+      const buttons = [
+        ...html.matchAll(/<button([^>]*)>([^<]*)<\/button>/g),
+      ].filter((match) =>
+        match[2].includes(
+          locale === "zh-TW"
+            ? "產生可編輯建議"
+            : "Generate editable suggestion",
+        ),
+      );
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0][1]).toContain("disabled");
+    },
+  );
+  it.each(["zh-TW", "en"] as const)(
     "keeps draft validation beside compact guidance before the YAML in %s",
     (locale) => {
       const html = renderToStaticMarkup(
@@ -1876,6 +1956,91 @@ describe("GuidedOnboardingView", () => {
       '<span aria-hidden="true" class="p4-w2__actions-icon">⋯</span><span class="p4-w2__actions-text">Other actions</span></summary>',
     );
   });
+
+  it.each(["zh-TW", "en"] as const)(
+    "renders editable project description and tags in %s",
+    (locale) => {
+      const markup = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale,
+            state: state({
+              step: "contributions",
+              repositories: [
+                repository({
+                  proposal: { ...proposal, tags: ["Python", "recipes"] },
+                }),
+              ],
+            }),
+          })}
+        />,
+      );
+      expect(markup).toContain(
+        locale === "en" ? "Project description" : "專案描述",
+      );
+      expect(markup).toContain('id="guided-tags-octocat-demo"');
+      expect(markup).toContain("Python\nrecipes</textarea>");
+    },
+  );
+
+  it.each(["zh-TW", "en"] as const)(
+    "explains the description audience and recruiter tags in %s",
+    (locale) => {
+      const markup = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({ locale, state: state({ step: "contributions" }) })}
+        />,
+      );
+      expect(markup).toContain(
+        locale === "en"
+          ? "This is for people who do not know programming, and you can edit it."
+          : "這段話寫給不懂程式的人看，你可以修改。",
+      );
+      expect(markup).toContain(
+        locale === "en"
+          ? "Enter one technology name per line to help recruiters search."
+          : "每行填一個技術名稱，方便招募人員搜尋。",
+      );
+      expect(markup).toContain(
+        'aria-describedby="guided-summary-help-octocat-demo-en"',
+      );
+      expect(markup).toContain(
+        'aria-describedby="guided-tags-help-octocat-demo"',
+      );
+    },
+  );
+
+  it.each(["zh-TW", "en"] as const)(
+    "explains invalid tags without a misleading language error in %s",
+    (locale) => {
+      const markup = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale,
+            state: state({
+              step: "contributions",
+              repositories: [
+                repository({
+                  proposal: { ...proposal, tags: ["x".repeat(65)] },
+                }),
+              ],
+            }),
+          })}
+        />,
+      );
+      expect(markup).toContain('aria-invalid="true"');
+      expect(markup).toContain(
+        locale === "en"
+          ? "Each tag can have up to 64 characters."
+          : "每個標籤最多 64 個字。",
+      );
+      expect(markup).not.toContain(
+        locale === "en"
+          ? "Complete the role, summary, and contribution descriptions in every site language before accepting."
+          : "接受前請填齊每種網站語言的角色、摘要與貢獻描述。",
+      );
+    },
+  );
 
   it.each(["zh-TW", "en"] as const)(
     "does not describe confirmed contribution as awaiting confirmation in %s",

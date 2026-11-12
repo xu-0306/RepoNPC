@@ -175,6 +175,10 @@ type Copy = {
   proposedAssertionsDescription: string;
   roleLabel: string;
   summaryLabel: string;
+  summaryHelp: string;
+  tagsLabel: string;
+  tagsHelp: string;
+  invalidTags: string;
   claimsHeading: string;
   claimLabel: (kind: string) => string;
   accept: string;
@@ -381,7 +385,11 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     proposedAssertionsHeading: "待你確認的個人貢獻",
     proposedAssertionsDescription: "這些內容仍是草稿，尚未進入 YAML。",
     roleLabel: "角色",
-    summaryLabel: "摘要",
+    summaryLabel: "專案描述",
+    summaryHelp: "這段話寫給不懂程式的人看，你可以修改。",
+    tagsLabel: "標籤",
+    tagsHelp: "每行填一個技術名稱，方便招募人員搜尋。",
+    invalidTags: "請移除空白標籤。每個標籤最多 64 個字。",
     claimsHeading: "貢獻描述",
     claimLabel: (kind) =>
       ({
@@ -616,7 +624,12 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     proposedAssertionsDescription:
       "These are proposals only and are not in YAML yet.",
     roleLabel: "Role",
-    summaryLabel: "Summary",
+    summaryLabel: "Project description",
+    summaryHelp:
+      "This is for people who do not know programming, and you can edit it.",
+    tagsLabel: "Tags",
+    tagsHelp: "Enter one technology name per line to help recruiters search.",
+    invalidTags: "Remove empty tags. Each tag can have up to 64 characters.",
     claimsHeading: "Contribution descriptions",
     claimLabel: (kind) =>
       ({
@@ -981,30 +994,65 @@ function BatchAnalysisResults({
   repositories,
   locale,
   copy,
+  busy,
+  onAnalyze,
 }: {
   repositories: GuidedRepository[];
   locale: Locale;
   copy: Copy;
+  busy: boolean;
+  onAnalyze: GuidedOnboardingViewProps["onAnalyze"];
 }) {
-  const completed = repositories.filter(analysisReady);
-  if (completed.length === 0) return null;
+  if (repositories.length === 0) return null;
   return (
     <section
       aria-label={copy.factsHeading}
       className="guided-analysis__results"
     >
       <ul>
-        {completed.map((repository) => (
+        {repositories.map((repository) => (
           <li
             className="guided-analysis__repository"
             data-analysis-result={repository.metadata.slug}
             key={repository.metadata.slug}
           >
-            <EvidenceGroups
-              copy={copy}
-              locale={locale}
-              repository={repository}
-            />
+            {analysisReady(repository) ? (
+              <EvidenceGroups
+                copy={copy}
+                locale={locale}
+                repository={repository}
+              />
+            ) : (
+              <>
+                <h3>{repository.metadata.slug}</h3>
+                {repository.analysisStatus === "unavailable" ? (
+                  <>
+                    <p role="alert">
+                      {guidedErrorMessage(
+                        locale,
+                        repository.analysisErrorCode ?? "PROVIDER_ERROR",
+                      )}
+                    </p>
+                    <button
+                      className="px-button px-button--secondary"
+                      disabled={busy}
+                      onClick={() => onAnalyze(repository.metadata.slug)}
+                      type="button"
+                    >
+                      {chromeLocale(locale) === "zh-TW"
+                        ? "重試這個專案"
+                        : "Retry this project"}
+                    </button>
+                  </>
+                ) : (
+                  <p role="status">
+                    {repository.analysisStatus === "running"
+                      ? copy.analyzing
+                      : copy.analysisRequired}
+                  </p>
+                )}
+              </>
+            )}
           </li>
         ))}
       </ul>
@@ -1182,6 +1230,7 @@ function ContributionEditor({
   repository,
   copy,
   busy,
+  contributionPendingSlug,
   onAction,
   onSuggestContribution,
 }: {
@@ -1190,18 +1239,24 @@ function ContributionEditor({
   repository: GuidedRepository;
   copy: Copy;
   busy: boolean;
+  contributionPendingSlug?: string | null;
   onAction: GuidedOnboardingViewProps["onAction"];
   onSuggestContribution: GuidedOnboardingViewProps["onSuggestContribution"];
 }) {
   const [newClaimKind, setNewClaimKind] = useState<ClaimKind>("responsibility");
   const slugId = repository.metadata.slug.replace(/[^a-zA-Z0-9_-]/g, "-");
   const statementMissing = repository.ownerStatement.trim().length === 0;
-  const suggestDisabled = busy || statementMissing;
-  const suggestReason = busy
-    ? copy.disabledBusy
-    : statementMissing
-      ? copy.disabledNeedsStatement
-      : null;
+  const suggestDisabled =
+    busy || Boolean(contributionPendingSlug) || statementMissing;
+  const suggestReason = contributionPendingSlug
+    ? chromeLocale(locale) === "zh-TW"
+      ? "請等候這個專案的建議完成。一次只能產生一個專案的建議。"
+      : "Wait for this project’s suggestion to finish. Generate one project suggestion at a time."
+    : busy
+      ? copy.disabledBusy
+      : statementMissing
+        ? copy.disabledNeedsStatement
+        : null;
 
   function ownerStatementChange(event: ChangeEvent<HTMLTextAreaElement>) {
     onAction({
@@ -1224,17 +1279,22 @@ function ContributionEditor({
   }
 
   const proposal = repository.proposal;
+  const proposalInvalidTags = (proposal?.tags ?? []).some(
+    (tag) => !tag.trim() || Array.from(tag).length > 64,
+  );
   const proposalLocked = repository.confirmedContribution !== null;
   const proposalMissingBilingual = proposal
     ? !contributionIsComplete(proposal, supported)
     : false;
   const proposalDisabledReason = !proposal
     ? copy.disabledNeedsProposal
-    : proposalMissingBilingual
-      ? copy.disabledNeedsBilingualContribution
-      : busy
-        ? copy.disabledBusy
-        : null;
+    : proposalInvalidTags
+      ? copy.invalidTags
+      : proposalMissingBilingual
+        ? copy.disabledNeedsBilingualContribution
+        : busy
+          ? copy.disabledBusy
+          : null;
   return (
     <article
       aria-labelledby={`guided-contribution-${slugId}`}
@@ -1276,7 +1336,9 @@ function ContributionEditor({
             onClick={() => onSuggestContribution(repository.metadata.slug)}
             type="button"
           >
-            {busy ? copy.suggesting : copy.suggest}
+            {contributionPendingSlug === repository.metadata.slug
+              ? copy.suggesting
+              : copy.suggest}
           </button>
           {disabledReason(suggestReason, `guided-suggest-reason-${slugId}`)}
         </header>
@@ -1380,6 +1442,7 @@ function ContributionEditor({
                       className="px-field"
                       disabled={busy || proposalLocked}
                       id={`guided-summary-${slugId}-${proposalLocale}`}
+                      aria-describedby={`guided-summary-help-${slugId}-${proposalLocale}`}
                       onChange={(event) =>
                         proposalChange(
                           proposalWithField(
@@ -1393,8 +1456,36 @@ function ContributionEditor({
                       rows={3}
                       value={localized(proposal.summary, proposalLocale)}
                     />
+                    <span
+                      id={`guided-summary-help-${slugId}-${proposalLocale}`}
+                    >
+                      {copy.summaryHelp}
+                    </span>
                   </label>
                 ))}
+                <label htmlFor={`guided-tags-${slugId}`}>
+                  {copy.tagsLabel}
+                  <textarea
+                    className="px-field"
+                    disabled={busy || proposalLocked}
+                    id={`guided-tags-${slugId}`}
+                    aria-describedby={`guided-tags-help-${slugId}`}
+                    aria-invalid={proposalInvalidTags || undefined}
+                    onChange={(event) =>
+                      proposalChange({
+                        ...proposal,
+                        tags: event.target.value.trim()
+                          ? event.target.value
+                              .split(/\r?\n/)
+                              .map((tag) => tag.trim())
+                          : [],
+                      })
+                    }
+                    rows={3}
+                    value={(proposal.tags ?? []).join("\n")}
+                  />
+                  <span id={`guided-tags-help-${slugId}`}>{copy.tagsHelp}</span>
+                </label>
               </div>
               <fieldset
                 className="p5-contribution__claims"
@@ -2076,6 +2167,8 @@ function AnalysisStep({
             copy={copy}
             locale={locale}
             repositories={repositories}
+            busy={busy || hasActiveBatch}
+            onAnalyze={onAnalyze}
           />
         </>
       ) : (
@@ -2182,6 +2275,7 @@ function ContributionsStep({
   state,
   copy,
   busy,
+  contributionPendingSlug,
   onAction,
   onSuggestContribution,
 }: {
@@ -2189,6 +2283,7 @@ function ContributionsStep({
   state: GuidedOnboardingState;
   copy: Copy;
   busy: boolean;
+  contributionPendingSlug?: string | null;
   onAction: GuidedOnboardingViewProps["onAction"];
   onSuggestContribution: GuidedOnboardingViewProps["onSuggestContribution"];
 }) {
@@ -2274,7 +2369,8 @@ function ContributionsStep({
           <ContributionEditor
             locale={locale}
             supported={state.locales.supported}
-            busy={busy}
+            busy={busy || Boolean(contributionPendingSlug)}
+            contributionPendingSlug={contributionPendingSlug}
             copy={copy}
             key={repository.metadata.slug}
             onAction={onAction}
@@ -2845,6 +2941,7 @@ export function GuidedOnboardingView({
   locale,
   state,
   busy,
+  contributionPendingSlug,
   errorCode,
   batchAnalysisView,
   batchAnalysisTerminal,
@@ -2911,7 +3008,12 @@ export function GuidedOnboardingView({
     onChange: (profile) => onAction({ type: "SET_PROFILE", profile }),
   });
   const error = errorCode
-    ? guidedErrorMessage(locale, errorCode, state.step)
+    ? guidedErrorMessage(
+        locale,
+        errorCode,
+        state.step,
+        selectedRepositories(state),
+      )
     : "";
   const navigationBatchActive =
     batchAnalysisActive ??
@@ -3081,6 +3183,7 @@ export function GuidedOnboardingView({
             <ContributionsStep
               locale={locale}
               busy={busy}
+              contributionPendingSlug={contributionPendingSlug}
               copy={copy}
               onAction={onAction}
               onSuggestContribution={onSuggestContribution}

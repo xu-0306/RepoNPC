@@ -44,6 +44,7 @@ from reponpc.admin.model_operations import (
     OllamaModelOperationCoordinator,
 )
 from reponpc.admin.onboarding import (
+    ContributionAnalysis,
     GuidedOnboardingError,
     GuidedOnboardingService,
     GuidedProfileDraft,
@@ -513,10 +514,13 @@ class AdminOperations:
         cancelled = getattr(cancel_requested, "is_set", None)
         if not callable(cancelled):
             raise BatchRuntimeError("VALIDATION_ERROR")
-        return self._analysis_batches().analyze_one_compatibility(
+        result = self._analysis_batches().analyze_one_compatibility(
             selection=selection,
             cancelled=cancelled,
         )
+        if self.onboarding is not None:
+            self.onboarding.remember_analysis(session_hash, result)
+        return result
 
     def preflight_analysis_batch(
         self, *, selections: tuple[RepositorySelection, ...]
@@ -539,14 +543,26 @@ class AdminOperations:
     def active_analysis_batch(self) -> BatchSnapshot:
         return self._analysis_batches().active()
 
-    def recoverable_analysis_batch(self) -> tuple[BatchSnapshot, bool]:
-        return self._analysis_batches().active_or_recoverable()
+    def recoverable_analysis_batch(
+        self, *, session_hash: str | None = None
+    ) -> tuple[BatchSnapshot, bool]:
+        snapshot, recovery = self._analysis_batches().active_or_recoverable()
+        self._remember_batch_analysis(snapshot, session_hash)
+        return snapshot, recovery
 
     def dismiss_analysis_batch(self, *, batch_id: str) -> None:
         self._analysis_batches().dismiss(batch_id)
 
-    def analysis_batch(self, *, batch_id: str) -> BatchSnapshot:
-        return self._analysis_batches().get(batch_id)
+    def analysis_batch(self, *, batch_id: str, session_hash: str | None = None) -> BatchSnapshot:
+        snapshot = self._analysis_batches().get(batch_id)
+        self._remember_batch_analysis(snapshot, session_hash)
+        return snapshot
+
+    def _remember_batch_analysis(self, snapshot: BatchSnapshot, session_hash: str | None) -> None:
+        if session_hash is not None and self.onboarding is not None:
+            for item in snapshot.items:
+                if item.state == "complete" and item.result is not None:
+                    self.onboarding.remember_analysis(session_hash, item.result)
 
     def analysis_batch_events(self, *, batch_id: str, after_event_id: int | None):
         return self._analysis_batches().events(batch_id, after_event_id=after_event_id)
@@ -580,12 +596,14 @@ class AdminOperations:
         slug: str,
         owner_statement: str,
         locales: Sequence[str] = ANALYSIS_LOCALES,
+        analysis: ContributionAnalysis | None = None,
     ) -> dict[str, object]:
         return self._onboarding().suggest_contributions(
             session_hash=session_hash,
             slug=slug,
             owner_statement=owner_statement,
             locales=locales,
+            analysis=analysis,
         )
 
     def create_onboarding_draft(

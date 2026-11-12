@@ -351,7 +351,8 @@ def _resolve_provider_destination(
                 or candidate.is_link_local
                 or candidate.is_multicast
                 or candidate.is_unspecified
-                or candidate.is_reserved
+                or (candidate.is_reserved and not candidate.is_loopback)
+                or candidate in ipaddress.ip_network("2001:db8::/32")
                 or (not allow_private and not candidate.is_global)
             ):
                 raise ProviderError(ProviderFailureCode.UNAVAILABLE)

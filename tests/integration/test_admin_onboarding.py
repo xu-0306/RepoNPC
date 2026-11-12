@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from reponpc.admin.auth import AdminSessionService
 from reponpc.admin.batches import AnalysisBatchService
-from reponpc.admin.onboarding import GuidedOnboardingError, GuidedOnboardingService
+from reponpc.admin.onboarding import GuidedOnboardingError, GuidedOnboardingService, _provider_error
 from reponpc.admin.operations import AdminOperations
 from reponpc.main import create_app
 from reponpc.runtime.database import RuntimeDatabase
@@ -19,10 +19,59 @@ ORIGIN = "https://portfolio.example.com"
 PASSWORD = "npcx"
 
 
+def test_context_overflow_reason_reaches_api(tmp_path, reponpc_logger):
+    from reponpc.providers.contracts import ProviderError, ProviderFailureCode
+
+    app, onboarding = _application(tmp_path)
+    onboarding.failure = _provider_error(ProviderError(ProviderFailureCode.CONTEXT_OVERFLOW))
+    with TestClient(app, base_url=ORIGIN) as client:
+        csrf = _login(client)
+        response = client.post(
+            "/api/admin/onboarding/contributions/suggest",
+            headers={"Origin": ORIGIN, "X-CSRF-Token": csrf},
+            json={"slug": "octocat/demo", "owner_statement": "I maintain this project."},
+        )
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "PROVIDER_ERROR"
+    assert response.json()["error"]["details"] == {"reason": "PROVIDER_CONTEXT_OVERFLOW"}
+
+
+def test_contribution_analysis_api_is_bounded_and_preserves_session_identity(
+    tmp_path, reponpc_logger
+):
+    from tests.unit.test_contribution_analysis import _analysis
+
+    app, onboarding = _application(tmp_path)
+    with TestClient(app, base_url=ORIGIN) as client:
+        csrf = _login(client)
+        payload = {
+            "slug": "octocat/demo",
+            "owner_statement": "I maintain it.",
+            "analysis": _analysis().model_dump(mode="json"),
+        }
+        headers = {"Origin": ORIGIN, "X-CSRF-Token": csrf}
+        response = client.post(
+            "/api/admin/onboarding/contributions/suggest", headers=headers, json=payload
+        )
+        assert response.status_code == 200
+        assert onboarding.calls[-1][1]["analysis"].description == "A recipe sharing app."
+        assert onboarding.calls[-1][1]["session_hash"]
+        payload["analysis"]["inferences"] *= 7
+        invalid = client.post(
+            "/api/admin/onboarding/contributions/suggest", headers=headers, json=payload
+        )
+        assert invalid.status_code == 400
+        assert len(onboarding.calls) == 1
+
+
 class RecordingOnboarding:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.failure: GuidedOnboardingError | None = None
+        self.remembered: list[tuple[str, object]] = []
+
+    def remember_analysis(self, session_hash: str, result: object) -> None:
+        self.remembered.append((session_hash, result))
 
     def _record(self, operation: str, values: dict[str, Any]) -> None:
         self.calls.append((operation, values))

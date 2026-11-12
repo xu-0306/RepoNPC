@@ -215,6 +215,25 @@ def _symbol_nodes(root: Node, language: SourceLanguage) -> list[Node]:
     return nodes
 
 
+def top_level_definition_lines(text: str, *, path: str) -> frozenset[int]:
+    """Read syntax scope for analysis without changing chunks or public retrieval."""
+
+    language = detect_language(path)
+    if language not in _LANGUAGES:
+        return frozenset()
+    source_bytes = text.encode()
+    root = Parser(_LANGUAGES[language]).parse(source_bytes).root_node
+    lines: set[int] = set()
+    for node in _symbol_nodes(root, language):
+        parent = node.parent
+        while parent is not None and parent.type not in _SYMBOL_NODE_TYPES[language]:
+            parent = parent.parent
+        if parent is None:
+            # Not node.start_point: it intermittently segfaults in tree-sitter 0.26 on Python 3.14.
+            lines.add(_line_number(source_bytes, node.start_byte))
+    return frozenset(lines)
+
+
 def _contains_function_value(node: Node) -> bool:
     return any(
         descendant.type in {"arrow_function", "function", "function_expression"}

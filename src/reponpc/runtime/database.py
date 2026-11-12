@@ -1515,6 +1515,19 @@ MIGRATIONS: Final[tuple[Migration, ...]] = (
             "DEFAULT 'cpu' CHECK(compute_device IN ('cpu', 'gpu'))",
         ),
     ),
+    Migration(
+        version=40,
+        name="analysis_context_overflow_reason",
+        statements=(
+            "ALTER TABLE analysis_batch_items RENAME COLUMN error_reason TO legacy_error_reason",
+            "ALTER TABLE analysis_batch_items ADD COLUMN error_reason TEXT "
+            "CHECK(error_reason IS NULL OR error_reason IN ("
+            "'NO_ELIGIBLE_CONTENT', 'PROVIDER_OUTPUT_SCHEMA_INVALID', "
+            "'PROVIDER_OUTPUT_LIMIT_REACHED', 'PROVIDER_EVIDENCE_ID_INVALID', "
+            "'PROVIDER_PERSONAL_INFERENCE_REJECTED', 'PROVIDER_CONTEXT_OVERFLOW'))",
+            "UPDATE analysis_batch_items SET error_reason = legacy_error_reason",
+        ),
+    ),
 )
 
 

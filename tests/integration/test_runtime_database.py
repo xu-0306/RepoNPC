@@ -15,6 +15,44 @@ def table_names(database: RuntimeDatabase) -> set[str]:
     return {str(row[0]) for row in rows}
 
 
+def test_context_overflow_reason_migration_preserves_rows_and_rolls_back(tmp_path):
+    database = RuntimeDatabase(tmp_path)
+    old = tuple(m for m in MIGRATIONS if m.version < 40)
+    database.initialize(migrations=old)
+    _seed_analysis_batch(database)
+    with database.connection() as connection:
+        connection.execute(
+            "UPDATE analysis_batch_items SET error_reason = 'PROVIDER_OUTPUT_LIMIT_REACHED'"
+        )
+        before = dict(connection.execute("SELECT * FROM analysis_batch_items").fetchone())
+    broken = Migration(
+        version=40,
+        name="broken",
+        statements=(
+            "ALTER TABLE analysis_batch_items RENAME COLUMN error_reason TO legacy_error_reason",
+            "INVALID SQL",
+        ),
+    )
+    with pytest.raises(RuntimeDatabaseError):
+        database.initialize(migrations=(*old, broken))
+    with database.connection() as connection:
+        assert dict(connection.execute("SELECT * FROM analysis_batch_items").fetchone()) == before
+    database.initialize()
+    with database.connection() as connection:
+        after = dict(connection.execute("SELECT * FROM analysis_batch_items").fetchone())
+        assert {key: after[key] for key in before} == before
+        connection.execute(
+            "UPDATE analysis_batch_items SET error_reason = 'PROVIDER_CONTEXT_OVERFLOW'"
+        )
+        assert (
+            connection.execute("SELECT error_reason FROM analysis_batch_items").fetchone()[0]
+            == "PROVIDER_CONTEXT_OVERFLOW"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute("UPDATE analysis_batch_items SET error_reason = 'raw-provider-text'")
+    database.check_integrity()
+
+
 def _seed_analysis_batch(database: RuntimeDatabase) -> None:
     selection_hash = "a" * 64
     idempotency_hash = "b" * 64

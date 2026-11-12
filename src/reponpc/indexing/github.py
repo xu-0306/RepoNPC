@@ -62,6 +62,7 @@ class PublicRepositoryMetadata:
     updated_at: str | None
     html_url: str
     size_kb: int | None = None
+    topics: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -585,6 +586,13 @@ def _repository_metadata(
     description = value.get("description")
     language = value.get("language")
     updated_at = value.get("updated_at")
+    topics = value.get("topics", [])
+    if (
+        not isinstance(topics, list)
+        or len(topics) > 20
+        or any(not isinstance(topic, str) or not 1 <= len(topic) <= 64 for topic in topics)
+    ):
+        raise SourceResolutionError("github_repository_invalid")
     if description is not None and not isinstance(description, str):
         raise SourceResolutionError("github_repository_invalid")
     if language is not None and not isinstance(language, str):
@@ -606,6 +614,7 @@ def _repository_metadata(
         updated_at=updated_at[:64] if updated_at is not None else None,
         html_url=html_url,
         size_kb=optional_repository_count(value.get("size")),
+        topics=tuple(dict.fromkeys(topics)),
     )
 
 

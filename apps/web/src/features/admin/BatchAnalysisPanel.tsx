@@ -374,14 +374,14 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     pause: "暫停批次",
     resume: "繼續批次",
     cancel: "取消批次",
-    retry: "重試需要確認的項目",
+    retry: "重試所有可重試的專案",
     reanalyze: "重新分析此專案",
     reanalyzeCurrent: "使用目前模型重新分析",
     retryPreflight: "重新執行分析前檢查",
     pauseUnavailable: "只有執行中的批次可以暫停。",
     resumeUnavailable: "只有已暫停的批次可以繼續。",
     cancelUnavailable: "只有佇列中、執行中或已暫停的批次可以取消。",
-    retryUnavailable: "沒有需要明確確認重試的 repository。",
+    retryUnavailable: "請等候分析結束。結束後才能重試可重試的專案。",
     reanalyzeUnavailable: (blocker) =>
       blocker === "SUCCESSOR_EXISTS"
         ? "此項目已有後繼分析；請讀取該輪次，不要改寫來源紀錄。"
@@ -519,7 +519,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     pause: "Pause batch",
     resume: "Resume batch",
     cancel: "Cancel batch",
-    retry: "Retry items that need confirmation",
+    retry: "Retry all available projects",
     reanalyze: "Reanalyze this project",
     reanalyzeCurrent: "Reanalyze with current models",
     retryPreflight: "Run preflight again",
@@ -528,7 +528,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     cancelUnavailable:
       "Only a queued, running, or paused batch can be cancelled.",
     retryUnavailable:
-      "No repository currently needs an explicit retry confirmation.",
+      "Wait for analysis to finish. Then retry the projects that can be retried.",
     reanalyzeUnavailable: (blocker) =>
       blocker === "SUCCESSOR_EXISTS"
         ? "This item already has a successor. Open that round instead of rewriting the source record."
@@ -600,7 +600,9 @@ function batchActionAvailability(
       ["queued", "running", "paused"].includes(job.status) &&
       actions.pending !== "cancel",
     retry:
-      job.items.some((item) => item.retryable) && actions.pending !== "retry",
+      ["failed", "completed_with_errors"].includes(job.status) &&
+      job.items.some((item) => item.retryable) &&
+      actions.pending !== "retry",
   };
 }
 
@@ -1234,6 +1236,7 @@ const REPOSITORY_ERROR_REASONS = new Set([
   "NO_ELIGIBLE_CONTENT",
   "PROVIDER_OUTPUT_SCHEMA_INVALID",
   "PROVIDER_OUTPUT_LIMIT_REACHED",
+  "PROVIDER_CONTEXT_OVERFLOW",
   "PROVIDER_EVIDENCE_ID_INVALID",
   "PROVIDER_PERSONAL_INFERENCE_REJECTED",
 ]);
@@ -1262,6 +1265,8 @@ function repositoryErrorMessage(
         "模型回覆沒有通過輸出檢查（格式或語言不一致），結果未被採用；可直接重新分析。",
       PROVIDER_OUTPUT_LIMIT_REACHED:
         "模型因輸出 token 上限停止，分析尚未完成；請檢查分析上限與模型容量後重試，或繼續手動編輯。",
+      PROVIDER_CONTEXT_OVERFLOW:
+        "專案內容超過模型可處理的範圍。請減少分析檔案，或改用其他模型。你的輸入已保留。",
       PROVIDER_EVIDENCE_ID_INVALID:
         "聊天模型引用了本次未提供的證據 ID；結果已被安全驗證拒絕。",
       PROVIDER_PERSONAL_INFERENCE_REJECTED:
@@ -1274,6 +1279,8 @@ function repositoryErrorMessage(
         "The model reply did not pass output checks (format or language mismatch). The result was not used; you can run re-analysis directly.",
       PROVIDER_OUTPUT_LIMIT_REACHED:
         "The model stopped at its output token limit before analysis completed. Check the analysis limit and model capacity, then retry or continue editing manually.",
+      PROVIDER_CONTEXT_OVERFLOW:
+        "The project content exceeds what this model can read. Analyze fewer files or choose another model. Your input is kept.",
       PROVIDER_EVIDENCE_ID_INVALID:
         "The chat model cited an evidence ID that was not supplied for this analysis, so validation rejected the result.",
       PROVIDER_PERSONAL_INFERENCE_REJECTED:

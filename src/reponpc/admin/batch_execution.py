@@ -296,6 +296,10 @@ def _batch_error(error: BatchResolverError) -> BatchExecutionError:
 
 
 def _onboarding_error(error: GuidedOnboardingError) -> BatchExecutionError:
+    if error.code == "RATE_LIMITED":
+        return BatchExecutionError(
+            "GITHUB_RATE_LIMITED", retry_after_seconds=error.retry_after_seconds
+        )
     if error.code in {"CANCELLED", "RATE_LIMITED", "PROVIDER_TIMEOUT"}:
         return BatchExecutionError(
             "CANCELLED" if error.code == "CANCELLED" else error.code,
@@ -381,10 +385,31 @@ def _parse_cached_payload(
 def _valid_cached_repository(value: object, item: ClaimedBatchItem) -> bool:
     if not isinstance(value, dict):
         return False
-    allowed = {"slug", "commit_sha", "default_branch", "html_url"}
+    allowed = {
+        "slug",
+        "commit_sha",
+        "default_branch",
+        "html_url",
+        "description",
+        "primary_language",
+        "topics",
+    }
     if not {"slug", "commit_sha"}.issubset(value) or not set(value).issubset(allowed):
         return False
     if value.get("slug") != item.input.slug or value.get("commit_sha") != item.input.commit_sha:
+        return False
+    topics = value.get("topics", [])
+    if (
+        not isinstance(topics, list)
+        or len(topics) > 20
+        or any(not isinstance(topic, str) or not 1 <= len(topic) <= 64 for topic in topics)
+    ):
+        return False
+    if any(
+        field is not None and (not isinstance(field, str) or len(field) > maximum)
+        for key, maximum in (("description", 500), ("primary_language", 100))
+        if (field := value.get(key)) is not None
+    ):
         return False
     return all(
         isinstance(field, str) and 0 < len(field) <= maximum

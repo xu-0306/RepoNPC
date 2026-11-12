@@ -642,9 +642,11 @@ def _read_regular_file(root: Path, relative: str, max_bytes: int) -> bytes:
             elif metadata.st_size > max_bytes:
                 raise SiteExportError("SHARING_EXPORT_TOO_LARGE")
         with candidate.open("rb") as source:
-            payload = source.read(max_bytes + 1)
+            payload = source.read(metadata.st_size + 1)
         if len(payload) > max_bytes:
             raise SiteExportError("SHARING_EXPORT_TOO_LARGE")
+        if len(payload) > metadata.st_size:
+            raise SiteExportError("SHARING_EXPORT_INVALID")
         return payload
     except SiteExportError:
         raise

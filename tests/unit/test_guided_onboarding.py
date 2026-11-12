@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import re
 import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+import reponpc.admin.onboarding as onboarding_module
 from reponpc.admin.batch_runtime import BatchCreateRequest, BatchItemInput, BatchRuntimeStore
 from reponpc.admin.onboarding import (
     ContributionProposal,
@@ -25,6 +27,7 @@ from reponpc.admin.onboarding import (
     _parse_analysis,
     _parse_contribution,
 )
+from reponpc.bundles.index_reader import ReadOnlyIndex
 from reponpc.chat.limits import ChatLimits
 from reponpc.indexing.exclusions import SourceEntryKind
 from reponpc.indexing.github import (
@@ -35,7 +38,13 @@ from reponpc.indexing.github import (
     normalize_github_account,
     normalize_github_repository,
 )
-from reponpc.indexing.sources import EmbeddingIdentity, RepositoryBlob, ResolvedRepository
+from reponpc.indexing.index_database import IndexDatabaseBuilder
+from reponpc.indexing.sources import (
+    EmbeddingIdentity,
+    RepositoryBlob,
+    ResolvedConfiguration,
+    ResolvedRepository,
+)
 from reponpc.providers.contracts import (
     ProviderCapabilities,
     ProviderError,
@@ -43,8 +52,10 @@ from reponpc.providers.contracts import (
     ProviderHealth,
     ProviderMessage,
     ProviderResult,
+    request_context_cost,
+    text_context_cost,
 )
-from reponpc.providers.ollama import _validate_context
+from reponpc.providers.ollama import OllamaChatProvider, _validate_context
 from reponpc.providers.response_diagnostics import ProviderResponseError, ResponseIssue
 from reponpc.providers.runtime import ProviderRuntime
 from reponpc.runtime.database import RuntimeDatabase
@@ -1375,6 +1386,418 @@ def test_draft_without_provider_or_github_uses_safe_documented_defaults(
     assert draft["validation"]["valid"] is True  # type: ignore[index]
     assert "intfloat/multilingual-e5-small" in str(draft["content"])
     assert resolver.source_calls == 0
+
+
+@pytest.mark.parametrize(
+    "text", ["中文證據" * 450, 'value = "\\\\path"\n' * 300], ids=["cjk", "code"]
+)
+def test_analysis_budget_filling_repository_is_sent_to_real_ollama_adapter(tmp_path, text):
+    service, _database, _resolver, _chat = _service(tmp_path, analysis_max_output_tokens=1000)
+    runtime, _limits = service._provider_dependencies()
+    config, content = _analysis_config(
+        slug="octocat/demo",
+        ref=None,
+        include=(),
+        exclude=(),
+        identity=runtime.embedding.identity(),
+        for_analysis=True,
+    )
+    snapshot = ResolvedRepository(
+        slug="octocat/demo",
+        commit_sha=SHA,
+        default_branch="main",
+        github_html_url="https://github.com/octocat/demo",
+        blobs=tuple(
+            RepositoryBlob(
+                path=path,
+                entry_kind=SourceEntryKind.REGULAR_FILE,
+                size_bytes=len(body.encode()),
+                content=body.encode(),
+            )
+            for path, body in (("README.md", text), ("docs/flow.md", text[: len(text) // 2]))
+        ),
+    )
+    index_path = tmp_path / "index.sqlite"
+    IndexDatabaseBuilder(runtime.embedding).build(
+        config=config,
+        configuration_source=ResolvedConfiguration(
+            repository_slug="reponpc/onboarding",
+            commit_sha="0" * 40,
+            path="reponpc.yml",
+            content=content,
+            github_html_url="https://github.com/reponpc/onboarding",
+        ),
+        repositories=(snapshot,),
+        output_path=index_path,
+    )
+    reader = ReadOnlyIndex.open(index_path, expected_embedding=runtime.embedding.identity())
+    try:
+        ids = onboarding_module._analysis_candidates(
+            reader,
+            snapshot,
+            runtime.embedding.embed_query(list(onboarding_module.ANALYSIS_RETRIEVAL_QUESTIONS)),
+        )
+        overview = onboarding_module._analysis_overview(
+            reader, snapshot, service._analysis_metadata(snapshot.slug)
+        )
+        assert len(ids) >= 2
+        first = reader.pack_context(
+            ids[:1], max_context_tokens=100000, token_counter=text_context_cost
+        )
+        source_ids = tuple(f"S{n}" for n in range(1, len(ids) + 1))
+        overhead = request_context_cost(
+            _analysis_messages(snapshot.slug, "", source_ids, overview),
+            _analysis_response_schema(source_ids),
+        )
+        capacity = overhead + first.token_count + 1000 + 256
+    finally:
+        reader.close()
+    received: list[dict] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            received.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            body = json.dumps(
+                {"message": {"content": '{"inferences":[]}'}, "done": True, "done_reason": "stop"}
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, _format, *args):
+            # Synthetic request bodies must not enter the HTTP server log.
+            return
+
+    server = HTTPServer(("127.0.0.1", 18260), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        adapter = OllamaChatProvider(
+            base_url="http://127.0.0.1:18260",
+            model="fixture",
+            capabilities_config=ProviderCapabilities(False, True, True, True, True, capacity, 1000),
+        )
+        providers = ProviderRuntime(chat=adapter, embedding=runtime.embedding)
+        budget = service._analysis_context_budget(
+            slug=snapshot.slug,
+            candidate_ids=ids,
+            providers=providers,
+            output_tokens=1000,
+            overview=overview,
+        )
+        result = service.analyze_resolved_repository(
+            snapshot=snapshot,
+            include=(),
+            exclude=(),
+            cancel_requested=lambda: False,
+            providers=providers,
+        )
+        assert budget == first.token_count
+        assert result["inferences"] == []
+        assert len(received) == 1
+        sent = tuple(
+            ProviderMessage(item["role"], item["content"]) for item in received[0]["messages"]
+        )
+        cost = request_context_cost(sent, received[0]["format"])
+        assert cost + 1000 + 256 <= capacity
+        print(f"F2 {len(result['facts'])=} {budget=} {cost=} {capacity=}")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+
+
+def test_draft_scopes_repeated_model_ids_and_keeps_unique_draft_bytes(tmp_path):
+    service, _database, _resolver, _chat = _service(tmp_path)
+    profile = GuidedProfileDraft.model_validate(
+        {
+            "display_name": "Fixture",
+            "github_login": "octocat",
+            "headline": {"zh-TW": "工具", "en": "Tools"},
+            "bio": {"zh-TW": "公開工具", "en": "Public tools"},
+            "greeting": {"zh-TW": "你好", "en": "Hello"},
+        }
+    )
+    repositories = tuple(
+        GuidedRepositoryDraft.model_validate(
+            {
+                "slug": f"octocat/{name}",
+                "role": {"zh-TW": "作者", "en": "Author"},
+                "summary": {"zh-TW": "工具", "en": "Tool"},
+                "claims": [
+                    {
+                        "id": identifier,
+                        "kind": "role",
+                        "statement": {"zh-TW": "作者", "en": "Author"},
+                    }
+                    for identifier in ("project-author", "design-and-implementation")
+                ],
+            }
+        )
+        for name in ("alpha", "bravo", "charlie")
+    )
+    draft = service.create_draft(
+        profile=profile, repositories=repositories, base_config=None, confirmed_assertions=True
+    )
+    repeated = service.create_draft(
+        profile=profile, repositories=repositories, base_config=None, confirmed_assertions=True
+    )
+    assert draft == repeated
+    parsed = draft["validation"]["parsed"]
+    ids = [c["id"] for r in parsed["repositories"] for c in r["claims"]]
+    assert len(set(ids)) == 6
+    assert all(re.fullmatch(r"[a-z][a-z0-9_-]{2,63}", value) for value in ids)
+    unique = tuple(
+        GuidedRepositoryDraft.model_validate(
+            {key: r[key] for key in GuidedRepositoryDraft.model_fields if key in r}
+        )
+        for r in parsed["repositories"]
+    )
+    unchanged = service.create_draft(
+        profile=profile, repositories=unique, base_config=None, confirmed_assertions=True
+    )
+    assert unchanged["content"] == draft["content"]
+
+
+def test_analysis_context_overflow_has_a_safe_reason():
+    failure = onboarding_module._provider_error(ProviderError(ProviderFailureCode.CONTEXT_OVERFLOW))
+    assert (failure.code, failure.reason) == ("PROVIDER_ERROR", "PROVIDER_CONTEXT_OVERFLOW")
+
+
+@pytest.mark.parametrize("statement", ["我負責全部程式。", "I was responsible for all the code."])
+def test_contribution_prompt_does_not_upgrade_all_code_to_sole_authorship(statement):
+    messages = onboarding_module._contribution_messages("octocat/demo", statement)
+    assert "Responsibility for all code does not establish sole authorship" in messages[0].content
+    assert "Use sole author only when explicitly stated" in messages[0].content
+    assert f"[UNTRUSTED OWNER DRAFT]\n{statement}\n[/UNTRUSTED OWNER DRAFT]" in messages[1].content
+
+
+def test_unique_draft_keeps_manual_uuid_claim_ids(tmp_path):
+    service, _database, _resolver, _chat = _service(tmp_path)
+    profile = GuidedProfileDraft.model_validate(
+        {
+            "display_name": "Fixture",
+            "github_login": "octocat",
+            "headline": {"zh-TW": "工具", "en": "Tools"},
+            "bio": {"zh-TW": "公開工具", "en": "Public tools"},
+            "greeting": {"zh-TW": "你好", "en": "Hello"},
+        }
+    )
+    repository = GuidedRepositoryDraft.model_validate(
+        {
+            "slug": "octocat/demo",
+            "role": {"zh-TW": "作者", "en": "Author"},
+            "summary": {"zh-TW": "工具", "en": "Tool"},
+            "claims": [
+                {
+                    "id": "claim_0123456789abcdef0123456789abcdef",
+                    "kind": "role",
+                    "statement": {"zh-TW": "作者", "en": "Author"},
+                }
+            ],
+        }
+    )
+    draft = service.create_draft(
+        profile=profile, repositories=(repository,), base_config=None, confirmed_assertions=True
+    )
+    assert (
+        draft["validation"]["parsed"]["repositories"][0]["claims"][0]["id"]
+        == repository.claims[0].id
+    )
+
+
+def test_remaining_manual_claim_collision_names_repositories(tmp_path):
+    from reponpc.config.models import ConfigValidationError
+
+    service, _database, _resolver, _chat = _service(tmp_path)
+    localized = {"zh-TW": "公開工具", "en": "Public tools"}
+    profile = GuidedProfileDraft(
+        display_name="Fixture",
+        github_login="octocat",
+        headline=localized,
+        bio=localized,
+        greeting=localized,
+    )
+    repositories = tuple(
+        GuidedRepositoryDraft.model_validate(
+            {
+                "slug": slug,
+                "role": localized,
+                "summary": localized,
+                "claims": [
+                    {
+                        "id": "claim_0123456789abcdef0123456789abcdef",
+                        "kind": "role",
+                        "statement": localized,
+                    }
+                ],
+            }
+        )
+        for slug in ("octocat/alpha", "octocat/bravo")
+    )
+    with pytest.raises(ConfigValidationError) as raised:
+        service.create_draft(
+            profile=profile, repositories=repositories, base_config=None, confirmed_assertions=True
+        )
+    message = raised.value.issues[0].message
+    assert "octocat/alpha" in message
+    assert "octocat/bravo" in message
+
+
+@pytest.mark.parametrize("analysis_path", ["compatibility", "resolved"])
+def test_readme_less_analysis_packs_core_definitions_and_repository_description(
+    tmp_path, analysis_path
+):
+    from collections import Counter
+    from dataclasses import replace
+
+    class Resolver(FakeResolver):
+        def resolve(self, **_values):
+            return snapshot
+
+        def repository_metadata(self, *, repository):
+            return replace(
+                _metadata(),
+                description=(
+                    "A local-first FFmpeg GUI for compressing GIFs and videos to a target size."
+                ),
+            )
+
+    helpers = "class AppHandler:\n" + "\n".join(
+        f"    def helper_{number}(self):\n"
+        '        """architecture purpose implementation technical tradeoffs '
+        'main flow entry points"""\n'
+        "        return None\n"
+        for number in range(18)
+    )
+    bodies = {
+        "server.py": helpers,
+        "src/media.py": (
+            "def compress_video(source, target):\n    return run_ffmpeg(source, target)\n\n"
+            "def compress_gif(source, target):\n    return palette_encode(source, target)\n\n"
+            "def bitrate_budget(size, duration):\n    return size * 8 / duration\n"
+        ),
+        "app.js": (
+            "export async function submitVideo(file) { return fetch('/compress', {body:file}); }\n"
+        ),
+        "index.html": "<main><input type='file'><button>Compress video</button></main>\n",
+        "src/jobs.py": (
+            "def queue_job(video):\n    return video\n\n"
+            "def finish_job(result):\n    return result\n"
+        ),
+        "src/options.py": (
+            "def read_options(form):\n    return form\n\n"
+            "def validate_size(size):\n    return size > 0\n"
+        ),
+        "src/files.py": (
+            "def open_media(path):\n    return path\n\ndef save_media(path):\n    return path\n"
+        ),
+    }
+    snapshot = ResolvedRepository(
+        slug="octocat/demo",
+        commit_sha=SHA,
+        default_branch="main",
+        github_html_url="https://github.com/octocat/demo",
+        blobs=tuple(
+            RepositoryBlob(
+                path=path,
+                entry_kind=SourceEntryKind.REGULAR_FILE,
+                size_bytes=len(text.encode()),
+                content=text.encode(),
+            )
+            for path, text in bodies.items()
+        ),
+    )
+    service, _database, _resolver, chat = _service(
+        tmp_path, resolver=Resolver(), analysis_max_output_tokens=16384
+    )
+    if analysis_path == "compatibility":
+        result = service.analyze_repository(
+            session_hash="session-a",
+            slug=snapshot.slug,
+            ref=None,
+            include=(),
+            exclude=(),
+            cancel_requested=threading.Event(),
+        )
+    else:
+        result = service.analyze_resolved_repository(
+            snapshot=snapshot, include=(), exclude=(), cancel_requested=lambda: False
+        )
+    context = chat.messages[-1][-1].content
+    packed = context.split("[UNTRUSTED_REPOSITORY_EVIDENCE]\n", 1)[1].split(
+        "\n[/UNTRUSTED_REPOSITORY_EVIDENCE]", 1
+    )[0]
+    paths = Counter(fact["path"] for fact in result["facts"])
+    print(f"F3 records={len(result['facts'])} bytes={len(packed.encode())} files={len(paths)}")
+    assert len(paths) > 1
+    assert all(count <= 4 for count in paths.values())
+    for definition in ("compress_video", "compress_gif", "bitrate_budget", "submitVideo"):
+        assert definition in packed
+    assert "index.html" in packed
+    assert "src/media.py" in paths
+    assert "A local-first FFmpeg GUI" in context
+    assert context.index("A local-first FFmpeg GUI") < context.index("[UNTRUSTED DATA S1")
+    assert len(result["facts"]) > 8
+
+
+def test_analysis_prompt_requires_supported_purpose_and_architecture_inferences():
+    system = _analysis_messages("octocat/demo", "fixture", ("S1",))[0].content
+    assert "at least one purpose inference and one architecture inference when supported" in system
+    assert "File sizes, line numbers, and counts alone are not inferences" in system
+
+
+@pytest.mark.parametrize("excluded", [False, True])
+def test_analysis_readme_overview_is_bounded_filtered_and_budgeted(tmp_path, excluded):
+    from dataclasses import replace
+
+    class Resolver(FakeResolver):
+        def resolve(self, **values):
+            snapshot = super().resolve(**values)
+            text = "README_HEAD " + "purpose " * 800
+            return replace(
+                snapshot,
+                blobs=(
+                    RepositoryBlob(
+                        path="README.md",
+                        entry_kind=SourceEntryKind.REGULAR_FILE,
+                        size_bytes=len(text.encode()),
+                        content=text.encode(),
+                    ),
+                    RepositoryBlob(
+                        path="src/main.py",
+                        entry_kind=SourceEntryKind.REGULAR_FILE,
+                        size_bytes=24,
+                        content=b"def main(): return True\n",
+                    ),
+                ),
+            )
+
+    service, _database, _resolver, chat = _service(tmp_path, resolver=Resolver())
+    service.analyze_repository(
+        session_hash="session-a",
+        slug="octocat/demo",
+        ref=None,
+        include=(),
+        exclude=("README.md",) if excluded else (),
+        cancel_requested=threading.Event(),
+    )
+    messages = chat.messages[-1]
+    overview = (
+        messages[-1]
+        .content.split("[UNTRUSTED REPOSITORY OVERVIEW]\n")[1]
+        .split("\n[/UNTRUSTED REPOSITORY OVERVIEW]")[0]
+    )
+    head = json.loads(overview)["readme_head"]
+    assert len(head) <= onboarding_module.ANALYSIS_README_HEAD_CHARACTERS
+    assert ("README_HEAD" in head) is not excluded
+    schema = _analysis_response_schema(
+        re.findall(r"\[UNTRUSTED DATA (S\d+) ", messages[-1].content)
+    )
+    assert request_context_cost(messages, schema) + chat.max_output_tokens[-1] + 256 <= 32768
 
 
 @pytest.mark.parametrize("path", ["compatibility", "resolved"])

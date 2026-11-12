@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from reponpc.admin.onboarding import GuidedOnboardingError, GuidedOnboardingService
 from reponpc.chat.limits import ChatLimits
 from reponpc.indexing.exclusions import SourceEntryKind
+from reponpc.indexing.github import PublicRepositoryMetadata
 from reponpc.indexing.passage_cache import PassageVectorCache
 from reponpc.indexing.pipeline import build_index_bundle
 from reponpc.indexing.sources import EmbeddingIdentity, RepositoryBlob, ResolvedRepository
@@ -85,6 +86,19 @@ class FailingChat:
 class CountingResolver:
     def __init__(self) -> None:
         self.calls = 0
+
+    def repository_metadata(self, *, repository: str) -> PublicRepositoryMetadata:
+        return PublicRepositoryMetadata(
+            slug=repository,
+            name=repository.split("/", 1)[1],
+            description="A safe architecture overview.",
+            primary_language=None,
+            default_branch="main",
+            is_fork=False,
+            is_archived=False,
+            updated_at=None,
+            html_url=f"https://github.com/{repository}",
+        )
 
     def resolve(
         self,

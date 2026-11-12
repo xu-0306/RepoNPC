@@ -2,20 +2,21 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import replace
+from typing import cast
 
 import pytest
 
 import reponpc.admin.batch_execution as batch_execution
 from reponpc.admin.analysis_selection import AnalysisModelPair
 from reponpc.admin.batch_execution import PinnedBatchItemRunner
-from reponpc.admin.batch_resolver import BatchCapacity
+from reponpc.admin.batch_resolver import BatchCapacity, GitHubArchiveSource
 from reponpc.admin.batch_runtime import (
     BatchCreateRequest,
     BatchItemInput,
     BatchRuntimeStore,
 )
 from reponpc.admin.batches import BatchExecutionError, BatchStageGates
-from reponpc.admin.onboarding import GuidedOnboardingError
+from reponpc.admin.onboarding import GuidedOnboardingError, GuidedOnboardingService
 from reponpc.indexing.sources import EmbeddingIdentity
 from reponpc.providers.contracts import ProviderCapabilities
 from reponpc.runtime.database import RuntimeDatabase
@@ -108,6 +109,58 @@ def _runner(store: BatchRuntimeStore, onboarding: object) -> PinnedBatchItemRunn
         onboarding=onboarding,  # type: ignore[arg-type]
         gates=BatchStageGates(BatchCapacity(1, 1, 2, 1, 4)),
     )
+
+
+@pytest.mark.parametrize(
+    "version_field,version_value",
+    [
+        ("token_estimator_version", "utf8-bytes-v1"),
+        ("prompt_version", "onboarding-prompt-v3"),
+        ("output_schema_version", "analysis-schema-v3"),
+    ],
+)
+def test_old_analysis_version_cache_is_not_served(tmp_path, version_field, version_value):
+    database = RuntimeDatabase(tmp_path)
+    database.initialize()
+    store = BatchRuntimeStore(database)
+    old_onboarding = Onboarding()
+    old = PinnedBatchItemRunner(
+        store=store,
+        source=cast(GitHubArchiveSource, Source()),
+        onboarding=cast(GuidedOnboardingService, old_onboarding),
+        gates=BatchStageGates(BatchCapacity(1, 1, 2, 1, 4)),
+        **{version_field: version_value},
+    )
+    first, _ = store.create_batch(_request("old-token-cache"))
+    item = store.claim_next_item(first.batch_id)
+    assert item is not None
+    result = old(item, lambda: False)
+    store.complete_item(item, result=result)
+    next_batch, _ = store.create_batch(_request("new-token-cache"))
+    next_item = store.claim_next_item(next_batch.batch_id)
+    assert next_item is not None
+    fresh_onboarding = Onboarding()
+    fresh = _runner(store, fresh_onboarding)
+    actual = fresh(next_item, lambda: False)
+    assert fresh_onboarding.calls == 1
+    assert actual == result
+
+
+@pytest.mark.parametrize("count,valid", [(9, True), (60, True), (61, False)])
+def test_analysis_cache_fact_ceiling_matches_budget_packing(tmp_path, count, valid):
+    database = RuntimeDatabase(tmp_path)
+    database.initialize()
+    store = BatchRuntimeStore(database)
+    batch, _ = store.create_batch(_request("fact-ceiling"))
+    item = store.claim_next_item(batch.batch_id)
+    assert item is not None
+    payload = {
+        "repository": {"slug": item.input.slug, "commit_sha": item.input.commit_sha},
+        "facts": [{**_FACT, "evidence_id": f"E_{number:024x}"} for number in range(count)],
+        "inferences": [],
+        "skipped_summary": {"count": 0, "reasons": []},
+    }
+    assert (batch_execution._parse_cached_payload(payload, item) is not None) is valid
 
 
 def test_cancelled_stage_admission_stops_before_generation_dispatch(tmp_path) -> None:
