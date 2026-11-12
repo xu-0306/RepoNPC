@@ -517,6 +517,25 @@ def test_changed_provider_generation_caps_stale_the_preflight_plan(tmp_path) -> 
     assert error.value.code == "ANALYSIS_PLAN_STALE"
 
 
+def test_changed_analysis_window_stales_plan_without_changing_output_policy(tmp_path) -> None:
+    capabilities = ProviderCapabilities(False, True, True, True, True, 120000, 16384)
+    service = _service(
+        tmp_path,
+        analysis_policy_supplier=lambda _pair: analysis_generation_policy_identity(
+            16384, capabilities
+        ),
+    )
+    plan = service.preflight(BatchPreflightInput((_selection(),)))
+    capabilities = ProviderCapabilities(False, True, True, True, True, 65536, 16384)
+    with pytest.raises(BatchRuntimeError) as error:
+        service.create(
+            plan_id=plan.plan_id,
+            selections=(_selection(),),
+            idempotency_key="context-change-only",
+        )
+    assert error.value.code == "ANALYSIS_PLAN_STALE"
+
+
 def test_batch_service_rejects_budget_different_from_runner(tmp_path) -> None:
     with pytest.raises(ValueError, match="match batch runner"):
         _service(tmp_path, runner=_BudgetedRunner(8192))

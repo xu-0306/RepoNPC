@@ -327,7 +327,7 @@ def _validate_context(
     schema: ResponseSchema,
     output: int,
 ) -> None:
-    # Byte accounting is intentionally conservative without a tokenizer.
+    # Conservative estimated tokens without a model tokenizer.
     # Include the schema and message roles/framing, never just visible content.
     cost = request_context_cost(messages, schema if capabilities.structured_output else None)
     if cost + output > capabilities.max_context_tokens:

@@ -109,7 +109,7 @@ ANALYSIS_RETRIEVAL_QUESTIONS = (
 )
 ANALYSIS_CANDIDATES_PER_QUERY = 20
 # A cache safety ceiling, not a packing target; the full request budget decides what fits.
-ANALYSIS_CONTEXT_RECORDS = len(ANALYSIS_RETRIEVAL_QUESTIONS) * ANALYSIS_CANDIDATES_PER_QUERY
+ANALYSIS_CONTEXT_RECORDS = 200
 ANALYSIS_OVERVIEW_MAX_COST = 1024
 ANALYSIS_OVERVIEW_BUDGET_DIVISOR = 16
 ANALYSIS_BREADTH_FILES = 8
@@ -154,8 +154,8 @@ ANALYSIS_CARD_EXAMPLE = {
 }
 ANALYSIS_OUTPUT_SCHEMA_VERSION = "analysis-schema-v4"
 ANALYSIS_VALIDATION_VERSION = "validation-v2"
-ANALYSIS_OUTPUT_POLICY_VERSION = "analysis-output-policy-v2-reasoning-on"
-ANALYSIS_TOKEN_ESTIMATOR_VERSION = "escaped-json-v2"
+ANALYSIS_OUTPUT_POLICY_VERSION = "analysis-output-policy-v3-overflow-halving"
+ANALYSIS_TOKEN_ESTIMATOR_VERSION = "estimated-tokens-v3"
 ANALYSIS_TERMINATION_VALIDATION_VERSION = "finish-reason-length-reject-v1"
 _ANALYSIS_CONTEXT_SAFETY_MARGIN_TOKENS = 256
 _CONTRIBUTION_CONTEXT_SAFETY_MARGIN_TOKENS = 256
@@ -819,75 +819,16 @@ class GuidedOnboardingService:
                             list(ANALYSIS_RETRIEVAL_QUESTIONS),
                             timeout=self._analysis_provider_subdeadline(deadline),
                         )
-                    candidate_count = min(
-                        len(reader.repository_outline(snapshot.slug)), ANALYSIS_CONTEXT_RECORDS
-                    )
-                    if not candidate_count:
-                        raise GuidedOnboardingError("CONFIG_INVALID", reason="NO_ELIGIBLE_CONTENT")
-                    reserved_candidates = ("",) * candidate_count
-                    analysis_output_tokens = self._analysis_output_tokens(providers)
-                    input_budget = self._analysis_context_budget(
-                        slug=snapshot.slug,
-                        candidate_ids=reserved_candidates,
+                    facts, envelope = self._generate_analysis(
+                        reader=reader,
+                        snapshot=snapshot,
+                        query_vectors=query_vectors,
+                        metadata=metadata,
                         providers=providers,
-                        output_tokens=analysis_output_tokens,
-                    )
-                    overview = _analysis_overview(
-                        reader,
-                        snapshot,
-                        metadata,
-                        max_context_cost=input_budget // ANALYSIS_OVERVIEW_BUDGET_DIVISOR,
-                    )
-                    context_budget = self._analysis_context_budget(
-                        slug=normalized_slug,
-                        candidate_ids=reserved_candidates,
-                        providers=providers,
-                        output_tokens=analysis_output_tokens,
-                        overview=overview,
-                    )
-                    selected = _analysis_candidates(
-                        reader, snapshot, query_vectors, budget=context_budget
-                    )
-                    packed = _pack_analysis_context(reader, selected, context_budget)
-                    if not packed.evidence_ids:
-                        raise GuidedOnboardingError("CONFIG_INVALID")
-                    selected = list(packed.evidence_ids)
-                    source_ids = {
-                        f"S{ordinal}": evidence_id
-                        for ordinal, evidence_id in enumerate(selected, start=1)
-                    }
-                    facts = [
-                        _fact_payload(reader.evidence(evidence_id)) for evidence_id in selected
-                    ]
-                    facts = [fact for fact in facts if fact is not None]
-                    _raise_if_cancelled(cancel_requested)
-                    messages = _analysis_messages(
-                        normalized_slug, packed.text, tuple(source_ids), overview
-                    )
-                    response_schema = _analysis_response_schema(tuple(source_ids))
-                    _validate_analysis_request(
-                        messages,
-                        response_schema,
-                        output_tokens=analysis_output_tokens,
-                        max_context_tokens=providers.chat.capabilities().max_context_tokens,
-                    )
-                    # As above, the generation permit wraps the provider call
-                    # itself rather than the complete repository job.
-                    with self._analysis_generation_permit(
-                        limits,
-                        ProviderLane.ADMIN_SINGLE,
+                        limits=limits,
+                        lane=ProviderLane.ADMIN_SINGLE,
                         cancel_requested=cancel_requested.is_set,
-                    ):
-                        _raise_if_cancelled(cancel_requested)
-                        provider_result = providers.generate(
-                            messages,
-                            response_schema,
-                            analysis_output_tokens,
-                            self._analysis_provider_subdeadline(deadline),
-                        )
-                    _validate_analysis_termination(provider_result)
-                    envelope = _parse_analysis(
-                        provider_result.content, source_ids, messages[-1].content
+                        deadline=deadline,
                     )
                 finally:
                     reader.close()
@@ -1028,76 +969,18 @@ class GuidedOnboardingService:
                             list(ANALYSIS_RETRIEVAL_QUESTIONS),
                             timeout=self._analysis_provider_subdeadline(deadline),
                         )
-                    candidate_count = min(
-                        len(reader.repository_outline(snapshot.slug)), ANALYSIS_CONTEXT_RECORDS
-                    )
-                    if not candidate_count:
-                        raise GuidedOnboardingError("CONFIG_INVALID", reason="NO_ELIGIBLE_CONTENT")
-                    reserved_candidates = ("",) * candidate_count
-                    analysis_output_tokens = self._analysis_output_tokens(providers)
-                    input_budget = self._analysis_context_budget(
-                        slug=snapshot.slug,
-                        candidate_ids=reserved_candidates,
+                    facts, envelope = self._generate_analysis(
+                        reader=reader,
+                        snapshot=snapshot,
+                        query_vectors=query_vectors,
+                        metadata=metadata,
                         providers=providers,
-                        output_tokens=analysis_output_tokens,
-                    )
-                    overview = _analysis_overview(
-                        reader,
-                        snapshot,
-                        metadata,
-                        max_context_cost=input_budget // ANALYSIS_OVERVIEW_BUDGET_DIVISOR,
-                    )
-                    context_budget = self._analysis_context_budget(
-                        slug=snapshot.slug,
-                        candidate_ids=reserved_candidates,
-                        providers=providers,
-                        output_tokens=analysis_output_tokens,
-                        overview=overview,
-                    )
-                    selected = _analysis_candidates(
-                        reader, snapshot, query_vectors, budget=context_budget
-                    )
-                    packed = _pack_analysis_context(reader, selected, context_budget)
-                    if not packed.evidence_ids:
-                        raise GuidedOnboardingError("CONFIG_INVALID")
-                    selected = list(packed.evidence_ids)
-                    source_ids = {
-                        f"S{ordinal}": evidence_id
-                        for ordinal, evidence_id in enumerate(selected, start=1)
-                    }
-                    facts = [
-                        _fact_payload(reader.evidence(evidence_id)) for evidence_id in selected
-                    ]
-                    facts = [fact for fact in facts if fact is not None]
-                    _raise_if_cancelled(cancel_requested)
-                    messages = _analysis_messages(
-                        snapshot.slug, packed.text, tuple(source_ids), overview
-                    )
-                    response_schema = _analysis_response_schema(tuple(source_ids))
-                    _validate_analysis_request(
-                        messages,
-                        response_schema,
-                        output_tokens=analysis_output_tokens,
-                        max_context_tokens=providers.chat.capabilities().max_context_tokens,
-                    )
-                    with self._analysis_generation_permit(
-                        limits,
-                        ProviderLane.ADMIN_BATCH,
-                        wait_excluded=wait_excluded,
+                        limits=limits,
+                        lane=ProviderLane.ADMIN_BATCH,
                         cancel_requested=cancel_requested,
-                    ):
-                        _raise_if_cancelled(cancel_requested)
-                        provider_result = providers.generate(
-                            messages,
-                            response_schema,
-                            analysis_output_tokens,
-                            self._analysis_provider_subdeadline(deadline),
-                            on_attempt=lambda _attempt: _notify_stage(stage_changed, "generating"),
-                        )
-                    _validate_analysis_termination(provider_result)
-                    _notify_stage(stage_changed, "validating")
-                    envelope = _parse_analysis(
-                        provider_result.content, source_ids, messages[-1].content
+                        deadline=deadline,
+                        wait_excluded=wait_excluded,
+                        stage_changed=stage_changed,
                     )
                 finally:
                     reader.close()
@@ -1455,6 +1338,107 @@ class GuidedOnboardingService:
         if providers is None or limits is None:
             raise GuidedOnboardingError("MODEL_UNAVAILABLE")
         return providers, limits
+
+    def _generate_analysis(
+        self,
+        *,
+        reader: ReadOnlyIndex,
+        snapshot: ResolvedRepository,
+        query_vectors: Iterable[Any],
+        metadata: Mapping[str, Any],
+        providers: ProviderRuntime,
+        limits: ChatLimits,
+        lane: ProviderLane,
+        cancel_requested: Callable[[], bool],
+        deadline: float | Callable[[], float],
+        wait_excluded: Callable[[float], None] | None = None,
+        stage_changed: Callable[[str], None] | None = None,
+    ) -> tuple[list[dict[str, object]], AnalysisEnvelope]:
+        """Pack and validate both analysis paths; halve evidence on one explicit overflow."""
+
+        self._check_analysis_stopped(cancel_requested, deadline)
+        candidate_count = min(
+            len(reader.repository_outline(snapshot.slug)), ANALYSIS_CONTEXT_RECORDS
+        )
+        if not candidate_count:
+            raise GuidedOnboardingError("CONFIG_INVALID", reason="NO_ELIGIBLE_CONTENT")
+        reserved_candidates = ("",) * candidate_count
+        output_tokens = self._analysis_output_tokens(providers)
+        input_budget = self._analysis_context_budget(
+            slug=snapshot.slug,
+            candidate_ids=reserved_candidates,
+            providers=providers,
+            output_tokens=output_tokens,
+        )
+        overview = _analysis_overview(
+            reader,
+            snapshot,
+            metadata,
+            max_context_cost=input_budget // ANALYSIS_OVERVIEW_BUDGET_DIVISOR,
+        )
+        budget = self._analysis_context_budget(
+            slug=snapshot.slug,
+            candidate_ids=reserved_candidates,
+            providers=providers,
+            output_tokens=output_tokens,
+            overview=overview,
+        )
+        vectors = tuple(query_vectors)
+        # The runtime snapshot pins one adapter/model for both attempts; no provider switching.
+        chat = providers.chat
+        for attempt in range(2):
+            self._check_analysis_stopped(cancel_requested, deadline)
+            selected = _analysis_candidates(reader, snapshot, vectors, budget=budget)
+            packed = _pack_analysis_context(reader, selected, budget)
+            if not packed.evidence_ids:
+                if attempt:
+                    raise ProviderError(ProviderFailureCode.CONTEXT_OVERFLOW)
+                raise GuidedOnboardingError("CONFIG_INVALID")
+            source_ids = {
+                f"S{ordinal}": evidence_id
+                for ordinal, evidence_id in enumerate(packed.evidence_ids, start=1)
+            }
+            messages = _analysis_messages(snapshot.slug, packed.text, tuple(source_ids), overview)
+            response_schema = _analysis_response_schema(tuple(source_ids))
+            _validate_analysis_request(
+                messages,
+                response_schema,
+                output_tokens=output_tokens,
+                max_context_tokens=chat.capabilities().max_context_tokens,
+            )
+            try:
+                with self._analysis_generation_permit(
+                    limits,
+                    lane,
+                    wait_excluded=wait_excluded,
+                    cancel_requested=cancel_requested,
+                ):
+                    self._check_analysis_stopped(cancel_requested, deadline)
+                    # The runtime keeps its same-adapter transient retry (rate limit, timeout,
+                    # unavailable); only an explicit overflow reaches the halving retry below.
+                    result = providers.generate(
+                        messages,
+                        response_schema,
+                        output_tokens,
+                        self._analysis_provider_subdeadline(deadline),
+                        on_attempt=lambda _attempt: _notify_stage(stage_changed, "generating"),
+                    )
+            except ProviderError as exc:
+                if exc.code is not ProviderFailureCode.CONTEXT_OVERFLOW or attempt:
+                    raise
+                budget //= 2
+                continue
+            self._check_analysis_stopped(cancel_requested, deadline)
+            _validate_analysis_termination(result)
+            _notify_stage(stage_changed, "validating")
+            envelope = _parse_analysis(result.content, source_ids, messages[-1].content)
+            facts = [
+                fact
+                for evidence_id in packed.evidence_ids
+                if (fact := _fact_payload(reader.evidence(evidence_id))) is not None
+            ]
+            return facts, envelope
+        raise ProviderError(ProviderFailureCode.CONTEXT_OVERFLOW)
 
     def _analysis_output_tokens(self, providers: ProviderRuntime) -> int:
         """Return the analysis policy capped by the selected provider capability."""
@@ -2524,18 +2508,10 @@ def _contribution_output_tokens(
 
     free = (
         capabilities.max_context_tokens
-        - _contribution_request_tokens(messages, response_schema)
+        - request_context_cost(tuple(messages), response_schema)
         - _CONTRIBUTION_CONTEXT_SAFETY_MARGIN_TOKENS
     )
     return min(CONTRIBUTION_MAX_OUTPUT_TOKENS, capabilities.max_output_tokens, free)
-
-
-def _contribution_request_tokens(
-    messages: Sequence[ProviderMessage], response_schema: dict[str, Any]
-) -> int:
-    """Count the escaped request; contribution admission reserves its framing separately."""
-
-    return request_context_cost(tuple(messages), response_schema) - 256
 
 
 def _validate_contribution_request(
@@ -2547,7 +2523,7 @@ def _validate_contribution_request(
 ) -> None:
     """Reserve the full owner-text request and fixed output budget before generation."""
 
-    request_tokens = _contribution_request_tokens(messages, response_schema)
+    request_tokens = request_context_cost(tuple(messages), response_schema)
     if (
         request_tokens + output_tokens + _CONTRIBUTION_CONTEXT_SAFETY_MARGIN_TOKENS
         > max_context_tokens

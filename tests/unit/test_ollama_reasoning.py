@@ -14,10 +14,10 @@ from reponpc.providers.contracts import (
     ProviderError,
     ProviderFailureCode,
     ProviderMessage,
+    request_context_cost,
 )
 from reponpc.providers.http_transport import ProviderHttpResponse
 from reponpc.providers.ollama import OllamaChatProvider
-from reponpc.providers.openai_compatible import _json_bytes
 
 CAP = ProviderCapabilities(False, True, True, True, True, 32768, 16384)
 MESSAGE = (ProviderMessage("user", "synthetic question"),)
@@ -148,20 +148,9 @@ def test_native_context_caps_configuration_and_shortage_never_generates(limit: i
 
 
 @pytest.mark.parametrize("overflow", [0, 1])
-def test_complete_serialized_messages_schema_and_output_boundary(overflow: int) -> None:
+def test_complete_estimated_messages_schema_and_output_boundary(overflow: int) -> None:
     messages = (ProviderMessage("system", "政策"), ProviderMessage("user", "x" * 600))
-    required = (
-        len(
-            _json_bytes(
-                {
-                    "messages": [{"role": item.role, "content": item.content} for item in messages],
-                    "format": SCHEMA,
-                }
-            )
-        )
-        + 256
-        + 16384
-    )
+    required = request_context_cost(messages, SCHEMA) + 16384
     transport = Transport({})
     provider = OllamaChatProvider(
         "http://127.0.0.1:11434",
@@ -214,7 +203,9 @@ def test_cache_identity_changes_with_reasoning_policy_and_explicit_lower_budget(
     )
     lower = analysis_generation_policy_identity(4096, CAP)
     assert len({unknown, enabled, named, lower}) == 4
-    assert json.loads(enabled)["output_policy_version"] == "analysis-output-policy-v2-reasoning-on"
+    assert (
+        json.loads(enabled)["output_policy_version"] == "analysis-output-policy-v3-overflow-halving"
+    )
 
 
 @pytest.mark.parametrize("control", [False, 1, "../private", "x" * 33])

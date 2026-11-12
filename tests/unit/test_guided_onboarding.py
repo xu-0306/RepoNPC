@@ -248,7 +248,7 @@ class SmallOutputFakeChat(FakeChat):
 
 class ShortContextFakeChat(FakeChat):
     def capabilities(self) -> ProviderCapabilities:
-        return ProviderCapabilities(False, True, True, True, True, 10000, 8000)
+        return ProviderCapabilities(False, True, True, True, True, 9000, 8000)
 
 
 class InvalidContributionFakeChat(LargeCapacityFakeChat):
@@ -566,6 +566,10 @@ def test_contribution_suggestion_fits_output_into_the_context_left_by_the_reques
     schema = _contribution_response_schema()
     assert 0 < granted < capabilities.max_output_tokens
     # The Ollama adapter accepts the grant, and the grant leaves under 512 tokens unused.
+    assert (
+        request_context_cost(chat.messages[0], schema) + granted + 256
+        <= capabilities.max_context_tokens
+    )
     _validate_context(capabilities, chat.messages[0], schema, granted)
     with pytest.raises(ProviderError) as error:
         _validate_context(capabilities, chat.messages[0], schema, granted + 512)

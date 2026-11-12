@@ -63,7 +63,10 @@ class ContextChat(ProjectChat):
     def generate(self, messages, response_schema, max_output_tokens, timeout):
         self.calls += 1
         self.messages = messages
-        assert request_context_cost(messages, response_schema) + max_output_tokens <= 8192
+        assert (
+            request_context_cost(messages, response_schema) + max_output_tokens
+            <= self.capabilities().max_context_tokens
+        )
         ids = response_schema["properties"]["segments"]["items"]["properties"]["source_ids"][
             "items"
         ].get("enum", [])
@@ -127,8 +130,10 @@ def test_comparison_keeps_both_projects_with_one_embedding(message):
     assert {slug for _, slug in index.searches} == set(index.records)
 
 
-def test_followup_after_six_exchanges_retains_sources_and_recent_whole_exchanges():
+def test_followup_after_six_exchanges_retains_sources_and_recent_whole_exchanges(monkeypatch):
     service, _index, chat, embedding = _service()
+    capabilities = replace(chat.capabilities(), max_context_tokens=4096)
+    monkeypatch.setattr(chat, "capabilities", lambda: capabilities)
     history: tuple[ChatHistoryMessage, ...] = ()
     for n in range(6):
         question = "How does river-tools work?"

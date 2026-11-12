@@ -759,9 +759,7 @@ def test_no_match_safe_log_uses_only_exact_closed_event(
 
 
 def test_packed_cjk_evidence_fits_the_ollama_context_guard() -> None:
-    # Regression: the packer counted one token per three UTF-8 bytes while the Ollama
-    # adapter counts ASCII-escaped JSON bytes (CJK = 6 per character), so a full pack was
-    # rejected with CONTEXT_OVERFLOW before reaching the model.
+    # The packer and Ollama guard must admit the same complete CJK request.
     from reponpc.providers.ollama import _validate_context
 
     class ManyIndex(Index):

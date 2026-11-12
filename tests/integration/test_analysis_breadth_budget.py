@@ -1,4 +1,4 @@
-"""Whole-record analysis coverage under the real escaped request budget (AC-109)."""
+"""Whole-record analysis coverage under the estimated token budget (AC-109/112)."""
 
 import json
 import threading
@@ -81,7 +81,7 @@ def test_default_budget_covers_eight_implementation_files(tmp_path, language):
         assert len(records) >= 5  # v9 ASCII fixture packed five sources (two primary files).
         assert records[0].path == "README.md" and records[0].start_line == 1
         assert records[1].path == "requirements-marsh.in"
-        assert len(ids) <= 60 and len(ids) == len(set(ids))
+        assert len(ids) <= 200 and len(ids) == len(set(ids))
         source_ids = tuple(f"S{n}" for n in range(1, len(records) + 1))
         messages = module._analysis_messages(snapshot.slug, packed.text, source_ids, overview)
         schema = module._analysis_response_schema(source_ids)
@@ -180,7 +180,7 @@ def test_affordable_callable_precedes_cheap_header_and_unaffordable_body(tmp_pat
 
 @pytest.mark.parametrize("mode", ["compatibility", "resolved"])
 @pytest.mark.parametrize("tiny", [False, True])
-def test_real_analysis_entrypoints_enforce_budget_and_breadth(tmp_path, mode, tiny):
+def test_real_analysis_entrypoints_enforce_budget_and_breadth(tmp_path, mode, tiny, monkeypatch):
     snapshot = ResolvedRepository(
         "octocat/demo",
         "a" * 40,
@@ -205,6 +205,14 @@ def test_real_analysis_entrypoints_enforce_budget_and_breadth(tmp_path, mode, ti
         chat=TinyContextFakeChat() if tiny else None,
         analysis_max_output_tokens=16384,
     )
+    reserved_candidates = []
+    context_budget = service._analysis_context_budget
+
+    def reserve(**values):
+        reserved_candidates.append(values["candidate_ids"])
+        return context_budget(**values)
+
+    monkeypatch.setattr(service, "_analysis_context_budget", reserve)
 
     def analyze():
         if mode == "resolved":
@@ -236,8 +244,13 @@ def test_real_analysis_entrypoints_enforce_budget_and_breadth(tmp_path, mode, ti
         )[0]
         assert len(json.loads(overview)["description"]) < 100_000
         runtime, _ = service._provider_dependencies()
-        allowance = service._analysis_context_budget(
-            slug=snapshot.slug, candidate_ids=("",) * 60, providers=runtime, output_tokens=16384
+        assert len(reserved_candidates) == 2
+        assert 0 < len(reserved_candidates[0]) == len(reserved_candidates[1]) <= 200
+        allowance = context_budget(
+            slug=snapshot.slug,
+            candidate_ids=reserved_candidates[0],
+            providers=runtime,
+            output_tokens=16384,
         )
         assert text_context_cost(
             "[UNTRUSTED REPOSITORY OVERVIEW]" + overview + "[/UNTRUSTED REPOSITORY OVERVIEW]"

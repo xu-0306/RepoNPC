@@ -57,6 +57,7 @@ _ENVIRONMENT_NAMES: Final = frozenset(
         "REPONPC_CHAT_API_KEY_FILE",
         "REPONPC_CHAT_MAX_CONTEXT_TOKENS",
         "REPONPC_CHAT_MAX_OUTPUT_TOKENS",
+        "REPONPC_ANALYSIS_MAX_CONTEXT_TOKENS",
         "REPONPC_ANALYSIS_MAX_OUTPUT_TOKENS",
         "REPONPC_ANALYSIS_REPOSITORY_TIMEOUT_SECONDS",
         "REPONPC_ANALYSIS_PROVIDER_TIMEOUT_SECONDS",
@@ -193,6 +194,7 @@ class EnvironmentSettings:
     chat_base_url: str = field(repr=False)
     chat_max_context_tokens: int
     chat_max_output_tokens: int
+    analysis_max_context_tokens: int | None
     analysis_max_output_tokens: int
     analysis_repository_timeout_seconds: int
     analysis_provider_timeout_seconds: int
@@ -825,6 +827,17 @@ def load_environment(
         chat_max_context_tokens=_integer(source, "REPONPC_CHAT_MAX_CONTEXT_TOKENS", 32768, issues),
         chat_max_output_tokens=_integer(
             source, "REPONPC_CHAT_MAX_OUTPUT_TOKENS", 16384, issues, maximum=32768
+        ),
+        analysis_max_context_tokens=(
+            _integer(
+                source,
+                "REPONPC_ANALYSIS_MAX_CONTEXT_TOKENS",
+                120000,
+                issues,
+                maximum=1048576,
+            )
+            if _present(source.get("REPONPC_ANALYSIS_MAX_CONTEXT_TOKENS")) is not None
+            else None
         ),
         analysis_max_output_tokens=_integer(
             source,

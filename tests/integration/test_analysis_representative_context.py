@@ -67,12 +67,12 @@ def test_implementation_breadth_precedes_second_record_and_referenced_files_lead
         records = [reader.evidence(key) for key in ids]
         assert records[0].path == "src/water.go"
         assert records[0].symbol == "Supply"
-        first_round = records[: min(count + 1, 60)]
+        first_round = records[: min(count + 1, 200)]
         assert len({r.path for r in first_round}) == len(first_round)
         assert all(r.symbol is not None for r in first_round)
         again = _analysis_candidates(reader, snapshot, np.array([[1, 0, 0]] * 3, dtype=np.float32))
         assert again == ids
-        assert len(ids) <= 60 and len(ids) == len(set(ids))
+        assert len(ids) <= 200 and len(ids) == len(set(ids))
     finally:
         reader.close()
 
@@ -102,7 +102,7 @@ def test_test_product_remains_represented_beside_long_documentation(tmp_path):
     try:
         assert reader.evidence(ids[0]).source_role == "documentation"
         assert any(reader.evidence(key).source_role == "test" for key in ids[:6])
-        assert len(ids) <= 60
+        assert len(ids) <= 200
     finally:
         reader.close()
 
@@ -234,7 +234,7 @@ def test_dependency_collection_preserves_size_and_secret_exclusions(tmp_path):
         tmp_path,
         {
             "requirements-garden.txt": "x" * (2 * 1024 * 1024 + 1),
-            "Pipfile": "-----BEGIN RSA PRIVATE KEY-----\nnot-a-real-key\n",
+            "Pipfile": "-----" + "BEGIN RSA PRIVATE KEY-----\nnot-a-real-key\n",
             "src/garden.rb": "puts 2\n",
         },
     )

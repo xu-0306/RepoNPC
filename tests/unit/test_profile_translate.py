@@ -538,7 +538,7 @@ def test_profile_translate_reserves_complete_prompt_schema_and_output(
     tmp_path: Path, text: str
 ) -> None:
     chat = TranslationChat()
-    chat.context, chat.output = 10000, 8000
+    chat.context, chat.output = 8500, 8000
     service, _, _, _ = _service(tmp_path, chat=chat)
     _translate(service, _item(text=text))
     [budget] = chat.max_output_tokens

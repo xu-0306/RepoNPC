@@ -1098,7 +1098,7 @@ def _configure_admin(settings: EnvironmentSettings, runtime_database: RuntimeDat
                 profile.model_id,
                 revision.secret.base_url,
                 revision.secret.api_key,
-                capabilities=_analysis_chat_capabilities(settings),
+                capabilities=_analysis_chat_capabilities(settings, revision.provider),
                 chat_api=revision.secret.chat_api,
             )
         except ModelConnectionError:
@@ -1221,7 +1221,7 @@ def _configure_admin(settings: EnvironmentSettings, runtime_database: RuntimeDat
                     pair.chat_model_id,
                     chat_revision.secret.base_url,
                     chat_revision.secret.api_key,
-                    capabilities=_analysis_chat_capabilities(settings),
+                    capabilities=_analysis_chat_capabilities(settings, pair.chat_provider),
                     chat_api=chat_revision.secret.chat_api,
                 ),
                 embedding=embedding,
@@ -1648,19 +1648,24 @@ def _chat_provider_from_settings(
     )
 
 
-def _analysis_chat_capabilities(settings: EnvironmentSettings) -> ProviderCapabilities:
+def _analysis_chat_capabilities(
+    settings: EnvironmentSettings, provider: str | None = None
+) -> ProviderCapabilities:
     """Expose the management analysis policy without widening public chat."""
 
+    context = settings.analysis_max_context_tokens or (
+        120000
+        if (provider if provider is not None else settings.chat_provider) == "openai_compatible"
+        else settings.chat_max_context_tokens
+    )
     return ProviderCapabilities(
         streaming=False,
         system_role=True,
         structured_output=True,
         usage_reporting=True,
         health_check=True,
-        max_context_tokens=settings.chat_max_context_tokens,
-        max_output_tokens=min(
-            settings.analysis_max_output_tokens, settings.chat_max_context_tokens
-        ),
+        max_context_tokens=context,
+        max_output_tokens=min(settings.analysis_max_output_tokens, context),
     )
 
 

@@ -106,24 +106,51 @@ class ProviderMessage:
 
 
 def request_context_cost(messages: tuple[ProviderMessage, ...], schema: Any) -> int:
-    """Return the context units a chat request costs under the adapters' accounting.
-
-    One unit per byte of the ASCII-escaped JSON the adapter sends (CJK costs six bytes
-    per character), plus fixed framing. Evidence packing and the pre-send guard share
-    this so a request the packer accepts is never rejected by the adapter.
-    """
+    """Estimate decoded message tokens plus complete serialized roles/schema/framing."""
 
     request = {
-        "messages": [{"role": item.role, "content": item.content} for item in messages],
+        "messages": [{"role": item.role, "content": ""} for item in messages],
         "format": schema,
     }
-    return len(json.dumps(request, sort_keys=True, separators=(",", ":")).encode("utf-8")) + 256
+    # Transport escaping does not tokenize the decoded message a second time.
+    framing = json.dumps(request, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return (
+        sum(text_context_cost(item.content) for item in messages)
+        + text_context_cost(framing)
+        + _REQUEST_FRAMING_TOKENS
+    )
 
 
 def text_context_cost(value: str) -> int:
-    """Count text in the ASCII-escaped JSON unit used by request_context_cost."""
+    """Estimate tokens in one pass using conservatively calibrated character weights.
 
-    return len(json.dumps(value)) - 2
+    GPT-family usage calibration and independent excerpts are recorded in ADR-093.
+    This is an estimate, not a tokenizer or a universal model-specific upper bound.
+    """
+
+    cost = 0
+    weights = _ASCII_TOKEN_WEIGHTS
+    for character in value:
+        point = ord(character)
+        cost += weights[point] if point < 128 else 122 if point <= 0xFFFF else 344
+    return (cost + 99) // 100
+
+
+_REQUEST_FRAMING_TOKENS = 128
+# shortcut: GPT-family calibration, recalibrate when independent endpoint samples fail.
+# Hundredths of a token: letters, digits, whitespace, backslash, punctuation.
+_ASCII_TOKEN_WEIGHTS = tuple(
+    22
+    if 65 <= point <= 90 or 97 <= point <= 122
+    else 87
+    if 48 <= point <= 57
+    else 12
+    if point in (9, 10, 13, 32)
+    else 138
+    if point == 92
+    else 97
+    for point in range(128)
+)
 
 
 @dataclass(frozen=True, slots=True)

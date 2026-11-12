@@ -115,6 +115,7 @@ def _runner(store: BatchRuntimeStore, onboarding: object) -> PinnedBatchItemRunn
     "version_field,version_value",
     [
         ("token_estimator_version", "utf8-bytes-v1"),
+        ("token_estimator_version", "escaped-json-v2"),
         ("prompt_version", "onboarding-prompt-v3"),
         ("output_schema_version", "analysis-schema-v3"),
     ],
@@ -146,7 +147,9 @@ def test_old_analysis_version_cache_is_not_served(tmp_path, version_field, versi
     assert actual == result
 
 
-@pytest.mark.parametrize("count,valid", [(9, True), (60, True), (61, False)])
+@pytest.mark.parametrize(
+    "count,valid", [(9, True), (60, True), (61, True), (200, True), (201, False)]
+)
 def test_analysis_cache_fact_ceiling_matches_budget_packing(tmp_path, count, valid):
     database = RuntimeDatabase(tmp_path)
     database.initialize()
