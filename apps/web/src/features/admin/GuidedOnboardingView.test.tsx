@@ -2689,6 +2689,29 @@ it.each(["zh-TW", "en"] as const)(
   },
 );
 
+it.each([
+  [
+    "zh-TW",
+    "選擇公開的 GitHub 專案，確認系統找到的資訊，再補上你自己的貢獻。完成後會得到一張放在 README 的名片，訪客點開就能聊你的作品。",
+  ],
+  [
+    "zh-CN",
+    "選擇公開的 GitHub 專案，確認系統找到的資訊，再補上你自己的貢獻。完成後會得到一張放在 README 的名片，訪客點開就能聊你的作品。",
+  ],
+  [
+    "en",
+    "Choose your public GitHub projects, check what we found in them, and add your own contribution. When you finish, you get a card for your README. Visitors click it to chat about your work.",
+  ],
+] as const)(
+  "shows the approved welcome outcome through the existing admin chrome in %s",
+  (locale, text) => {
+    const markup = renderToStaticMarkup(
+      <GuidedOnboardingView {...props({ locale })} />,
+    );
+    expect(markup).toContain(`<p>${text}</p>`);
+  },
+);
+
 it.each(["zh-TW", "en"] as const)(
   "explains both welcome routes beside their accessible controls in %s",
   (locale) => {
@@ -2808,6 +2831,147 @@ it.each(["zh-TW", "en"] as const)(
         expect(row).not.toContain(messages[locale].emptyRepositoryHint);
         expect(checkbox).not.toContain("guided-empty-");
       }
+    }
+  },
+);
+
+it.each(["zh-TW", "en"] as const)(
+  "keeps every typed tag character and proposal origin in %s until blur",
+  (locale) => {
+    directHooks.values = [];
+    try {
+      for (const source of ["manual", "model"] as const) {
+        let current = state({
+          step: "contributions",
+          repositories: [
+            repository({
+              proposalSource: source,
+              proposal: { ...proposal, tags: [] },
+            }),
+          ],
+        });
+        const onAction = (
+          action: Parameters<typeof guidedOnboardingReducer>[1],
+        ) => {
+          current = guidedOnboardingReducer(current, action);
+        };
+        const render = () => {
+          directHooks.cursor = 0;
+          const tree = GuidedOnboardingView(
+            props({ locale, state: current, onAction }),
+          );
+          const step = elements(tree).find(
+            (node) =>
+              typeof node.type === "function" &&
+              node.type.name === "ContributionsStep",
+          )!;
+          const stepTree = (
+            step.type as (input: Record<string, unknown>) => ReactElement
+          )(step.props);
+          const editor = elements(stepTree).find(
+            (node) =>
+              typeof node.type === "function" &&
+              node.type.name === "ContributionEditor",
+          )!;
+          return (
+            editor.type as (input: Record<string, unknown>) => ReactElement
+          )(editor.props);
+        };
+        const input = () =>
+          elements(render()).find(
+            (node) => node.props.id === "guided-tags-octocat-demo",
+          )!;
+        let typed = "";
+        for (const character of "  用途：AI 任務分工  \n\n Technology: task planning ") {
+          typed += character;
+          (input().props.onChange as (event: unknown) => void)({
+            target: { value: typed },
+          });
+          expect(input().props.value).toBe(typed);
+          expect(current.repositories[0].proposalSource).toBe(source);
+        }
+        (input().props.onBlur as (event: unknown) => void)({
+          target: { value: typed },
+        });
+        expect(input().props.value).toBe(
+          "用途：AI 任務分工\nTechnology: task planning",
+        );
+        expect(current.repositories[0].proposal?.tags).toEqual([
+          "用途：AI 任務分工",
+          "Technology: task planning",
+        ]);
+        expect(current.repositories[0].confirmedContribution).toBeNull();
+        const confirm = elements(render()).find(
+          (node) =>
+            node.type === "button" &&
+            node.props.className === "ux-primary px-button px-button--primary",
+        )!;
+        expect(confirm).toBeDefined();
+        (confirm.props.onClick as () => void)();
+        expect(current.repositories[0].confirmedContribution?.tags).toEqual([
+          "用途：AI 任務分工",
+          "Technology: task planning",
+        ]);
+      }
+    } finally {
+      directHooks.values = null;
+    }
+  },
+);
+
+it.each(["include", "exclude"] as const)(
+  "retains every typed %s pattern character until blur",
+  (field) => {
+    directHooks.values = [];
+    try {
+      let current = state({ step: "repositories", selectionConfirmed: false });
+      const renderInput = () => {
+        directHooks.cursor = 0;
+        const tree = GuidedOnboardingView(
+          props({
+            state: current,
+            onAction: (action) => {
+              current = guidedOnboardingReducer(current, action);
+            },
+          }),
+        );
+        const step = elements(tree).find(
+          (node) =>
+            typeof node.type === "function" &&
+            node.type.name === "RepositoriesStep",
+        )!;
+        const stepTree = (
+          step.type as (input: Record<string, unknown>) => ReactElement
+        )(step.props);
+        const row = elements(stepTree).find(
+          (node) =>
+            typeof node.type === "function" &&
+            node.type.name === "RepositoryRow",
+        )!;
+        const rendered = (
+          row.type as (input: Record<string, unknown>) => ReactElement
+        )(row.props);
+        return elements(rendered).find(
+          (node) => node.props.id === `guided-${field}-octocat-demo`,
+        )!;
+      };
+      let typed = "";
+      for (const character of " src/my folder/**, , docs/** ") {
+        typed += character;
+        (renderInput().props.onChange as (event: unknown) => void)({
+          target: { value: typed },
+        });
+        expect(renderInput().props.value).toBe(typed);
+      }
+      (renderInput().props.onBlur as (event: unknown) => void)({
+        target: { value: typed },
+      });
+      expect(current.repositories[0][field]).toEqual([
+        "src/my folder/**",
+        "docs/**",
+      ]);
+    } finally {
+      directHooks.values = null;
     }
   },
 );

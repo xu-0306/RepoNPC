@@ -1,5 +1,11 @@
 import { chromeLocale } from "../../i18n/languages";
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import type { LanguageTag as Locale } from "../../i18n/languages";
 import {
@@ -293,7 +299,9 @@ function ModelSlot({
   summary?: AdminModelSummary;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(true);
+  const usable = isUsable(summary);
+  const [open, setOpen] = useState(!usable);
+  useEffect(() => setOpen(!usable), [usable]);
   const id = `${role}-role-setup-heading`;
   return (
     <section aria-labelledby={id} className="model-setup-workspace__role">

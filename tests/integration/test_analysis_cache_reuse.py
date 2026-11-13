@@ -182,7 +182,7 @@ def _passage_cache_files(tmp_path: Path) -> list[Path]:
 
 def test_breadth_prompt_upgrade_reuses_every_cached_passage(tmp_path, monkeypatch) -> None:
     current = onboarding_module.ANALYSIS_PROMPT_VERSION
-    assert current == "onboarding-prompt-v10-breadth-first-budget"
+    assert current == "onboarding-prompt-v12-card-limits"
     resolver = CountingResolver()
     first_embedding = CountingEmbedding()
     monkeypatch.setattr(

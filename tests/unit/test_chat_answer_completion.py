@@ -74,6 +74,8 @@ def test_complete_lists_internal_colons_and_other_punctuation_are_preserved(text
 
 @pytest.mark.parametrize("locale", language_tags())
 def test_self_contained_segment_instruction_applies_to_every_site_language(locale):
-    policy = _provider_messages("Explain irrigation", locale, (), "", system_role=True)[0].content
+    policy = _provider_messages("Explain irrigation", locale, (), "", (), system_role=True)[
+        0
+    ].content
     assert "include any promised examples or list in that same segment" in policy
     assert "Do not announce unwritten content" in policy

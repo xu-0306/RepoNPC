@@ -45,7 +45,7 @@ describe("ModelSetupWorkspace", () => {
 });
 
 it.each(["zh-TW", "en"] as const)(
-  "renders both open slots, truthful badges and the original confirmation action in %s",
+  "renders readiness-based slots, truthful badges and the original confirmation action in %s",
   (locale) => {
     for (const state of [
       "unconfigured",
@@ -89,8 +89,8 @@ it.each(["zh-TW", "en"] as const)(
       expect(markup).toContain('id="chat-role-setup-heading"');
       expect(markup).toContain('id="embedding-role-setup-heading"');
       expect(
-        markup.match(/class="model-role-setup__details" open=""/g),
-      ).toHaveLength(2);
+        markup.match(/class="model-role-setup__details" open=""/g) ?? [],
+      ).toHaveLength(state === "tested" || state === "selected" ? 0 : 2);
       expect(
         markup.match(new RegExp(`data-state="${state}">`, "g")),
       ).toHaveLength(2);

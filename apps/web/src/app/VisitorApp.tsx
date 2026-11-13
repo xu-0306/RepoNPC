@@ -428,7 +428,7 @@ export function VisitorApp() {
                 ...turn,
                 process: {
                   ...turn.process,
-                  status: "complete",
+                  status: insufficientEvidence ? "unanswered" : "complete",
                   elapsedMs: performance.now() - startedAt,
                 },
               }

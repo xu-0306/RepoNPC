@@ -269,7 +269,7 @@ def test_github_topics_are_bounded_and_deduplicated(topics):
         {"primary_language": "x" * 101},
         {"topics": ["x"] * 21},
         {"topics": ["x" * 65]},
-        {"inferences": [_analysis().inferences[0].model_dump(mode="json")] * 7},
+        {"inferences": [_analysis().inferences[0].model_dump(mode="json")] * 11},
     ],
 )
 def test_browser_analysis_bounds_are_enforced(overrides):
@@ -340,3 +340,14 @@ def test_confirmed_description_and_tags_reach_readme_golden(tmp_path, locale):
     )
     assert "Maintained public modules" not in rendered
     assert "SERVER DESCRIPTION" not in rendered
+
+
+def test_browser_analysis_accepts_ten_inferences():
+    assert (
+        len(
+            _analysis(
+                inferences=[_analysis().inferences[0].model_dump(mode="json")] * 10
+            ).inferences
+        )
+        == 10
+    )

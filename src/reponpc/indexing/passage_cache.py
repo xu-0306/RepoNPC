@@ -282,6 +282,10 @@ class PassageVectorCache:
     def _evict(self, *, now: float, check_stopped: Callable[[], None] | None = None) -> None:
         if check_stopped is not None:
             check_stopped()
+        # The full pass decodes every entry (about 8 s per 12k entries) and used to run after
+        # every batch, which stalled indexing once the cache grew; only run it over capacity.
+        if self._total_bytes() <= self._max_bytes:
+            return
         try:
             if not self._root.is_dir():
                 return
@@ -317,6 +321,15 @@ class PassageVectorCache:
                 break
             _discard(path)
             total -= size
+
+    def _total_bytes(self) -> int:
+        total = 0
+        with suppress(OSError), os.scandir(self._root) as entries:
+            for entry in entries:
+                if _KEY_RE.fullmatch(entry.name):
+                    with suppress(OSError):  # an entry deleted mid-scan counts as 0
+                        total += entry.stat().st_size
+        return total
 
 
 def _lock_for_root(root: Path) -> RLock:

@@ -21,7 +21,7 @@ export type ChatStage = (typeof CHAT_STAGES)[number];
 export interface ChatProcess {
   startedAt: number;
   elapsedMs?: number;
-  status: "pending" | "complete" | "failed" | "cancelled";
+  status: "pending" | "complete" | "unanswered" | "failed" | "cancelled";
   stages: ChatStage[];
   currentStage?: ChatStage;
   summaries?: string[];

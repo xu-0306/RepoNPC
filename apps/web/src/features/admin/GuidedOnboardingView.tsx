@@ -263,7 +263,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     title: "引導式作品集設定",
     introTitle: "讓 RepoNPC 認識你的作品",
     introBody:
-      "選擇公開的 GitHub 專案，檢視專案中可確認的資訊，再由你確認自己的貢獻。最後會產生可預覽、複製或下載的網站語言設定檔。",
+      "選擇公開的 GitHub 專案，確認系統找到的資訊，再補上你自己的貢獻。完成後會得到一張放在 README 的名片，訪客點開就能聊你的作品。",
     outcome: "你會得到",
     outcomeItems: [
       "清楚分開的專案中可確認的資訊與 AI 推論",
@@ -497,7 +497,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     title: "Guided portfolio setup",
     introTitle: "Let RepoNPC understand your work",
     introBody:
-      "Choose public GitHub projects, review information you can verify from them, and confirm your own contribution. The result is a complete site language configuration draft that you can check, preview, copy, or download.",
+      "Choose your public GitHub projects, check what we found in them, and add your own contribution. When you finish, you get a card for your README. Visitors click it to chat about your work.",
     outcome: "You will get",
     outcomeItems: [
       "Project information you can verify, kept separate from AI inferences",
@@ -839,6 +839,7 @@ function dispatchProposal(
     type: "SET_CONTRIBUTION_PROPOSAL",
     slug: repository.metadata.slug,
     originalStatement: repository.ownerStatement,
+    source: repository.proposalSource ?? "manual",
     proposal,
   });
 }
@@ -1114,6 +1115,7 @@ function RepositoryRow({
   function optionChange(
     field: "ref" | "include" | "exclude",
     event: ChangeEvent<HTMLInputElement>,
+    normalize = false,
   ) {
     const value = event.target.value;
     const options = {
@@ -1123,10 +1125,12 @@ function RepositoryRow({
       [field]:
         field === "ref"
           ? value || null
-          : value
-              .split(",")
-              .map((item) => item.trim())
-              .filter(Boolean),
+          : normalize
+            ? value
+                .split(",")
+                .map((item) => item.trim())
+                .filter(Boolean)
+            : value.split(","),
     };
     onAction({
       type: "SET_REPOSITORY_OPTIONS",
@@ -1237,7 +1241,8 @@ function RepositoryRow({
                   <input
                     id={`guided-include-${slugId}`}
                     onChange={(event) => optionChange("include", event)}
-                    value={repository.include.join(", ")}
+                    onBlur={(event) => optionChange("include", event, true)}
+                    value={repository.include.join(",")}
                   />
                 </label>
                 <label htmlFor={`guided-exclude-${slugId}`}>
@@ -1245,7 +1250,8 @@ function RepositoryRow({
                   <input
                     id={`guided-exclude-${slugId}`}
                     onChange={(event) => optionChange("exclude", event)}
-                    value={repository.exclude.join(", ")}
+                    onBlur={(event) => optionChange("exclude", event, true)}
+                    value={repository.exclude.join(",")}
                   />
                 </label>
               </fieldset>
@@ -1304,7 +1310,12 @@ function ContributionEditor({
     onAction({
       type: "CONFIRM_CONTRIBUTION",
       slug: repository.metadata.slug,
-      contribution,
+      contribution: {
+        ...contribution,
+        ...(contribution.tags
+          ? { tags: contribution.tags.map((tag) => tag.trim()).filter(Boolean) }
+          : {}),
+      },
     });
   }
 
@@ -1519,11 +1530,16 @@ function ContributionEditor({
                     onChange={(event) =>
                       proposalChange({
                         ...proposal,
-                        tags: event.target.value.trim()
-                          ? event.target.value
-                              .split(/\r?\n/)
-                              .map((tag) => tag.trim())
-                          : [],
+                        tags: event.target.value.split(/\r?\n/),
+                      })
+                    }
+                    onBlur={(event) =>
+                      proposalChange({
+                        ...proposal,
+                        tags: event.target.value
+                          .split(/\r?\n/)
+                          .map((tag) => tag.trim())
+                          .filter(Boolean),
                       })
                     }
                     rows={3}

@@ -12,7 +12,7 @@ from tests.integration.test_retrieval_policy import _evidence
 
 @pytest.mark.parametrize("locale", language_tags())
 def test_every_language_gets_document_attribution_and_plain_answer_guidance(locale):
-    messages = _provider_messages("Explain the project", locale, (), "", system_role=True)
+    messages = _provider_messages("Explain the project", locale, (), "", (), system_role=True)
     policy = messages[0].content
     assert "Start with a direct answer" in policy
     assert "explain its purpose" in policy

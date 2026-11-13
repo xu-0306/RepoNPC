@@ -56,7 +56,7 @@ def test_contribution_analysis_api_is_bounded_and_preserves_session_identity(
         assert response.status_code == 200
         assert onboarding.calls[-1][1]["analysis"].description == "A recipe sharing app."
         assert onboarding.calls[-1][1]["session_hash"]
-        payload["analysis"]["inferences"] *= 7
+        payload["analysis"]["inferences"] *= 11
         invalid = client.post(
             "/api/admin/onboarding/contributions/suggest", headers=headers, json=payload
         )

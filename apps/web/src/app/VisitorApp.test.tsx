@@ -232,9 +232,13 @@ describe("visitor no-match UX", () => {
       expect(view.render().suggestions).toEqual(["Next?"]);
       expect(view.render().turns[1].suggestedQuestions).toEqual([]);
       expect(view.render().turns[1].contactLink).toBeUndefined();
+      expect(view.render().turns[1].process?.status).toBe("unanswered");
+      expect(view.markup()).toContain(
+        `<p class="chat-process__status" role="status" aria-live="polite">${messages[locale].processingStatus.unanswered}</p>`,
+      );
       expect(view.markup()).toContain(text.replaceAll("'", "&#x27;"));
       expect(view.markup()).toContain(
-        `<button type="button">${messages[locale].askAgain}</button>`,
+        `<button class="px-button px-button--secondary" type="button">${messages[locale].askAgain}</button>`,
       );
       expect(view.markup()).not.toContain('class="answer-suggestions"');
       const props = view.render();
@@ -253,6 +257,10 @@ describe("visitor no-match UX", () => {
         history: [],
       });
       expect(view.render().characterState).toBe("success");
+      expect(view.render().turns.at(-1)?.process?.status).toBe("complete");
+      expect(view.markup()).toContain(
+        `<p class="chat-process__status" role="status" aria-live="polite">${messages[locale].processingStatus.complete}</p>`,
+      );
     },
   );
 
@@ -274,6 +282,8 @@ describe("visitor no-match UX", () => {
     const view = await app("en", ["Next?"]);
     await view.submit("Question");
     expect(view.render().turns[1].noMatchKind).toBe("no_content");
+    expect(view.render().turns[1].process?.status).toBe("unanswered");
+    expect(view.markup()).toContain(messages.en.processingStatus.unanswered);
     expect(view.render().turns[1].suggestedQuestions).toEqual(["Next?"]);
     expect(view.render().suggestions).toEqual([]);
     expect(view.render().characterState).toBe("idle");

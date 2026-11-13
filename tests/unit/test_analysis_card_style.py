@@ -38,7 +38,8 @@ def test_fake_model_receives_reader_questions_example_and_field_descriptions(tmp
         system.index(question) for question in questions
     )
     assert "Start each statement with one everyday sentence" in system
-    assert "six is a ceiling, never a target" in system
+    assert f"{onboarding.ANALYSIS_MAX_CARDS} is a ceiling, never a target" in system
+    assert "each further distinct main feature or component" in system
     assert "never present an inference as verified" in system
     assert "explain that limitation once" in system
     assert "Python and FFmpeg unchanged" in system
@@ -55,14 +56,18 @@ def test_fake_model_receives_reader_questions_example_and_field_descriptions(tmp
     assert schema["additionalProperties"] is False
     assert schema["required"] == ["inferences"]
     cards = schema["properties"]["inferences"]
-    assert cards["maxItems"] == 6
+    assert cards["maxItems"] == onboarding.ANALYSIS_MAX_CARDS == 10
     item = cards["items"]
     assert item["additionalProperties"] is False
     assert item["required"] == ["title", "statement", "supporting_evidence_ids"]
     assert "programming knowledge" in item["properties"]["title"]["description"]
     assert "everyday sentence" in item["properties"]["statement"]["description"]
     assert item["properties"]["supporting_evidence_ids"]["minItems"] == 1
-    assert item["properties"]["supporting_evidence_ids"]["maxItems"] == 8
+    assert (
+        item["properties"]["supporting_evidence_ids"]["maxItems"]
+        == onboarding.ANALYSIS_MAX_CARD_CITATIONS
+        == 12
+    )
 
 
 @pytest.mark.parametrize(
@@ -87,7 +92,7 @@ def test_readable_card_guidance_does_not_relax_output_validation(mutation, reaso
     elif mutation == "person":
         card["statement"]["en"] = "The author led the entire project."
     else:
-        content["inferences"] = [card] * 7
+        content["inferences"] = [card] * (onboarding.ANALYSIS_MAX_CARDS + 1)
     with pytest.raises(onboarding.GuidedOnboardingError) as error:
         onboarding._parse_analysis(content, {"S1": "E_fixture"}, "Project purpose")
     assert error.value.reason == reason
@@ -104,3 +109,22 @@ def test_purpose_guidance_does_not_backfill_citations_or_add_a_new_validation_ga
         content, {"S1": "E_opening", "S2": "E_implementation"}, "Project purpose"
     )
     assert parsed.inferences[0].supporting_evidence_ids == ("E_implementation",)
+
+
+def test_card_limits_accept_the_maximum_and_reject_one_more():
+    ids = {f"S{n}": f"E_{n}" for n in range(1, onboarding.ANALYSIS_MAX_CARD_CITATIONS + 2)}
+
+    def content(cards, citations):
+        data = copy.deepcopy(_analysis_content("專案用途", "Project purpose"))
+        card = data["inferences"][0]
+        card["supporting_evidence_ids"] = list(ids)[:citations]
+        data["inferences"] = [card] * cards
+        return data
+
+    parsed = onboarding._parse_analysis(content(10, 12), ids, "Project purpose")
+    assert len(parsed.inferences) == 10
+    assert len(parsed.inferences[0].supporting_evidence_ids) == 12
+    for cards, citations in ((11, 12), (10, 13)):
+        with pytest.raises(onboarding.GuidedOnboardingError) as error:
+            onboarding._parse_analysis(content(cards, citations), ids, "Project purpose")
+        assert error.value.reason == "PROVIDER_OUTPUT_SCHEMA_INVALID"

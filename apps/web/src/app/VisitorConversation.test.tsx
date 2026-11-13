@@ -44,6 +44,35 @@ const friendlyTurn: VisitorTurn = {
 };
 
 describe("VisitorConversation", () => {
+  it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
+    "announces exactly the visible answered or unanswered status in %s",
+    (locale) => {
+      for (const status of ["complete", "unanswered"] as const) {
+        const markup = renderToStaticMarkup(
+          <VisitorConversation
+            chatAvailable
+            locale={locale}
+            onRetry={() => undefined}
+            pending={false}
+            turns={[
+              {
+                id: "result",
+                role: "assistant",
+                content: "Synthetic result",
+                process: { startedAt: 0, elapsedMs: 1000, status, stages: [] },
+              },
+            ]}
+          />,
+        );
+        expect(markup).toContain(
+          `<p class="chat-process__status" role="status" aria-live="polite">${messages[locale].processingStatus[status]}</p>`,
+        );
+        expect(messages[locale].processingStatus.unanswered).not.toBe(
+          messages[locale].processingStatus.complete,
+        );
+      }
+    },
+  );
   it.each(["zh-TW", "en"] as const)(
     "reuses the accessible retry button and its disabled rules for temporary turns in %s",
     (locale) => {
@@ -221,7 +250,7 @@ describe("VisitorConversation", () => {
         ),
       );
       expect(markup).toMatch(
-        /<button disabled="" type="button">(?:Retry this question|重試這個問題)<\/button>/,
+        /<button class="px-button px-button--secondary" disabled="" type="button">(?:Retry this question|重試這個問題)<\/button>/,
       );
     },
   );

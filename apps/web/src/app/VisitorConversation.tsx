@@ -181,6 +181,7 @@ export function VisitorConversation({
           {(turn.failed || turn.noMatchKind === "temporary") &&
             turn.retryQuestion && (
               <button
+                className="px-button px-button--secondary"
                 disabled={pending || !chatAvailable}
                 onClick={() => onRetry(turn.retryQuestion ?? "")}
                 type="button"

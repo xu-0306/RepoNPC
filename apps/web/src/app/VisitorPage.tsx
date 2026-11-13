@@ -74,6 +74,7 @@ export function VisitorPage(props: ExtendedProps) {
   const appearanceTriggerRef = useRef<HTMLButtonElement>(null);
   const appearancePanelRef = useRef<HTMLElement>(null);
   const conversationScrollRef = useRef<HTMLDivElement>(null);
+  const followingConversationRef = useRef(true);
   const scene: PublicScene | null =
     sceneOverride === undefined
       ? (profile?.character.scene ?? null)
@@ -224,6 +225,48 @@ export function VisitorPage(props: ExtendedProps) {
   }, [appearanceOpen]);
 
   useEffect(() => {
+    const scroll = conversationScrollRef.current;
+    if (!scroll) return;
+    const containers = [
+      scroll,
+      scroll.closest<HTMLElement>(".visitor-layout"),
+    ].filter((element): element is HTMLElement => element !== null);
+    const sizes = () =>
+      containers.map((element) => [element.clientWidth, element.clientHeight]);
+    let previousSizes = sizes();
+    const onScroll = () => {
+      // A resize can emit scroll before ResizeObserver; retain the pre-resize intent.
+      if (
+        sizes().some((size, index) =>
+          size.some((value, axis) => value !== previousSizes[index][axis]),
+        )
+      )
+        return;
+      followingConversationRef.current = containers.every(
+        (element) =>
+          element.scrollHeight - element.scrollTop - element.clientHeight <= 44,
+      );
+    };
+    const observer = new ResizeObserver(() => {
+      if (followingConversationRef.current) {
+        for (const element of containers)
+          element.scrollTop = element.scrollHeight;
+      }
+      previousSizes = sizes();
+    });
+    for (const element of containers) {
+      element.addEventListener("scroll", onScroll);
+      observer.observe(element);
+    }
+    return () => {
+      observer.disconnect();
+      for (const element of containers)
+        element.removeEventListener("scroll", onScroll);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!followingConversationRef.current) return;
     // On short phones the page scrolls instead of the log (visitor.css), so move both.
     const scroll = conversationScrollRef.current;
     for (const el of [scroll, scroll?.closest(".visitor-layout")]) {

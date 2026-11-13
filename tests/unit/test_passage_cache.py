@@ -115,6 +115,54 @@ def test_oldest_entries_are_evicted_to_capacity(tmp_path: Path) -> None:
     assert provider.calls[-1] == ["second"]
 
 
+def test_eviction_does_not_scan_entries_while_under_capacity(tmp_path: Path) -> None:
+    provider = Provider()
+    cache = PassageVectorCache(tmp_path)
+    cache.embed_passages(provider, [f"passage {index}" for index in range(60)])
+
+    stops = [0]
+
+    def count_stop() -> None:
+        stops[0] += 1
+
+    cache.embed_passages(provider, ["one more passage"], check_stopped=count_stop)
+
+    # A full pass would call check_stopped once per cached entry (61 here).
+    assert stops[0] < 10
+    assert len(_cache_files(tmp_path)) == 61
+
+
+def test_total_bytes_skips_an_entry_deleted_mid_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    cache = PassageVectorCache(tmp_path)
+    cache.embed_passages(Provider(), ["first", "second"])
+    expected = sum(path.stat().st_size for path in _cache_files(tmp_path))
+    real_scandir = os.scandir
+
+    class Vanished:
+        name = "0" * 64 + ".json"
+
+        def stat(self) -> os.stat_result:
+            raise FileNotFoundError
+
+    class Scan:
+        def __init__(self, path: Path) -> None:
+            self._scan = real_scandir(path)
+
+        def __enter__(self) -> list[Any]:
+            return [*self._scan.__enter__(), Vanished()]
+
+        def __exit__(self, *exc: Any) -> None:
+            self._scan.__exit__(*exc)
+
+    monkeypatch.setattr("reponpc.indexing.passage_cache.os.scandir", Scan)
+
+    assert cache._total_bytes() == expected
+
+
 @pytest.mark.parametrize(
     "output",
     [

@@ -216,7 +216,7 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("octocat/demo");
     expect(markup).toContain("Embedding");
     expect(markup).toContain("Needs explicit retry confirmation");
-    expect(markup).toContain("This repository needs attention.");
+    expect(markup).toContain("This project needs attention.");
   });
 
   it("keeps pause and cancel independently available while a pause request is pending", () => {

@@ -110,10 +110,13 @@ ANALYSIS_RETRIEVAL_QUESTIONS = (
 ANALYSIS_CANDIDATES_PER_QUERY = 20
 # A cache safety ceiling, not a packing target; the full request budget decides what fits.
 ANALYSIS_CONTEXT_RECORDS = 200
+# Card limits (ADR-094): the old 6 cards / 8 citations capped feature coverage.
+ANALYSIS_MAX_CARDS = 10
+ANALYSIS_MAX_CARD_CITATIONS = 12
 ANALYSIS_OVERVIEW_MAX_COST = 1024
 ANALYSIS_OVERVIEW_BUDGET_DIVISOR = 16
 ANALYSIS_BREADTH_FILES = 8
-ANALYSIS_PROMPT_VERSION = "onboarding-prompt-v10-breadth-first-budget"
+ANALYSIS_PROMPT_VERSION = "onboarding-prompt-v12-card-limits"
 ANALYSIS_CARD_GUIDANCE = (
     "Write cards for recruiters and HR readers with no programming background. "
     "Each card answers one reader question, in this order when supported: "
@@ -133,8 +136,12 @@ ANALYSIS_CARD_GUIDANCE = (
     "Start each statement with one everyday sentence, then add useful technical detail. "
     "Use a reader question or a plain headline as the title. Keep widely known technology "
     "names such as Python and FFmpeg unchanged. Internal symbols and technical concepts "
-    "cannot be the explanation itself. Write fewer cards when evidence is missing; "
-    "six is a ceiling, never a target. For consequential uncertainty, explain that limitation "
+    "cannot be the explanation itself. Write fewer cards when evidence is missing. "
+    "After those four, give each further distinct main feature or component that the "
+    "evidence shows its own card, so a project with many features is not squeezed into a "
+    "few cards. "
+    f"{ANALYSIS_MAX_CARDS} is a ceiling, never a target. "
+    "For consequential uncertainty, explain that limitation "
     "once, and never present an inference as verified. Avoid repeated generic disclaimers. "
     "Apply the same style and supported facts in every requested language. "
     "The paired bad/good example supplies style only, no repository facts."
@@ -152,7 +159,7 @@ ANALYSIS_CARD_EXAMPLE = {
         ),
     },
 }
-ANALYSIS_OUTPUT_SCHEMA_VERSION = "analysis-schema-v4"
+ANALYSIS_OUTPUT_SCHEMA_VERSION = "analysis-schema-v5"
 ANALYSIS_VALIDATION_VERSION = "validation-v2"
 ANALYSIS_OUTPUT_POLICY_VERSION = "analysis-output-policy-v3-overflow-halving"
 ANALYSIS_TOKEN_ESTIMATOR_VERSION = "estimated-tokens-v3"
@@ -478,7 +485,9 @@ class LocalizedTitle(LocalizedSuggestion):
 class AnalysisInference(_StrictModel):
     title: LocalizedTitle
     statement: LocalizedSuggestion
-    supporting_evidence_ids: tuple[str, ...] = Field(min_length=1, max_length=8)
+    supporting_evidence_ids: tuple[str, ...] = Field(
+        min_length=1, max_length=ANALYSIS_MAX_CARD_CITATIONS
+    )
 
     @model_validator(mode="after")
     def analysis_languages(self) -> AnalysisInference:
@@ -488,7 +497,7 @@ class AnalysisInference(_StrictModel):
 
 
 class AnalysisEnvelope(_StrictModel):
-    inferences: tuple[AnalysisInference, ...] = Field(max_length=6)
+    inferences: tuple[AnalysisInference, ...] = Field(max_length=ANALYSIS_MAX_CARDS)
 
 
 class SuggestedClaim(_StrictModel):
@@ -537,7 +546,7 @@ class ContributionAnalysis(_StrictModel):
     topics: tuple[Annotated[str, Field(min_length=1, max_length=64)], ...] = Field(
         default=(), max_length=20
     )
-    inferences: tuple[ContributionInference, ...] = Field(default=(), max_length=6)
+    inferences: tuple[ContributionInference, ...] = Field(default=(), max_length=ANALYSIS_MAX_CARDS)
 
 
 class LocalizedTag(LocalizedSuggestion):
@@ -2084,11 +2093,13 @@ def _analysis_messages(
             "do not prove that a feature or dependency is active. "
             "Return exactly one JSON object and nothing else: no Markdown, code fence, preface, "
             "commentary, or trailing text. The only top-level property is `inferences`, an array "
-            "of at most 6 objects. Each object has exactly `title`, `statement`, and "
+            f"of at most {ANALYSIS_MAX_CARDS} objects. Each object has exactly `title`, "
+            "`statement`, and "
             "`supporting_evidence_ids`. `title` and `statement` each have exactly the non-empty "
             f"string properties {properties}. `title` is a reader question or plain headline: "
             f"{title_limits}. Write {writing}; keep code identifiers and file "
-            "names unchanged. `supporting_evidence_ids` contains 1 to 8 IDs copied verbatim "
+            "names unchanged. `supporting_evidence_ids` contains 1 to "
+            f"{ANALYSIS_MAX_CARD_CITATIONS} IDs copied verbatim "
             "from the server-owned allowlist. Do not add properties. "
             f"ALLOWED_EVIDENCE_IDS={allowed_ids_json}. VALID_JSON_EXAMPLE={example}",
         ),
@@ -2359,7 +2370,7 @@ def _analysis_response_schema(source_ids: Sequence[str]) -> dict[str, Any]:
         "properties": {
             "inferences": {
                 "type": "array",
-                "maxItems": 6,
+                "maxItems": ANALYSIS_MAX_CARDS,
                 "items": {
                     "type": "object",
                     "additionalProperties": False,
@@ -2377,7 +2388,7 @@ def _analysis_response_schema(source_ids: Sequence[str]) -> dict[str, Any]:
                         "supporting_evidence_ids": {
                             "type": "array",
                             "minItems": 1,
-                            "maxItems": 8,
+                            "maxItems": ANALYSIS_MAX_CARD_CITATIONS,
                             "items": {"type": "string", "enum": list(source_ids)},
                         },
                     },

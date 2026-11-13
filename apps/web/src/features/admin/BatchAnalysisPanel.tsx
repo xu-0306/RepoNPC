@@ -298,22 +298,22 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     eyebrow: "受控批次作業",
     title: "批次分析",
     description:
-      "伺服器會依照容量與 GitHub 限制處理已確認的公開 repositories；進度不會揭露憑證、請求內容或來源資料。",
+      "伺服器會依照容量與 GitHub 限制處理已確認的公開專案；進度不會揭露憑證、請求內容或來源資料。",
     preflightHeading: "分析前檢查",
-    preflightIdle: "確認 repository 選擇後，即可建立分析前檢查。",
+    preflightIdle: "確認專案選擇後，即可建立分析前檢查。",
     preflightLoading:
-      "正在檢查匿名 GitHub REST 配額、快取、容量與 provider 狀態。",
+      "正在檢查匿名 GitHub REST 配額、快取、容量與分析用的模型狀態。",
     preflightReady: "分析前檢查已完成，可以建立批次。",
     preflightForBatch: "這份檢查對應目前批次；開始下一批前請重新檢查。",
     preflightExpired: "分析前檢查已過期，請重新檢查。",
     preflightBlocked: "分析前檢查已封鎖；請先處理下列項目。",
     preflightFailed: "分析前檢查未完成。請重新檢查後再建立批次。",
-    repositories: "已選 repositories",
+    repositories: "已選專案",
     cachePrediction: "預測快取命中",
     rateBudget: "GitHub 配額",
-    provider: "模型 provider",
-    concurrency: "預計並行數",
-    maxGenerationAttempts: "每個 repository 的最多生成次數",
+    provider: "分析用的模型",
+    concurrency: "同時分析的專案數",
+    maxGenerationAttempts: "每個專案最多嘗試次數",
     estimate: "預估時間",
     noEstimate: "目前無法提供預估時間",
     notReported: "伺服器尚未回報",
@@ -321,7 +321,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       ({ low: "信心低", medium: "信心中等", high: "信心高" })[confidence],
     blocker: ({ kind, slug }) =>
       ({
-        provider_unavailable: "模型 provider 尚未就緒，無法開始分析。",
+        provider_unavailable: "分析用的模型還沒準備好，無法開始分析。",
         rate_limited: `${githubRateLimitLabel("zh-TW")}；請依重試時間再試。`,
         github_unavailable: "GitHub 暫時無法使用，請稍後重新檢查。",
         selection_changed: `${slug} 的選擇已變更，請重新檢查`,
@@ -329,7 +329,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         not_found: `${slug} 不存在或無法存取`,
         empty_repository:
           "這個 GitHub repository 是空專案，沒有內容可以分析。請改選其他專案。",
-        no_repositories: "請至少選擇一個公開 repository。",
+        no_repositories: "請至少選擇一個公開專案。",
       })[kind],
     rateStatus: (status) =>
       ({ available: "可使用", limited: "暫時受限", exhausted: "已用盡" })[
@@ -366,7 +366,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       `批次進度：已處理 ${announcement.processedItems}/${announcement.totalItems}。`,
     elapsed: "已耗時間",
     remaining: "預估剩餘時間",
-    effectiveConcurrency: "有效並行數",
+    effectiveConcurrency: "實際同時分析的專案數",
     serverConcurrency: "伺服器上限",
     completed: "已完成",
     processed: "已處理",
@@ -374,7 +374,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     attention: "待確認",
     cancelled: "已取消",
     active: "進行中",
-    repositoryHeading: "各 repository 的進度",
+    repositoryHeading: "各專案的進度",
     stage: "階段",
     activeTime: "有效執行時間",
     executionBudget: "安全上限",
@@ -423,7 +423,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         ANALYSIS_IDEMPOTENCY_CONFLICT:
           "這個操作識別碼已用於不同內容；請重新讀取目前狀態後再送出新操作。",
       })[code] ?? null,
-    repositoryFailed: "此 repository 需要處理。",
+    repositoryFailed: "此專案需要處理。",
     repositoryErrorCode: "錯誤代碼",
     repositoryErrorReason: "失敗原因",
     failureStage: "失敗階段",
@@ -434,12 +434,11 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     eyebrow: "Bounded batch work",
     title: "Batch analysis",
     description:
-      "The server processes confirmed public repositories within capacity and GitHub limits. Progress never exposes credentials, request bodies, or source data.",
+      "The server processes confirmed public projects within capacity and GitHub limits. Progress never exposes credentials, request bodies, or source data.",
     preflightHeading: "Analysis preflight",
-    preflightIdle:
-      "Create a preflight after confirming the repository selection.",
+    preflightIdle: "Create a preflight after confirming the project selection.",
     preflightLoading:
-      "Checking anonymous GitHub capacity, cache, and provider readiness.",
+      "Checking anonymous GitHub capacity, cache, and analysis model readiness.",
     preflightReady: "Preflight is complete. The batch can be created.",
     preflightForBatch:
       "This check belongs to the current batch; check again before starting a new one.",
@@ -447,12 +446,12 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     preflightBlocked: "Preflight is blocked. Resolve the items below first.",
     preflightFailed:
       "Preflight did not complete. Check status again before creating a batch.",
-    repositories: "Selected repositories",
+    repositories: "Selected projects",
     cachePrediction: "Predicted cache hits",
     rateBudget: "Anonymous GitHub REST budget",
-    provider: "Model provider",
-    concurrency: "Planned concurrency",
-    maxGenerationAttempts: "Maximum generations per repository",
+    provider: "Analysis model",
+    concurrency: "Projects analyzed at once",
+    maxGenerationAttempts: "Most tries per project",
     estimate: "Estimated duration",
     noEstimate: "An estimate is not available yet",
     notReported: "Not reported by the server",
@@ -465,7 +464,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     blocker: ({ kind, slug }) =>
       ({
         provider_unavailable:
-          "The model provider is not ready, so analysis cannot begin.",
+          "The analysis model is not ready, so analysis cannot begin.",
         rate_limited: `${githubRateLimitLabel("en")}. Try again after its retry window.`,
         github_unavailable:
           "GitHub is temporarily unavailable. Run preflight again later.",
@@ -474,7 +473,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         not_found: `${slug} was not found or is inaccessible`,
         empty_repository:
           "This GitHub repository is an empty project, so there is nothing to analyze. Choose another project.",
-        no_repositories: "Select at least one public repository.",
+        no_repositories: "Select at least one public project.",
       })[kind],
     rateStatus: (status) =>
       ({
@@ -516,7 +515,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       `Batch progress: ${announcement.processedItems} of ${announcement.totalItems} processed.`,
     elapsed: "Elapsed",
     remaining: "Estimated remaining",
-    effectiveConcurrency: "Effective concurrency",
+    effectiveConcurrency: "Projects analyzed at once (in effect)",
     serverConcurrency: "Server limit",
     completed: "Complete",
     processed: "Processed",
@@ -524,7 +523,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     attention: "Needs confirmation",
     cancelled: "Cancelled",
     active: "Active",
-    repositoryHeading: "Repository progress",
+    repositoryHeading: "Project progress",
     stage: "Stage",
     activeTime: "Active execution",
     executionBudget: "Safety ceiling",
@@ -577,7 +576,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         ANALYSIS_IDEMPOTENCY_CONFLICT:
           "This operation identifier was already used for different content. Reload the current state before submitting a new operation.",
       })[code] ?? null,
-    repositoryFailed: "This repository needs attention.",
+    repositoryFailed: "This project needs attention.",
     repositoryErrorCode: "Error code",
     repositoryErrorReason: "Failure reason",
     failureStage: "Failure stage",
@@ -1426,15 +1425,15 @@ function repositoryErrorMessage(
       CONFIG_INVALID: "來源、索引或模型 context 設定無法支援此次分析。",
       PROVIDER_ERROR: "聊天模型呼叫或回傳內容驗證失敗。",
       PROVIDER_TIMEOUT: "模型服務在此階段的無活動期限內沒有回應。",
-      ANALYSIS_TIMEOUT: "此 repository 已達整體分析安全上限。",
+      ANALYSIS_TIMEOUT: "此專案已達整體分析安全上限。",
       ANALYSIS_GENERATION_ATTEMPTS_EXHAUSTED:
-        "此 repository 本輪可用的模型嘗試次數已用盡。",
+        "此專案本輪可用的模型嘗試次數已用盡。",
       ARCHIVE_TOO_LARGE:
         "Repository 封存檔超過目前設定的總大小或項目數安全上限。",
-      ARCHIVE_INVALID: "GitHub 回傳的 repository 封存檔無法解析。",
+      ARCHIVE_INVALID: "GitHub 回傳的專案封存檔無法解析。",
       ARCHIVE_UNSAFE: "Repository 封存檔包含不安全的路徑或項目類型。",
       MODEL_UNAVAILABLE: "分析所需的模型目前無法使用。",
-      GITHUB_ERROR: "無法從 GitHub 取得此 repository。",
+      GITHUB_ERROR: "無法從 GitHub 取得此專案。",
       EMPTY_REPOSITORY:
         "這個 GitHub repository 是空專案，沒有內容可以分析。請改選其他專案。",
       GITHUB_TIMEOUT: "GitHub 在設定的無活動期限內沒有傳回資料。",
@@ -1442,7 +1441,7 @@ function repositoryErrorMessage(
       RATE_LIMITED: "模型服務目前限制新的請求。",
       CONCURRENCY_LIMIT: "分析並行容量目前已滿。",
       SERVICE_NOT_READY: "分析服務尚未就緒。",
-      NOT_FOUND: "此 repository 不存在或目前無法存取。",
+      NOT_FOUND: "此專案不存在或目前無法存取。",
       VALIDATION_ERROR: "分析輸入未通過驗證。",
       GENERATION_DISPATCHED_INTERRUPTED:
         "聊天模型請求送出後中斷，需要明確確認才能重試。",
@@ -1457,18 +1456,18 @@ function repositoryErrorMessage(
       PROVIDER_TIMEOUT:
         "The model service did not respond within this stage's inactivity timeout.",
       ANALYSIS_TIMEOUT:
-        "This repository reached the overall analysis safety ceiling.",
+        "This project reached the overall analysis safety ceiling.",
       ANALYSIS_GENERATION_ATTEMPTS_EXHAUSTED:
-        "This repository exhausted its model attempts for the current round.",
+        "This project exhausted its model attempts for the current round.",
       ARCHIVE_TOO_LARGE:
-        "The repository archive exceeded the configured total-size or entry-count safety ceiling.",
+        "The project archive exceeded the configured total-size or entry-count safety ceiling.",
       ARCHIVE_INVALID:
-        "The repository archive returned by GitHub could not be parsed.",
+        "The project archive returned by GitHub could not be parsed.",
       ARCHIVE_UNSAFE:
-        "The repository archive contains an unsafe path or entry type.",
+        "The project archive contains an unsafe path or entry type.",
       MODEL_UNAVAILABLE:
         "A model required for analysis is currently unavailable.",
-      GITHUB_ERROR: "RepoNPC could not retrieve this repository from GitHub.",
+      GITHUB_ERROR: "RepoNPC could not retrieve this project from GitHub.",
       EMPTY_REPOSITORY:
         "This GitHub repository is an empty project, so there is nothing to analyze. Choose another project.",
       GITHUB_TIMEOUT:
@@ -1477,7 +1476,7 @@ function repositoryErrorMessage(
       RATE_LIMITED: "The model service is currently limiting new requests.",
       CONCURRENCY_LIMIT: "Analysis concurrency is currently full.",
       SERVICE_NOT_READY: "The analysis service is not ready.",
-      NOT_FOUND: "This repository does not exist or is currently inaccessible.",
+      NOT_FOUND: "This project does not exist or is currently inaccessible.",
       VALIDATION_ERROR: "The analysis input did not pass validation.",
       GENERATION_DISPATCHED_INTERRUPTED:
         "The chat-model request was interrupted after dispatch and requires explicit confirmation before retrying.",

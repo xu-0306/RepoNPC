@@ -687,6 +687,11 @@ html[data-visitor-mode="dark"]
   min-block-size: 24px;
 }
 
+.visitor-page .chat-process__details > summary {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+}
+
 .visitor-page .citations ul,
 .visitor-page .chat-process__details ol {
   display: grid;

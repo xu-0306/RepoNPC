@@ -1338,3 +1338,34 @@ describe("guided draft recovery", () => {
     },
   );
 });
+
+it.each(["manual", "model"] as const)(
+  "preserves %s proposal origin through edits and still removes confirmation",
+  (source) => {
+    const current = {
+      ...selectedState(),
+      step: "contributions" as const,
+      selectionConfirmed: true,
+      repositories: selectedState().repositories.map((repository) => ({
+        ...repository,
+        ownerStatement: "Owner statement",
+        proposalSource: source,
+        proposal,
+        confirmedContribution: {
+          ...proposal,
+          evidence_class: "OWNER_ASSERTION" as const,
+        },
+      })),
+    };
+    const edited = guidedOnboardingReducer(current, {
+      type: "SET_CONTRIBUTION_PROPOSAL",
+      slug: metadata.slug,
+      originalStatement: "Owner statement",
+      source,
+      proposal: { ...proposal, role: { ...proposal.role, en: "Edited role" } },
+    });
+    expect(edited.repositories[0].proposalSource).toBe(source);
+    expect(edited.repositories[0].confirmedContribution).toBeNull();
+    expect(edited.repositories[0].proposal?.role.en).toBe("Edited role");
+  },
+);

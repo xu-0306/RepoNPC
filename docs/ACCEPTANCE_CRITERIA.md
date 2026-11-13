@@ -1548,3 +1548,11 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - Because 60 binds, an independent fixed 200 limits candidates, actual facts and cached facts. Accept 200 valid facts and reject 201; source enums/contiguous IDs contain only packed records through S200. Preserve the three questions, twenty candidates per query, source ordering, whole coordinates, six-card and eight-supporting-ID limits. AC-109's eight-file/default-context and ASCII coverage assertions remain in force.
 - New estimated-token/output-policy identities reject old results. Changing only effective analysis window invalidates preview plans and validated-result key/metadata, while derived-index/passages stay reusable. A result under the unchanged new window subsequently hits normally, and switching back can reuse its own separately keyed result. Do not add a migration or rewrite confirmed owner text.
 - **Verification:** `test_analysis_record_ceiling.py`, `test_analysis_budget_cache.py`, `test_batch_execution.py`, `test_batches.py`, existing breadth/vector-reuse suites, and capacity/live artifacts reported separately.
+
+### AC-115 - Analysis cards allow ten cards and twelve citations each
+
+**Maps to:** FR-006/009/010, NFR-003/014, ADR-094 (2026-11-13).
+
+- The analysis response schema, prompt text, envelope validation, cached-result validation and the `contributions/suggest` `analysis.inferences` input all use the same limits: at most 10 cards, 1 to 12 supporting evidence IDs per card. Ten cards and twelve IDs are accepted; eleven cards or thirteen IDs are rejected on every path.
+- Old validated results (prompt v10, schema v4) are not reused; a result under the new versions hits normally.
+- **Verification:** `test_analysis_card_style.py`, `test_analysis_cache_reuse.py`, batch execution cache validation tests, plus one real analysis run reported separately (cards valid, no `PROVIDER_OUTPUT_LIMIT_REACHED`).

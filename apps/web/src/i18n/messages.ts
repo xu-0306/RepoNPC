@@ -66,6 +66,7 @@ const catalogs = {
     processedFor: (duration: string) => `處理了 ${duration}`,
     processingStatus: {
       complete: "回答完成",
+      unanswered: "這次沒有答出來",
       failed: "這次回答未完成",
       cancelled: "已停止處理",
     },
@@ -178,6 +179,7 @@ const catalogs = {
     processedFor: (duration: string) => `处理了 ${duration}`,
     processingStatus: {
       complete: "回答完成",
+      unanswered: "这次没有答出来",
       failed: "这次回答未完成",
       cancelled: "已停止处理",
     },
@@ -293,6 +295,7 @@ const catalogs = {
     processedFor: (duration: string) => `Processed for ${duration}`,
     processingStatus: {
       complete: "Answer complete",
+      unanswered: "No answer this time",
       failed: "This answer could not be completed",
       cancelled: "Processing stopped",
     },

@@ -777,7 +777,7 @@ def test_analysis_prompt_enforces_exact_json_contract_and_server_owned_ids() -> 
     assert statements["en"] == {"type": "string", "minLength": 1, "maxLength": 2000}
     assert evidence_ids["items"] == {"type": "string", "enum": ["S1", "S2"]}
     assert evidence_ids["minItems"] == 1
-    assert evidence_ids["maxItems"] == 8
+    assert evidence_ids["maxItems"] == 12
     assert inference["required"] == ["title", "statement", "supporting_evidence_ids"]
     titles = inference["properties"]["title"]["properties"]
     assert titles["zh-TW"] == {"type": "string", "minLength": 1, "maxLength": 24}

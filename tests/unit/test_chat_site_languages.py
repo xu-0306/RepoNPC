@@ -30,7 +30,7 @@ def test_site_policy_order_and_prompt_language(tag):
     assert answers._policy_locales(tag, site) == expected
     assert answers._policy_locales(tag, (tag,)) == tuple(dict.fromkeys((tag, "en")))
     for system_role in (True, False):
-        messages = _provider_messages("Python?", tag, (), "", system_role=system_role)
+        messages = _provider_messages("Python?", tag, (), "", (), system_role=system_role)
         assert f"Respond in {english_name(tag)}." in messages[0].content
 
 

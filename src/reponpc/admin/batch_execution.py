@@ -24,6 +24,8 @@ from reponpc.admin.batch_runtime import BatchRuntimeError, BatchRuntimeStore, Cl
 from reponpc.admin.batches import BatchExecutionError, BatchStageGates
 from reponpc.admin.onboarding import (
     ANALYSIS_CONTEXT_RECORDS,
+    ANALYSIS_MAX_CARD_CITATIONS,
+    ANALYSIS_MAX_CARDS,
     ANALYSIS_MAX_OUTPUT_TOKENS,
     ANALYSIS_OUTPUT_POLICY_VERSION,
     ANALYSIS_OUTPUT_SCHEMA_VERSION,
@@ -367,7 +369,7 @@ def _parse_cached_payload(
         if normalized_fact is None:
             return None
         normalized_facts.append(normalized_fact)
-    if not isinstance(inferences, list) or len(inferences) > 6:
+    if not isinstance(inferences, list) or len(inferences) > ANALYSIS_MAX_CARDS:
         return None
     normalized_inferences: list[dict[str, object]] = []
     for inference in inferences:
@@ -486,7 +488,7 @@ def _valid_cached_inference(value: object) -> dict[str, object] | None:
         return None
     if (
         not isinstance(evidence_ids, list)
-        or not 1 <= len(evidence_ids) <= 8
+        or not 1 <= len(evidence_ids) <= ANALYSIS_MAX_CARD_CITATIONS
         or not all(
             isinstance(evidence_id, str) and EVIDENCE_ID_RE.fullmatch(evidence_id)
             for evidence_id in evidence_ids

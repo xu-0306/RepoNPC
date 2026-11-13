@@ -6,10 +6,11 @@ import snapshot from "./zhCnCatalog.snapshot.json";
 
 describe("visitor catalogs", () => {
   it("keeps the generated catalog and its source at the converter snapshot", () => {
-    expect(source.match(/^ {2}"zh-TW": \{\n.*?^ {2}\},\n/ms)?.[0]).toBe(
+    const catalogSource = source.replaceAll("\r\n", "\n");
+    expect(catalogSource.match(/^ {2}"zh-TW": \{\n.*?^ {2}\},\n/ms)?.[0]).toBe(
       snapshot.source,
     );
-    expect(source.match(/^ {2}"zh-CN": \{\n.*?^ {2}\},\n/ms)?.[0]).toBe(
+    expect(catalogSource.match(/^ {2}"zh-CN": \{\n.*?^ {2}\},\n/ms)?.[0]).toBe(
       snapshot.generated,
     );
     expect(source).toContain("// generated, do not edit");

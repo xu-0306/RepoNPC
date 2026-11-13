@@ -278,6 +278,7 @@ export type GuidedOnboardingAction =
       slug: string;
       originalStatement: string;
       proposal: ContributionProposal;
+      source?: "manual" | "model";
     }
   | {
       type: "CONFIRM_CONTRIBUTION";
@@ -799,7 +800,7 @@ export function guidedOnboardingReducer(
         return {
           ...repository,
           proposal: cloneProposal(action.proposal),
-          proposalSource: "model",
+          proposalSource: action.source ?? "model",
           newAnalysisAvailable: false,
           previousContribution: repository.confirmedContribution
             ? cloneProposal(repository.confirmedContribution)
