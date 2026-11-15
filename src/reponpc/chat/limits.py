@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import sqlite3
 import threading
 import time
@@ -12,6 +13,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
+from reponpc.providers.contracts import ProviderUsage
+from reponpc.runtime.chat_usage import read_settings
 from reponpc.runtime.database import RuntimeDatabase, RuntimeDatabaseError
 
 
@@ -133,6 +136,8 @@ class ChatLimits:
         daily_budget: int,
         global_concurrency: int,
         provider_lane_weights: Mapping[ProviderLane | str, int] | None = None,
+        input_cost_per_million: float | None = None,
+        output_cost_per_million: float | None = None,
     ) -> None:
         if len(ip_hash_key) < 16:
             raise ValueError("IP hash key must contain at least 128 bits")
@@ -142,11 +147,20 @@ class ChatLimits:
         self._database = database
         self._key = bytes(ip_hash_key)
         self._rate = requests_per_minute
+        # The environment value is the global ceiling until the owner sets one
+        # in the admin page; the env prices are the fallback for unset prices.
         self._daily = daily_budget
+        self._env_prices = (input_cost_per_million, output_cost_per_million)
         self._provider_permits = _ProviderPermitScheduler(
             capacity=global_concurrency,
             weights=_provider_lane_weights(provider_lane_weights),
         )
+
+    @property
+    def environment_defaults(self) -> tuple[int, float | None, float | None]:
+        """Global ceiling and prices used until the owner sets their own."""
+
+        return self._daily, self._env_prices[0], self._env_prices[1]
 
     def acquire(self, client_ip: str | None, *, now: datetime | None = None) -> ChatPermit:
         """Legacy public-chat admission plus one provider permit.
@@ -203,15 +217,70 @@ class ChatLimits:
             timeout_seconds=float(timeout_seconds),
         )
 
+    def record_usage(self, usage: ProviderUsage | None, *, now: datetime | None = None) -> None:
+        """Add provider-reported tokens to today's row; never estimates.
+
+        The cost is added only when both prices are known, using the price in
+        force now, so a later price change does not rewrite earlier days. One
+        million tokens at a price per million is exactly that many micro-units.
+        """
+
+        if usage is None or (usage.input_tokens is None and usage.output_tokens is None):
+            return
+        input_tokens = usage.input_tokens or 0
+        output_tokens = usage.output_tokens or 0
+        usage_date = (now or datetime.now(UTC)).astimezone(UTC).date().isoformat()
+        try:
+            with self._database.connection() as connection:
+                settings = read_settings(connection)
+                input_price = (
+                    self._env_prices[0]
+                    if settings.input_price_per_million is None
+                    else settings.input_price_per_million
+                )
+                output_price = (
+                    self._env_prices[1]
+                    if settings.output_price_per_million is None
+                    else settings.output_price_per_million
+                )
+                cost = (
+                    None
+                    if input_price is None or output_price is None
+                    else round(input_tokens * input_price + output_tokens * output_price)
+                )
+                connection.execute(
+                    "UPDATE daily_usage SET usage_reported_count = usage_reported_count + 1, "
+                    "input_token_count = COALESCE(input_token_count, 0) + ?, "
+                    "output_token_count = COALESCE(output_token_count, 0) + ?, "
+                    "estimated_cost_micros = CASE WHEN ? IS NULL THEN estimated_cost_micros "
+                    "ELSE COALESCE(estimated_cost_micros, 0) + ? END WHERE usage_date = ?",
+                    (input_tokens, output_tokens, cost, cost, usage_date),
+                )
+        except sqlite3.Error as exc:
+            raise RuntimeDatabaseError("runtime_chat_limit_failed") from exc
+
     def _consume_persistent_limits(self, client_ip: str | None, instant: datetime) -> None:
         ip_hmac = (
             hmac.new(self._key, client_ip.encode(), hashlib.sha256).hexdigest()
             if client_ip is not None
             else None
         )
+        # Only a real, non-loopback address tells visitors apart. Aggregate
+        # gateway mode, loopback peers and "unknown" have no visitor identity,
+        # so only the global ceiling protects those requests.
+        visitor_hmac = ip_hmac if _is_visitor_ip(client_ip) else None
         bucket_start = instant.replace(second=0, microsecond=0)
         bucket_end = bucket_start + timedelta(minutes=1)
         usage_date = instant.date().isoformat()
+        seconds_to_next_day = max(
+            1,
+            int(
+                (
+                    (instant + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+                    - instant
+                ).total_seconds()
+            ),
+        )
         with self._database.connection() as connection:
             try:
                 connection.execute("BEGIN IMMEDIATE")
@@ -229,18 +298,35 @@ class ChatLimits:
                     raise ChatLimitError(
                         "RATE_LIMITED", max(1, int((bucket_end - instant).total_seconds()))
                     )
+                settings = read_settings(connection)
+                if visitor_hmac is not None:
+                    visitor_row = connection.execute(
+                        "SELECT accepted_count FROM visitor_daily_usage "
+                        "WHERE usage_date = ? AND ip_hmac = ?",
+                        (usage_date, visitor_hmac),
+                    ).fetchone()
+                    if visitor_row is not None and int(visitor_row[0]) >= (
+                        settings.visitor_daily_limit
+                    ):
+                        raise ChatLimitError("VISITOR_DAILY_LIMIT", seconds_to_next_day)
                 usage_row = connection.execute(
                     "SELECT accepted_count FROM daily_usage WHERE usage_date = ?",
                     (usage_date,),
                 ).fetchone()
                 accepted = 0 if usage_row is None else int(usage_row[0])
-                if accepted >= self._daily:
-                    tomorrow = (instant + timedelta(days=1)).replace(
-                        hour=0, minute=0, second=0, microsecond=0
+                ceiling = settings.global_daily_ceiling or self._daily
+                if accepted >= ceiling:
+                    raise ChatLimitError("DAILY_BUDGET_EXHAUSTED", seconds_to_next_day)
+                if visitor_hmac is not None:
+                    connection.execute(
+                        "INSERT INTO visitor_daily_usage(usage_date, ip_hmac, accepted_count) "
+                        "VALUES (?, ?, 1) ON CONFLICT(usage_date, ip_hmac) DO UPDATE SET "
+                        "accepted_count = accepted_count + 1",
+                        (usage_date, visitor_hmac),
                     )
-                    raise ChatLimitError(
-                        "DAILY_BUDGET_EXHAUSTED",
-                        max(1, int((tomorrow - instant).total_seconds())),
+                    connection.execute(
+                        "DELETE FROM visitor_daily_usage WHERE usage_date < ?",
+                        ((instant.date() - timedelta(days=1)).isoformat(),),
                     )
                 if ip_hmac is not None:
                     connection.execute(
@@ -280,6 +366,18 @@ class ChatLimits:
                 if connection.in_transaction:
                     connection.execute("ROLLBACK")
                 raise RuntimeDatabaseError("runtime_chat_limit_failed") from exc
+
+
+def _is_visitor_ip(client_ip: str | None) -> bool:
+    if not client_ip:
+        return False
+    try:
+        address = ipaddress.ip_address(client_ip)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return not (address.is_loopback or address.is_unspecified)
 
 
 def _provider_lane_weights(

@@ -804,6 +804,7 @@ def _public_chat_message(locale: str, code: str) -> str:
             "provider_error": "模型服務暫時失敗。",
             "rate_limited": "請稍後再試。",
             "daily_budget_exhausted": "今日聊天額度已用完。",
+            "visitor_daily_limit": "你今天的提問次數已達上限。請明天再試。",
             "concurrency_limit": "目前聊天使用量已滿。請稍後再試。",
         },
         "en": {
@@ -812,6 +813,9 @@ def _public_chat_message(locale: str, code: str) -> str:
             "provider_error": "The model service failed safely.",
             "rate_limited": "Please try again later.",
             "daily_budget_exhausted": "Today's chat budget is exhausted.",
+            "visitor_daily_limit": (
+                "You have reached today's question limit. Please try again tomorrow."
+            ),
             "concurrency_limit": "Chat capacity is currently full. Please try again later.",
         },
     }

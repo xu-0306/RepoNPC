@@ -201,6 +201,31 @@ export async function requestPortfolioChat(
  * Public output is already validated by the backend; these checks detect an
  * incomplete/failed transport, not a second model or citation-validation step.
  */
+export class ChatDeliveryError extends Error {
+  constructor(readonly code: string) {
+    super("chat delivery failed");
+  }
+}
+
+/** The visitor copy for a failed answer: the two daily limits get their own text. */
+export function chatFailureCopyKey(
+  error: unknown,
+): "genericError" | "visitorLimit" | "dailyBudget" {
+  const code = error instanceof ChatDeliveryError ? error.code : "";
+  if (code === "VISITOR_DAILY_LIMIT") return "visitorLimit";
+  if (code === "DAILY_BUDGET_EXHAUSTED") return "dailyBudget";
+  return "genericError";
+}
+
+function errorEventCode(data: Record<string, unknown>): string {
+  const error = data.error;
+  const code =
+    typeof error === "object" && error !== null
+      ? (error as { code?: unknown }).code
+      : undefined;
+  return typeof code === "string" ? code : "";
+}
+
 export async function collectValidatedReply(
   stream: ReadableStream<Uint8Array>,
   onEvent: (event: SseEvent) => void = () => undefined,
@@ -211,7 +236,8 @@ export async function collectValidatedReply(
   let summaryCharacters = 0;
   let summaryParagraphs = 0;
   await consumeSse(stream, (event) => {
-    if (event.name === "error") throw new Error("chat delivery failed");
+    if (event.name === "error")
+      throw new ChatDeliveryError(errorEventCode(event.data));
     if (completed) throw new Error("chat event after completion");
     if (event.name === "progress") {
       if (deliveryStarted) throw new Error("progress after answer delivery");

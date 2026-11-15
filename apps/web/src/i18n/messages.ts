@@ -50,6 +50,8 @@ const catalogs = {
       "這個問題沒有足夠接近的已核准問答。可以試試這些建議問題。",
     offlineFaqNoMatchWithoutSuggestions: "這個問題沒有足夠接近的已核准問答。",
     genericError: "目前無法完成回答，請稍後再試。",
+    visitorLimit: "你今天的提問次數已達上限。請明天再試。",
+    dailyBudget: "今天的聊天額度已用完。請明天再試。",
     retry: "重試這個問題",
     askAgain: "再問一次",
     retryProfile: "重新載入作品集",
@@ -164,6 +166,8 @@ const catalogs = {
       "这个问题没有足够接近的已核准问答。可以试试这些建议问题。",
     offlineFaqNoMatchWithoutSuggestions: "这个问题没有足够接近的已核准问答。",
     genericError: "目前无法完成回答，请稍后再试。",
+    visitorLimit: "你今天的提问次数已达上限。请明天再试。",
+    dailyBudget: "今天的聊天额度已用完。请明天再试。",
     retry: "重试这个问题",
     askAgain: "再问一次",
     retryProfile: "重新加载作品集",
@@ -281,6 +285,10 @@ const catalogs = {
     offlineFaqNoMatchWithoutSuggestions:
       "No approved answer is close enough to this question.",
     genericError: "The answer could not be completed. Please try again later.",
+    visitorLimit:
+      "You have reached today's question limit. Please try again tomorrow.",
+    dailyBudget:
+      "Today's chat budget has been used up. Please try again tomorrow.",
     retry: "Retry this question",
     askAgain: "Ask again",
     retryProfile: "Reload portfolio",

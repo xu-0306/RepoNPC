@@ -198,7 +198,12 @@ def _owner_statement(path: str) -> bool:
 
 
 def _message(locale: str, code: str) -> str:
-    if code in {"RATE_LIMITED", "DAILY_BUDGET_EXHAUSTED", "CONCURRENCY_LIMIT"}:
+    if code in {
+        "RATE_LIMITED",
+        "DAILY_BUDGET_EXHAUSTED",
+        "VISITOR_DAILY_LIMIT",
+        "CONCURRENCY_LIMIT",
+    }:
         return _public_chat_message(locale, code.casefold())
     copy = {
         "SERVICE_NOT_READY": (
@@ -569,6 +574,7 @@ def _stream_error(exc: Exception) -> tuple[str, int | None]:
     if isinstance(exc, ChatLimitError) and exc.code in {
         "RATE_LIMITED",
         "DAILY_BUDGET_EXHAUSTED",
+        "VISITOR_DAILY_LIMIT",
         "CONCURRENCY_LIMIT",
     }:
         code = exc.code

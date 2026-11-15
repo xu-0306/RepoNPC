@@ -8,6 +8,7 @@ import "../../p4-w3.css";
 import { useEffect, useRef, useState } from "react";
 import { guidedErrorMessage, type SiteLocales } from "./guidedOnboarding";
 import { githubRateLimitMessage } from "./githubRetry";
+import { ChatUsagePanel } from "./ChatUsagePanel";
 import { CoverageFaqPanel } from "./CoverageFaqPanel";
 import type { ClaimKind } from "./ClaimEditor";
 import type {
@@ -1070,6 +1071,17 @@ export function LocalPublishingWorkspace({
             pagesUrlOrigin(pagesSharingState?.pages_url)
           }
         />
+      </details>
+      <details
+        className="publication-optional px-panel"
+        id="publication-chat-usage"
+      >
+        <summary>
+          {zh
+            ? "訪客提問上限與用量（選填）"
+            : "Visitor question limit and usage (optional)"}
+        </summary>
+        <ChatUsagePanel locale={locale} request={request} />
       </details>
     </div>
   );

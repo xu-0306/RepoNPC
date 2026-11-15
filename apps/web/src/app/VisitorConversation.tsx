@@ -31,6 +31,8 @@ export interface VisitorTurn {
     | "offlineFaqNoMatch"
     | "offlineFaqNoMatchWithoutSuggestions"
     | "genericError"
+    | "visitorLimit"
+    | "dailyBudget"
     | "processingCancelled";
   citations?: Citation[];
   failed?: boolean;

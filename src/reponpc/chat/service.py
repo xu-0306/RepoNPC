@@ -37,6 +37,7 @@ from reponpc.providers import ProviderError, ProviderFailureCode, ProviderMessag
 from reponpc.providers.contracts import request_context_cost, text_context_cost
 from reponpc.providers.response_diagnostics import ProviderResponseError, ResponseIssue
 from reponpc.providers.runtime import ProviderRuntime
+from reponpc.runtime.database import RuntimeDatabaseError
 
 _LOGGER = get_safe_logger(__name__)
 CHAT_POLICY_VERSION = "2026-11-14.1"
@@ -395,6 +396,8 @@ class GroundedChatService:
                         self._max_output_tokens,
                         self._remaining(deadline),
                     )
+            if lane == ProviderLane.PUBLIC_CHAT:
+                self._record_usage(result.usage)
             _raise_if_cancelled(cancel_requested)
             if result.finish_reason == "length":
                 raise ProviderResponseError(ResponseIssue.OUTPUT_LIMIT)
@@ -435,6 +438,17 @@ class GroundedChatService:
                 no_match_reason=validated.no_match_reason,
                 retrieval_diagnostics=diagnostics,
             )
+
+    def _record_usage(self, usage: ProviderUsage | None) -> None:
+        """Count provider-reported tokens; a bookkeeping failure never fails the answer."""
+
+        record = getattr(self._limits, "record_usage", None)
+        if not callable(record):
+            return
+        try:
+            record(usage)
+        except RuntimeDatabaseError:
+            _LOGGER.emit(logging.WARNING, "chat.usage.record_failed")
 
     def _answer_profile(
         self, index: Any, locale: Locale, *, directory: Path | None = None

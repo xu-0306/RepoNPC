@@ -812,6 +812,8 @@ def _configure_admin(settings: EnvironmentSettings, runtime_database: RuntimeDat
         requests_per_minute=settings.rate_limit_requests_per_minute,
         daily_budget=settings.daily_chat_request_budget,
         global_concurrency=settings.global_chat_concurrency,
+        input_cost_per_million=settings.input_cost_per_million_tokens,
+        output_cost_per_million=settings.output_cost_per_million_tokens,
     )
     rate_limiter = GitHubRateLimiter(
         persistence=SQLiteGitHubRateStateStore(runtime_database),
@@ -1392,6 +1394,8 @@ def _configure_provider_lifecycle(
                     requests_per_minute=settings.rate_limit_requests_per_minute,
                     daily_budget=settings.daily_chat_request_budget,
                     global_concurrency=settings.global_chat_concurrency,
+                    input_cost_per_million=settings.input_cost_per_million_tokens,
+                    output_cost_per_million=settings.output_cost_per_million_tokens,
                 )
         return
     providers = ProviderRuntime(chat=chat, embedding=embedding)
@@ -1418,6 +1422,8 @@ def _configure_provider_lifecycle(
         requests_per_minute=settings.rate_limit_requests_per_minute,
         daily_budget=settings.daily_chat_request_budget,
         global_concurrency=settings.global_chat_concurrency,
+        input_cost_per_million=settings.input_cost_per_million_tokens,
+        output_cost_per_million=settings.output_cost_per_million_tokens,
     )
     app.state.chat_limits = limits
     if manager is None:

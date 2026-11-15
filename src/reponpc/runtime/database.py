@@ -1528,6 +1528,40 @@ MIGRATIONS: Final[tuple[Migration, ...]] = (
             "UPDATE analysis_batch_items SET error_reason = legacy_error_reason",
         ),
     ),
+    Migration(
+        version=41,
+        name="chat_usage_settings",
+        statements=(
+            """
+            CREATE TABLE chat_usage_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                visitor_daily_limit INTEGER NOT NULL DEFAULT 20
+                    CHECK (visitor_daily_limit BETWEEN 1 AND 10000),
+                global_daily_ceiling INTEGER
+                    CHECK (global_daily_ceiling IS NULL
+                           OR global_daily_ceiling BETWEEN 1 AND 1000000),
+                input_price_per_million REAL
+                    CHECK (input_price_per_million IS NULL OR input_price_per_million >= 0),
+                output_price_per_million REAL
+                    CHECK (output_price_per_million IS NULL OR output_price_per_million >= 0),
+                price_currency TEXT NOT NULL DEFAULT 'USD'
+                    CHECK (length(price_currency) BETWEEN 1 AND 8)
+            )
+            """,
+            "INSERT INTO chat_usage_settings(id) VALUES (1)",
+            """
+            CREATE TABLE visitor_daily_usage (
+                usage_date TEXT NOT NULL,
+                ip_hmac TEXT NOT NULL
+                    CHECK(length(ip_hmac) = 64 AND ip_hmac NOT GLOB '*[^0-9a-f]*'),
+                accepted_count INTEGER NOT NULL CHECK (accepted_count >= 0),
+                PRIMARY KEY (usage_date, ip_hmac)
+            )
+            """,
+            "ALTER TABLE daily_usage ADD COLUMN usage_reported_count INTEGER NOT NULL "
+            "DEFAULT 0 CHECK (usage_reported_count >= 0)",
+        ),
+    ),
 )
 
 

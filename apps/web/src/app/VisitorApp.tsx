@@ -5,6 +5,7 @@ import { resolveLocaleIn, storeLocale } from "../i18n/initialLocale";
 import { isLanguageTag, type LanguageTag } from "../i18n/languages";
 import { messages } from "../i18n/messages";
 import {
+  chatFailureCopyKey,
   collectValidatedReply,
   chatProgress,
   chatPublicSummary,
@@ -441,16 +442,17 @@ export function VisitorApp() {
       );
       if (insufficientEvidence) transitionCharacter("idle");
       else showCharacterSuccess();
-    } catch {
+    } catch (error) {
       if (controller.signal.aborted || requestController.current !== controller)
         return;
+      const failureKey = chatFailureCopyKey(error);
       setTurns((current) =>
         current.map((turn) =>
           turn.id === assistantId
             ? {
                 ...turn,
-                content: turn.content || copy.genericError,
-                contentKey: turn.content ? turn.contentKey : "genericError",
+                content: turn.content || copy[failureKey],
+                contentKey: turn.content ? turn.contentKey : failureKey,
                 failed: true,
                 process: turn.process
                   ? {

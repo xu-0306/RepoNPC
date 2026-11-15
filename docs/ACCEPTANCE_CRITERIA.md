@@ -228,6 +228,7 @@ All of them remain not-run.
 - **Given** oversized messages/history, exhausted IP bucket, exhausted UTC daily budget, and full global concurrency,
 - **When** another request arrives,
 - **Then** it receives the specified 4xx code/retry metadata before an embedding or chat generation call and profile/card endpoints remain available.
+- **0.5.8 / ADR-098:** the daily budget is per visitor plus an overall ceiling; see AC-120 and AC-121.
 
 ## 5. Visitor, character, card, and locale
 
@@ -1596,3 +1597,25 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Privacy/contract:** Exhaustive field/type tests reject unknown/malformed values and these fields on other events. Synthetic private question/answer/prompt/passage, key-shaped strings, project names, paths, symbols and evidence IDs are absent from captured logs. Existing stream-error diagnostics remain unchanged.
 - **W2 baseline:** Eight paired everyday-language questions execute real chat retrieval and packing against the existing public demo, with source coordinates and no filenames or functions in the questions. Four implementation features, two request-type guarantees and two documented search features are identified separately in the test. Each locale prints hit/total and per-ID outcomes without content or identifiers. All sixteen cases execute in normal pytest without skip/xfail; a real unselected source is counted as a miss by the scorer. The deterministic hash provider is an offline regression fixture, not semantic-model acceptance. W4 must replace observation-only scoring with a hard threshold of 8/8 per locale (W4_REQUIRED_HITS_PER_LOCALE) and report before/after; existing benchmark questions and thresholds remain unchanged.
 - **Verification:** tests/integration/test_chat_retrieval_diagnostics.py, tests/contract/test_chat_stream_log_contract.py, tests/security/test_chat_stream_diagnostic_privacy.py, tests/eval/test_chat_feature_location.py.
+
+
+### AC-120 - Per-visitor daily question limit and overall safety ceiling
+
+**Maps to:** FR-013, NFR-014, ADR-098; supplements AC-018.
+
+- **Given** an owner-set per-visitor limit N, an optional overall ceiling, and requests from several real client addresses,
+- **When** one visitor sends N+1 requests on the same UTC day,
+- **Then** the first N are accepted and the next receives `VISITOR_DAILY_LIMIT` with retry-after equal to the time to the next UTC midnight, before any retrieval or provider call; other visitors still get their own N; a rejected request consumes no per-visitor, per-IP or overall count; the count starts again at the next UTC day and rows older than the previous day are deleted. Requests with no visitor identity (aggregate mode, loopback including IPv4-mapped loopback, `unknown`, none) skip the per-visitor check and are limited only by the overall ceiling. An empty ceiling uses `REPONPC_DAILY_CHAT_REQUEST_BUDGET`. Only the HMAC key is stored, never the address.
+- **Visitor text:** the visitor page shows a distinct localized message for `VISITOR_DAILY_LIMIT` and for `DAILY_BUDGET_EXHAUSTED` instead of the generic error, in every chrome language.
+- **Verification:** `tests/integration/test_chat_visitor_limits.py`, `tests/integration/test_chat_limits.py`, `apps/web/src/app/visitorChat.limit.test.ts`, `catalogs.test.ts`.
+
+### AC-121 - Recorded token usage, optional prices and the admin page
+
+**Maps to:** NFR-014, ADR-098; supplements AC-018 and the operations usage report.
+
+- **Given** public chat requests whose provider reports, or does not report, token usage, and owner prices that are set, partly set, or unset,
+- **When** requests complete,
+- **Then** reported input/output tokens are added to the UTC day's row and `usage_reported_count` counts those requests; requests with no reported usage add nothing and nothing is estimated; cost is added only when both prices are known (admin value, else environment value), using the price at that time, so a later price change does not alter earlier days; a bookkeeping failure never fails the visitor's answer.
+- **Admin API:** `GET`/`PUT /api/admin/chat-usage` require the admin session and same origin, `PUT` also the CSRF token; bodies are strict (unknown fields, booleans, out-of-range numbers, empty or overlong currency return `400` and save nothing); the response carries the settings, the environment defaults and recent days, with `Cache-Control: no-store`. Blank ceiling and prices clear to the defaults.
+- **Admin page:** the owner can edit both limits, the prices and the currency, and sees the recent days; an invalid draft cannot be saved; visitors never see tokens or cost.
+- **Verification:** `tests/integration/test_chat_visitor_limits.py`, `tests/integration/test_admin_chat_usage_api.py`, `apps/web/src/features/admin/ChatUsagePanel.test.tsx`.

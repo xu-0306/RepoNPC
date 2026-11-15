@@ -9,7 +9,7 @@ import ipaddress
 import json
 from collections.abc import Callable, Coroutine
 from contextlib import suppress
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path as FilePath
 from threading import Event
 from typing import Annotated, Any, Literal, cast
@@ -102,6 +102,7 @@ from reponpc.config.models import (
 from reponpc.i18n.languages import Locale
 from reponpc.i18n.plan import ANALYSIS_LOCALES, LocaleNotEnabledError, require_enabled
 from reponpc.providers import ProviderError
+from reponpc.runtime.chat_usage import ChatUsageSettings, ChatUsageStore, ChatUsageStoreError
 from reponpc.runtime.database import RuntimeDatabaseError
 from reponpc.scene.registry import DEFAULT_SCHEME_ID
 from reponpc.sharing.export import build_visitor_site_export
@@ -427,6 +428,20 @@ class GatewayConfigurationRequest(GatewayRevisionRequest):
     pages_origin: Annotated[str | None, Field(max_length=2048)]
     # Tri-state: omitted keeps the stored port, null clears it to the environment default.
     visitor_port: Annotated[int | None, Field(ge=1024, le=65535, strict=True)] = None
+
+
+class ChatUsageSettingsRequest(_StrictRequest):
+    # Full replacement. A null ceiling means "use the environment value"; null prices
+    # mean "no price" (the environment prices, if any, are the fallback).
+    visitor_daily_limit: Annotated[int, Field(strict=True, ge=1, le=10_000)]
+    global_daily_ceiling: Annotated[int | None, Field(strict=True, ge=1, le=1_000_000)]
+    input_price_per_million: Annotated[
+        float | None, Field(strict=True, ge=0, le=1_000_000, allow_inf_nan=False)
+    ]
+    output_price_per_million: Annotated[
+        float | None, Field(strict=True, ge=0, le=1_000_000, allow_inf_nan=False)
+    ]
+    price_currency: Annotated[str, Field(min_length=1, max_length=8)]
 
 
 class GatewayVerificationRequest(GatewayRevisionRequest):
@@ -1913,6 +1928,84 @@ def create_admin_router(
             else 503,
             code=code,
             message="The visitor gateway operation could not be completed.",
+        )
+
+    async def chat_usage_response(
+        request: Request,
+        session_token: str | None,
+        csrf_token: str | None,
+        change: ChatUsageSettings | None,
+    ) -> Response:
+        boundary = authenticated_session(request, session_token, csrf_token)
+        if isinstance(boundary, JSONResponse):
+            return boundary
+        rejected = same_origin(request)
+        if rejected is not None:
+            return rejected
+        database = getattr(request.app.state, "runtime_database", None)
+        if database is None:
+            return error_response(
+                request,
+                status_code=503,
+                code="SERVICE_NOT_READY",
+                message="Chat usage is not available.",
+            )
+        store = ChatUsageStore(database)
+        try:
+            if change is not None:
+                await asyncio.to_thread(store.update, change)
+            settings = await asyncio.to_thread(store.get)
+            days = await asyncio.to_thread(store.recent_days)
+        except ChatUsageStoreError:
+            return error_response(
+                request,
+                status_code=422,
+                code="CHAT_USAGE_INVALID",
+                message="The chat usage settings are not valid.",
+            )
+        except RuntimeDatabaseError:
+            return error_response(
+                request,
+                status_code=503,
+                code="SERVICE_NOT_READY",
+                message="Chat usage is not available.",
+            )
+        limits = getattr(request.app.state, "chat_limits", None)
+        ceiling, input_price, output_price = (
+            limits.environment_defaults if limits is not None else (None, None, None)
+        )
+        return JSONResponse(
+            {
+                "settings": asdict(settings),
+                "environment": {
+                    "global_daily_ceiling": ceiling,
+                    "input_price_per_million": input_price,
+                    "output_price_per_million": output_price,
+                },
+                "days": [asdict(day) for day in days],
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @router.get("/chat-usage")
+    async def chat_usage(
+        request: Request,
+        session_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> Response:
+        return await chat_usage_response(request, session_token, None, None)
+
+    @router.put("/chat-usage")
+    async def update_chat_usage(
+        request: Request,
+        body: ChatUsageSettingsRequest,
+        session_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+    ) -> Response:
+        return await chat_usage_response(
+            request,
+            session_token,
+            csrf_token or "",
+            ChatUsageSettings(**body.model_dump()),
         )
 
     @router.get("/visitor-gateway")

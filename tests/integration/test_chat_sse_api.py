@@ -138,6 +138,33 @@ def test_worker_limit_failure_is_one_safe_terminal_sse_event() -> None:
     assert response.text.count("event: error") == 1 and "event: complete" not in response.text
 
 
+@pytest.mark.parametrize(
+    ("locale", "message"),
+    [
+        ("zh-TW", "你今天的提問次數已達上限。請明天再試。"),
+        ("en", "You have reached today's question limit. Please try again tomorrow."),
+    ],
+)
+def test_visitor_daily_limit_is_a_localized_terminal_sse_event(locale: str, message: str) -> None:
+    service = FixtureChatService(error=ChatLimitError("VISITOR_DAILY_LIMIT", 7200))
+    application = create_app(
+        setup_state=ready_state(),
+        chat_service=service,  # type: ignore[arg-type]
+    )
+
+    with TestClient(application) as client:
+        response = client.post(
+            "/api/public/chat/stream", json={"message": "Question", "locale": locale}
+        )
+
+    assert response.status_code == 200
+    payload = json.loads(response.text.split("event: error\ndata: ", 1)[1].split("\n", 1)[0])
+    assert payload["error"]["code"] == "VISITOR_DAILY_LIMIT"
+    assert payload["error"]["message"] == message
+    assert payload["error"]["retry_after_seconds"] == 7200
+    assert response.text.count("event: error") == 1 and "event: complete" not in response.text
+
+
 def test_unready_rejection_occurs_before_chat_service_call() -> None:
     service = FixtureChatService()
     application = create_app(
