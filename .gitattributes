@@ -1,1 +1,12 @@
-/apps/web/src/app/scene-fallback.generated.css text eol=lf
+# Store and check out LF everywhere, whatever the OS or core.autocrlf is, so
+# Docker bind mounts and COPY see the same bytes as the repository.
+* text=auto eol=lf
+
+# Windows cmd needs CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+*.png binary
+*.woff2 binary
+*.otf binary
+*.zst binary
