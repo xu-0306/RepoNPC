@@ -428,7 +428,11 @@ export function VisitorApp() {
                 ...turn,
                 process: {
                   ...turn.process,
-                  status: insufficientEvidence ? "unanswered" : "complete",
+                  status: insufficientEvidence
+                    ? turn.noMatchKind === "temporary"
+                      ? "unanswered"
+                      : "notInPortfolio"
+                    : "complete",
                   elapsedMs: performance.now() - startedAt,
                 },
               }

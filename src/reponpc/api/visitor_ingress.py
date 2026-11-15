@@ -10,6 +10,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
@@ -41,7 +42,9 @@ from reponpc.chat.limits import ChatLimitError
 from reponpc.chat.service import ChatCancelledError, ChatHistoryMessage, delivery_events
 from reponpc.domain.evidence import COMMIT_RE, EVIDENCE_ID_RE
 from reponpc.i18n.languages import chrome_locale
+from reponpc.observability.logging import CHAT_STREAM_LAST_STAGES
 from reponpc.providers import ProviderError, ProviderFailureCode
+from reponpc.providers.response_diagnostics import ProviderResponseError
 from reponpc.runtime.locales import bundle_locales
 
 _BODY_BYTES = 65536
@@ -448,6 +451,7 @@ async def _chat_response(
     task.add_done_callback(lambda finished: None if finished.cancelled() else finished.exception())
 
     async def stream():
+        last_stage = "none"
         next_heartbeat = time.monotonic() + keepalive_seconds
         try:
             yield ": connected\n\n"
@@ -461,6 +465,8 @@ async def _chat_response(
                     raise TimeoutError
                 for name, payload in drain():
                     serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                    if name == "progress" and payload["stage"] in CHAT_STREAM_LAST_STAGES:
+                        last_stage = payload["stage"]
                     yield f"event: {name}\ndata: {serialized}\n\n"
                 await asyncio.wait(
                     {task},
@@ -473,6 +479,8 @@ async def _chat_response(
                 raise TimeoutError
             for name, payload in drain():
                 serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                if name == "progress" and payload["stage"] in CHAT_STREAM_LAST_STAGES:
+                    last_stage = payload["stage"]
                 yield f"event: {name}\ndata: {serialized}\n\n"
             for event, event_payload in events(task.result(), request_id(request)):
                 if cancelled.is_set():
@@ -490,10 +498,33 @@ async def _chat_response(
                         route_template="/api/public/chat/stream",
                         status=200,
                         retrieval_count=task.result().evidence_count,
+                        **(
+                            asdict(task.result().retrieval_diagnostics)
+                            if task.result().retrieval_diagnostics is not None
+                            else {}
+                        ),
                     )
                 serialized = json.dumps(event_payload, ensure_ascii=False, separators=(",", ":"))
                 yield f"event: {event}\ndata: {serialized}\n\n"
         except (Exception, asyncio.CancelledError) as exc:
+            failure_kind = _stream_failure_kind(exc)
+            _LOGGER.emit(
+                # A visitor leaving mid-answer is not a system fault.
+                logging.INFO if failure_kind == "cancelled" else logging.ERROR,
+                "chat.stream.error",
+                request_id=request_id(request),
+                route_template="/api/public/chat/stream",
+                status=502,
+                error_category="internal",
+                failure_kind=failure_kind,
+                last_stage=last_stage,
+                elapsed_ms=int((time.monotonic() - started) * 1000),
+                **(
+                    {"upstream_status": exc.upstream_status}
+                    if isinstance(exc, ProviderError) and exc.upstream_status is not None
+                    else {}
+                ),
+            )
             if isinstance(exc, asyncio.CancelledError):
                 raise
             code, retry = stream_error(exc)
@@ -508,14 +539,6 @@ async def _chat_response(
             )
             serialized = json.dumps(envelope, ensure_ascii=False, separators=(",", ":"))
             yield f"event: error\ndata: {serialized}\n\n"
-            _LOGGER.emit(
-                logging.ERROR,
-                "chat.stream.error",
-                request_id=request_id(request),
-                route_template="/api/public/chat/stream",
-                status=502,
-                error_category="internal",
-            )
         finally:
             cancelled.set()
 
@@ -526,6 +549,20 @@ async def _chat_response(
     )
     response.cancelled = cancelled
     return response
+
+
+def _stream_failure_kind(exc: BaseException) -> str:
+    if isinstance(exc, ProviderResponseError):
+        return f"response_{exc.issue.name.lower()}"
+    if isinstance(exc, ProviderError):
+        return f"provider_{exc.code.value}"
+    if isinstance(exc, TimeoutError):
+        return "chat_deadline_exceeded"
+    if isinstance(exc, (ChatCancelledError, asyncio.CancelledError)):
+        return "cancelled"
+    if isinstance(exc, BundleActivationError):
+        return "bundle_not_ready"
+    return "other"
 
 
 def _stream_error(exc: Exception) -> tuple[str, int | None]:

@@ -197,6 +197,45 @@ async function app(
 }
 
 describe("visitor no-match UX", () => {
+  it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
+    "distinguishes success, temporary failure and absent information in %s",
+    async (locale) => {
+      const copy = messages[locale].processingStatus;
+      const expected = [copy.complete, copy.unanswered, copy.notInPortfolio];
+      expect(new Set(expected).size).toBe(3);
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce(reply("Synthetic result", false))
+        .mockResolvedValueOnce(reply("Synthetic result", true, [], "temporary"))
+        .mockResolvedValueOnce(
+          reply("Synthetic result", true, [], "no_content"),
+        );
+      vi.stubGlobal("fetch", send);
+      const view = await app(locale, []);
+      for (const [index, status] of [
+        "complete",
+        "unanswered",
+        "notInPortfolio",
+      ].entries()) {
+        await view.submit("Synthetic input");
+        expect(view.render().turns.at(-1)?.process?.status).toBe(status);
+        const markup = renderToStaticMarkup(
+          <VisitorConversation
+            {...view.render()}
+            turns={[view.render().turns.at(-1)!]}
+          />,
+        );
+        expect(markup).toContain(
+          `<p class="chat-process__status" role="status" aria-live="polite">${expected[index]}</p>`,
+        );
+        expect(markup.includes(`>${messages[locale].askAgain}</button>`)).toBe(
+          status === "unanswered",
+        );
+        expect(markup).not.toContain(`>${messages[locale].retry}</button>`);
+      }
+    },
+  );
+
   it.each(["zh-TW", "en"] as const)(
     "keeps exactly one page h1 on the non-preview visitor page in %s",
     async (locale) => {
@@ -282,8 +321,10 @@ describe("visitor no-match UX", () => {
     const view = await app("en", ["Next?"]);
     await view.submit("Question");
     expect(view.render().turns[1].noMatchKind).toBe("no_content");
-    expect(view.render().turns[1].process?.status).toBe("unanswered");
-    expect(view.markup()).toContain(messages.en.processingStatus.unanswered);
+    expect(view.render().turns[1].process?.status).toBe("notInPortfolio");
+    expect(view.markup()).toContain(
+      messages.en.processingStatus.notInPortfolio,
+    );
     expect(view.render().turns[1].suggestedQuestions).toEqual(["Next?"]);
     expect(view.render().suggestions).toEqual([]);
     expect(view.render().characterState).toBe("idle");

@@ -166,12 +166,18 @@ try {
     const ask = async (question) => {
       const count = (await page.locator(".chat-process__status").count()) + 1;
       const expected =
-        question === "temporary" || question === "no-content"
+        question === "temporary"
           ? locale === "en"
             ? "No answer this time"
             : locale === "zh-CN"
               ? "这次没有答出来"
               : "這次沒有答出來"
+          : question === "no-content"
+            ? locale === "en"
+              ? "Not in this portfolio"
+              : locale === "zh-CN"
+                ? "作品集里没有这项信息"
+                : "作品集裡沒有這項資訊"
           : question === "failure"
             ? locale === "en"
               ? "This answer could not be completed"
@@ -238,9 +244,15 @@ try {
       `${locale} live status semantics`,
     );
     await ask("no-content");
+    const notInPortfolio =
+      locale === "en"
+        ? "Not in this portfolio"
+        : locale === "zh-CN"
+          ? "作品集里没有这项信息"
+          : "作品集裡沒有這項資訊";
     verify(
       (await page.locator(".chat-process__status").last().textContent()) ===
-        unanswered,
+        notInPortfolio,
       `${locale} no-content status`,
     );
     await page.setViewportSize({ width: 1440, height: 900 });

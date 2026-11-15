@@ -67,6 +67,7 @@ const catalogs = {
     processingStatus: {
       complete: "回答完成",
       unanswered: "這次沒有答出來",
+      notInPortfolio: "作品集裡沒有這項資訊",
       failed: "這次回答未完成",
       cancelled: "已停止處理",
     },
@@ -180,6 +181,7 @@ const catalogs = {
     processingStatus: {
       complete: "回答完成",
       unanswered: "这次没有答出来",
+      notInPortfolio: "作品集里没有这项信息",
       failed: "这次回答未完成",
       cancelled: "已停止处理",
     },
@@ -296,6 +298,7 @@ const catalogs = {
     processingStatus: {
       complete: "Answer complete",
       unanswered: "No answer this time",
+      notInPortfolio: "Not in this portfolio",
       failed: "This answer could not be completed",
       cancelled: "Processing stopped",
     },

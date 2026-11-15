@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { messages } from "../i18n/messages";
+import { CHAT_STAGES } from "./visitorChat";
 
 import {
   VisitorConversation,
@@ -44,10 +45,32 @@ const friendlyTurn: VisitorTurn = {
 };
 
 describe("VisitorConversation", () => {
+  it.each([
+    ["zh-TW", "這次沒有答出來", "作品集裡沒有這項資訊"],
+    ["zh-CN", "这次没有答出来", "作品集里没有这项信息"],
+    ["en", "No answer this time", "Not in this portfolio"],
+    ["es", "No answer this time", "Not in this portfolio"],
+  ] as const)(
+    "keeps the approved result texts in %s",
+    (locale, temporary, absent) => {
+      const copy = messages[locale].processingStatus;
+      expect(copy.unanswered).toBe(temporary);
+      expect(copy.notInPortfolio).toBe(absent);
+      expect(
+        new Set([copy.complete, copy.unanswered, copy.notInPortfolio]).size,
+      ).toBe(3);
+    },
+  );
   it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
-    "announces exactly the visible answered or unanswered status in %s",
+    "announces exactly the visible terminal status in %s",
     (locale) => {
-      for (const status of ["complete", "unanswered"] as const) {
+      for (const status of [
+        "complete",
+        "unanswered",
+        "notInPortfolio",
+        "failed",
+        "cancelled",
+      ] as const) {
         const markup = renderToStaticMarkup(
           <VisitorConversation
             chatAvailable
@@ -73,6 +96,38 @@ describe("VisitorConversation", () => {
       }
     },
   );
+  it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
+    "announces exactly the visible pending stage in %s",
+    (locale) => {
+      for (const stage of [undefined, ...CHAT_STAGES]) {
+        const markup = renderToStaticMarkup(
+          <VisitorConversation
+            chatAvailable
+            locale={locale}
+            onRetry={() => undefined}
+            pending
+            turns={[
+              {
+                id: "pending",
+                role: "assistant",
+                content: "",
+                process: {
+                  startedAt: 0,
+                  status: "pending",
+                  stages: stage ? [stage] : [],
+                },
+              },
+            ]}
+          />,
+        );
+        const copy = messages[locale];
+        expect(markup).toContain(
+          `<p class="chat-process__status" role="status" aria-live="polite">${stage ? copy.processingStages[stage] : copy.processingConnecting}</p>`,
+        );
+      }
+    },
+  );
+
   it.each(["zh-TW", "en"] as const)(
     "reuses the accessible retry button and its disabled rules for temporary turns in %s",
     (locale) => {

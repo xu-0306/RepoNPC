@@ -18,10 +18,18 @@ export const CHAT_STAGES = [
 ] as const;
 export type ChatStage = (typeof CHAT_STAGES)[number];
 
+export type ProcessStatus =
+  | "pending"
+  | "complete"
+  | "unanswered"
+  | "notInPortfolio"
+  | "failed"
+  | "cancelled";
+
 export interface ChatProcess {
   startedAt: number;
   elapsedMs?: number;
-  status: "pending" | "complete" | "unanswered" | "failed" | "cancelled";
+  status: ProcessStatus;
   stages: ChatStage[];
   currentStage?: ChatStage;
   summaries?: string[];

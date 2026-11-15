@@ -1442,6 +1442,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 **Maps to:** FR-005/006/007/008/009/010/011/012/013/043/044, NFR-001/002/006/007/008/011/014, ADR-091 (2026-11-11).
 
+- Owner-authorized Q03 (2026-11-14): an unnamed request over four published projects with fitting eligible sources covers all four at the default eight-record ceiling, in zh-TW, zh-CN and English. Reserve at most `min(4, max(1, final_context_records // 2))` project representatives; enforce record, per-repository and token ceilings, preserve global fill, exclude owner assertions from representative quotas, and skip oversized whole records for shorter fitting alternatives. Explicit names keep their existing restricted retrieval; history inheritance retains its existing global supplement. No wording/intent keyword detection. Record offline before/after coverage and the single-topic tradeoff; real-model portfolio wording remains a separate lead walkthrough.
 - Project-filtered questions keep their first three relevance matches and offer bounded, deterministically ordered primary/dependency/documentation heads from existing indexed facts. Synthetic Rust/Go projects with different names, sizes, tests and examples prove cross-file overview coverage, source/filter/weight restrictions, deterministic ties and unchanged packing ceilings. Comparisons retain both projects, using a single query embedding and generation; test/example retrieval remains available.
 - Record four real-bundle projects' technology/structure top-eight paths and roles before/after, plus test/example/comparison controls, using identical locally computed query vectors. Preserve the leading query window's best test/example representative per role after primary heads and before metadata/documentation additions, including a synthetic lower-ranked test/example control. This diagnostic does not replace AC-009 or establish real-model answer quality.
 - In a multi-project answer, matching segment declarations/citations pass; a one-sided or wrong-project citation drops only the failing segment and records private `PROJECT_SOURCE_MISMATCH`. Unknown, missing and duplicate declarations reject the envelope. Single-project schema/behavior, all-dropped no-match, markup/unselected-ID rejection and owner/person safeguards remain unchanged. Diagnostics never expose text, slugs or raw provider output to visitors or logs.
@@ -1556,3 +1557,42 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - The analysis response schema, prompt text, envelope validation, cached-result validation and the `contributions/suggest` `analysis.inferences` input all use the same limits: at most 10 cards, 1 to 12 supporting evidence IDs per card. Ten cards and twelve IDs are accepted; eleven cards or thirteen IDs are rejected on every path.
 - Old validated results (prompt v10, schema v4) are not reused; a result under the new versions hits normally.
 - **Verification:** `test_analysis_card_style.py`, `test_analysis_cache_reuse.py`, batch execution cache validation tests, plus one real analysis run reported separately (cards valid, no `PROVIDER_OUTPUT_LIMIT_REACHED`).
+
+### AC-116 - Closed private stream-error diagnostics
+
+**Maps to:** FR-023, NFR-002/012, ADR-095; supplements AC-035.
+
+- **Given** injected provider timeout/unavailability/other closed failure codes, missing terminal event, closed response issues including output limit, chat-loop deadline, cancellation, unavailable bundle and unknown exceptions,
+- **When** the existing SSE boundary handles the failure,
+- **Then** the owner-only `chat.stream.error` records the exact typed `failure_kind`, last delivered `last_stage` (or `none`) and nonnegative integer monotonic `elapsed_ms` from Specification §15.3. An observed adapter HTTP status alone may enter integer `upstream_status` (100–599); no observed status means the field is absent. Fixed local `status=502` is distinct from upstream status and already-committed HTTP 200. No exception message/representation, upstream body, URL, credential, prompt, question or answer appears in any captured log or visitor event. The logger rejects unknown fields/enum values and invalid numeric values, and these fields are absent from all other events. Preserve existing cancellation propagation, SSE/error payloads, timeouts, retries, fallback and validation rules.
+- **Verification:** `tests/unit/test_chat_stream_diagnostics.py`, `tests/contract/test_chat_stream_log_contract.py`, `tests/security/test_chat_stream_diagnostic_privacy.py`, existing safe-logging and chat suites. Exhaustive contract assertions require explicit updates for new provider/response values.
+
+### AC-117 - Distinct accessible visitor result statuses
+
+**Maps to:** FR-044, NFR-009, ADR-066/095.
+
+- **Given** success, `temporary` and `no_content` results in every supported visitor locale,
+- **When** the result is delivered,
+- **Then** success retains `processingStatus.complete`, temporary uses unchanged `processingStatus.unanswered`, and no_content uses `processingStatus.notInPortfolio`, with the exact three-locale texts in ADR-095. The three texts are pairwise different; visible text equals `role="status"` text for every process status. Only temporary no-match turns show ask-again, with existing admission/disabled rules and history exclusion preserved. Spanish continues using English chrome under the existing registry; generated zh-CN text/snapshot matches the converter.
+- **Verification:** `VisitorApp.test.tsx`, `VisitorConversation.test.tsx`, `catalogs.test.ts`, the existing browser fixture and `pnpm run web:check`; browser/build restrictions are reported separately and never inferred successful.
+
+### AC-118 - Chat prompt guidance for lists, first answers and owner-reference words
+
+**Maps to:** FR-005/023, NFR-009, ADR-096; supplements AC-035.
+
+- **Given** any supported response language and any project count,
+- **When** the grounded chat prompt is built,
+- **Then** it keeps every existing safety sentence (document attribution, implementation needs code or an owner statement, code does not prove deployment, imports do not prove enabled features, `OWNER_ASSERTION` for person segments), states the strict answer format derived from the schema without positional key assumptions, lists exactly the person-reference words of the response locale and English from the policy files with the discard consequence, requires a list and its introduction in one segment, and tells the model that evidence limits are not visitor-facing text. The policy version is `2026-11-14.1`.
+- **Verification:** `tests/unit/test_chat_source_policy.py`, `test_chat_answer_format.py`, `test_chat_answer_completion.py`; the real-model walk is reported separately and never inferred from these tests.
+
+
+### AC-119 - Private request-wide retrieval diagnostics and everyday location baseline
+
+**Maps to:** FR-005/006/007/013/022/023, NFR-002/006/008/012, ADR-097; supplements AC-007/008/009/035.
+
+- **Given** real lexical/vector searches, named/comparison/history-selected projects, unscoped requests with global plus per-project searches, and fitting/non-fitting records,
+- **When** a chat request completes,
+- **Then** private chat.stream.complete includes the five nonnegative integer counts and actual boolean flag specified in section 15.3. Channel totals sum all existing search calls, including repeated candidate occurrences; final source-type/test-role counts observe only packed selected records and may overlap. Conversation scope is independent of per-project portfolio-coverage searches. Collection resets on failure and isolates nested/concurrent requests. Exact ordered final-eight IDs and search call counts are identical with collection disabled/enabled. No additional search/provider call, rank/limit/result change or public HTTP/SSE field is introduced.
+- **Privacy/contract:** Exhaustive field/type tests reject unknown/malformed values and these fields on other events. Synthetic private question/answer/prompt/passage, key-shaped strings, project names, paths, symbols and evidence IDs are absent from captured logs. Existing stream-error diagnostics remain unchanged.
+- **W2 baseline:** Eight paired everyday-language questions execute real chat retrieval and packing against the existing public demo, with source coordinates and no filenames or functions in the questions. Four implementation features, two request-type guarantees and two documented search features are identified separately in the test. Each locale prints hit/total and per-ID outcomes without content or identifiers. All sixteen cases execute in normal pytest without skip/xfail; a real unselected source is counted as a miss by the scorer. The deterministic hash provider is an offline regression fixture, not semantic-model acceptance. W4 must replace observation-only scoring with a hard threshold of 8/8 per locale (W4_REQUIRED_HITS_PER_LOCALE) and report before/after; existing benchmark questions and thresholds remain unchanged.
+- **Verification:** tests/integration/test_chat_retrieval_diagnostics.py, tests/contract/test_chat_stream_log_contract.py, tests/security/test_chat_stream_diagnostic_privacy.py, tests/eval/test_chat_feature_location.py.

@@ -47,6 +47,31 @@ _ERROR_CATEGORIES: Final = frozenset(
 _RATE_OUTCOMES: Final = frozenset(
     {"accepted", "concurrency_limit", "daily_budget_exhausted", "rate_limited", "rejected"}
 )
+CHAT_STREAM_FAILURE_KINDS: Final = frozenset(
+    {
+        "provider_authentication",
+        "provider_rate_limit",
+        "provider_timeout",
+        "provider_unavailable",
+        "provider_invalid_response",
+        "provider_context_overflow",
+        "response_json",
+        "response_choices",
+        "response_message",
+        "response_content",
+        "response_output_limit",
+        "response_finish_reason",
+        "response_usage",
+        "response_request_id",
+        "chat_deadline_exceeded",
+        "cancelled",
+        "bundle_not_ready",
+        "other",
+    }
+)
+CHAT_STREAM_LAST_STAGES: Final = frozenset(
+    {"none", "searching", "waiting_model", "thinking", "generating", "validating"}
+)
 _PROVIDER_ADAPTERS: Final = frozenset(
     {"local_sentence_transformers", "ollama", "openai_compatible"}
 )
@@ -124,7 +149,7 @@ def _safe_event_name(value: object) -> str:
     return "invalid_event"
 
 
-def _sanitize_fields(fields: Mapping[str, Any]) -> dict[str, Any]:
+def _sanitize_fields(fields: Mapping[str, Any], *, event: str) -> dict[str, Any]:
     """Return only the finite allowlisted diagnostics safe for structured logs."""
 
     safe: dict[str, Any] = {}
@@ -155,6 +180,20 @@ def _sanitize_fields(fields: Mapping[str, Any]) -> dict[str, Any]:
     retrieval_ranks = _safe_ranks(fields.get("retrieval_ranks"))
     if retrieval_ranks is not None:
         safe["retrieval_ranks"] = retrieval_ranks
+    if event == "chat.stream.complete":
+        for name in (
+            "retrieval_lexical_count",
+            "retrieval_vector_count",
+            "retrieval_source_code_count",
+            "retrieval_documentation_count",
+            "retrieval_test_count",
+        ):
+            count = _safe_int(fields.get(name))
+            if count is not None:
+                safe[name] = count
+        project_filtered = fields.get("retrieval_project_filtered")
+        if isinstance(project_filtered, bool):
+            safe["retrieval_project_filtered"] = project_filtered
     for name in ("input_tokens", "output_tokens"):
         token_count = _safe_int(fields.get(name))
         if token_count is not None:
@@ -165,6 +204,19 @@ def _sanitize_fields(fields: Mapping[str, Any]) -> dict[str, Any]:
     error_category = fields.get("error_category")
     if error_category in _ERROR_CATEGORIES:
         safe["error_category"] = error_category
+    if event == "chat.stream.error":
+        failure_kind = fields.get("failure_kind")
+        if isinstance(failure_kind, str) and failure_kind in CHAT_STREAM_FAILURE_KINDS:
+            safe["failure_kind"] = failure_kind
+        last_stage = fields.get("last_stage")
+        if isinstance(last_stage, str) and last_stage in CHAT_STREAM_LAST_STAGES:
+            safe["last_stage"] = last_stage
+        elapsed_ms = _safe_int(fields.get("elapsed_ms"))
+        if elapsed_ms is not None:
+            safe["elapsed_ms"] = elapsed_ms
+        upstream_status = _safe_int(fields.get("upstream_status"))
+        if upstream_status is not None and 100 <= upstream_status <= 599:
+            safe["upstream_status"] = upstream_status
     return safe
 
 
@@ -178,11 +230,12 @@ class SafeLogger:
         """Best-effort structured emission; arbitrary fields and errors are ignored."""
 
         try:
+            event_name = _safe_event_name(event)
             payload = {
                 "timestamp": datetime.now(UTC).isoformat(),
                 "severity": logging.getLevelName(severity),
-                "event": _safe_event_name(event),
-                **_sanitize_fields(fields),
+                "event": event_name,
+                **_sanitize_fields(fields, event=event_name),
             }
             serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
             self._logger.log(severity, "%s", serialized)

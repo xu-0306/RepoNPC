@@ -13,7 +13,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from reponpc.bundles.index_reader import RetrievalFilters
+from reponpc.bundles.index_reader import (
+    RetrievalDiagnostics,
+    RetrievalFilters,
+    capture_retrieval_diagnostics,
+)
 from reponpc.bundles.manager import BundleManager
 from reponpc.chat.answers import (
     Citation,
@@ -24,6 +28,7 @@ from reponpc.chat.answers import (
     validate_v2_answer,
 )
 from reponpc.chat.limits import ChatLimits, ProviderLane
+from reponpc.chat.policy_data import person_policy
 from reponpc.i18n.languages import Locale, english_name, language_tags
 from reponpc.i18n.plan import require_enabled
 from reponpc.indexing.public_profile import PublicProfileError, parse_public_profile_bytes
@@ -34,7 +39,7 @@ from reponpc.providers.response_diagnostics import ProviderResponseError, Respon
 from reponpc.providers.runtime import ProviderRuntime
 
 _LOGGER = get_safe_logger(__name__)
-CHAT_POLICY_VERSION = "2026-11-13.1"
+CHAT_POLICY_VERSION = "2026-11-14.1"
 _PROJECTS_KEY = "repository_slugs"
 
 
@@ -58,6 +63,7 @@ class ChatDelivery:
     contact_link: tuple[str, str] | None = None
     discarded_segments: tuple[tuple[int, tuple[str, ...]], ...] = ()
     no_match_reason: NoMatchReason | None = None
+    retrieval_diagnostics: RetrievalDiagnostics | None = None
 
 
 class ChatCancelledError(RuntimeError):
@@ -163,7 +169,11 @@ class GroundedChatService:
             admission_context = nullcontext()
         else:
             admission_context = self._limits.acquire(client_ip)
-        with admission_context, _bundle_snapshot(self._bundles) as (index, bundle_id, directory):
+        with (
+            admission_context,
+            _bundle_snapshot(self._bundles) as (index, bundle_id, directory),
+            capture_retrieval_diagnostics() as diagnostics,
+        ):
             _raise_if_cancelled(cancel_requested)
             site_locales = getattr(getattr(index, "locales", None), "supported", language_tags())
             require_enabled(locale, site_locales)
@@ -173,6 +183,7 @@ class GroundedChatService:
                 index, locale, directory=directory
             )
             projects = _conversation_projects(index, locale, message, history)
+            diagnostics.retrieval_project_filtered = bool(projects)
             query = message
             inherited_project = bool(projects) and not _mentioned_projects(
                 message, tuple(index.repository_summaries(locale))
@@ -187,6 +198,7 @@ class GroundedChatService:
                     allow_retry=allow_retry,
                 )[0]
             _raise_if_cancelled(cancel_requested)
+            portfolio_projects: tuple[str, ...] = ()
             if projects:
                 rankings = [
                     index.hybrid_candidates(
@@ -208,6 +220,34 @@ class GroundedChatService:
                 )
             else:
                 evidence_ids = index.hybrid_candidates(query, query_vector=query_vector)
+                summaries = getattr(index, "repository_summaries", None)
+                if callable(summaries):
+                    published = tuple(summaries(locale))
+                    limit = int(index.retrieval_policy["fusion"]["final_context_records"])
+                    # Reserve half the slots (one for a one-slot budget), at most four;
+                    # whole-record packing still enforces the actual input token budget.
+                    cap = min(4, max(1, limit // 2))
+                    ranked_projects = tuple(
+                        dict.fromkeys(
+                            item.repository_slug
+                            for key in evidence_ids
+                            if (item := index.evidence(key)) is not None
+                            and item.evidence_class != "OWNER_ASSERTION"
+                            and item.repository_slug in published
+                        )
+                    )
+                    portfolio_projects = tuple(dict.fromkeys((*ranked_projects, *published)))[:cap]
+                    for slug in portfolio_projects:
+                        evidence_ids.extend(
+                            index.hybrid_candidates(
+                                query,
+                                query_vector=query_vector,
+                                filters=RetrievalFilters(
+                                    repository_slug=slug, evidence_class="REPOSITORY_FACT"
+                                ),
+                            )
+                        )
+                    evidence_ids = list(dict.fromkeys(evidence_ids))
             # Reserve the full request (messages, worst-case schema, framing) the adapter
             # will count, so packed evidence cannot overflow it.
             candidate_projects = tuple(
@@ -267,11 +307,13 @@ class GroundedChatService:
                     suggested_questions=validated.suggested_questions,
                     contact_link=contact_link,
                     no_match_reason=validated.no_match_reason,
+                    retrieval_diagnostics=diagnostics,
                 )
             packing_options: dict[str, Any] = {}
-            if projects:
+            if projects or portfolio_projects:
                 packing_options = {
                     "required_repository_slugs": projects,
+                    "representative_repository_slugs": portfolio_projects,
                     "max_records": int(index.retrieval_policy["fusion"]["final_context_records"]),
                 }
             packed = index.pack_context(
@@ -291,6 +333,15 @@ class GroundedChatService:
                     for item in selected.values()
                     if item.evidence_class != "OWNER_ASSERTION"
                 )
+            )
+            diagnostics.retrieval_source_code_count = sum(
+                item.metadata.get("source_type") == "source_code" for item in selected.values()
+            )
+            diagnostics.retrieval_documentation_count = sum(
+                item.metadata.get("source_type") == "documentation" for item in selected.values()
+            )
+            diagnostics.retrieval_test_count = sum(
+                item.source_role == "test" for item in selected.values()
             )
             provider_messages = _provider_messages(
                 message,
@@ -382,6 +433,7 @@ class GroundedChatService:
                 ),
                 discarded_segments=validated.discarded_segments,
                 no_match_reason=validated.no_match_reason,
+                retrieval_diagnostics=diagnostics,
             )
 
     def _answer_profile(
@@ -529,7 +581,8 @@ def _provider_messages(
     schema = _answer_schema((), project_slugs)
     top_keys = tuple(schema["properties"])
     segment = schema["properties"][top_keys[0]]["items"]
-    kind, text, sources, *projects = segment["properties"]
+    kind, text, sources = (key for key in segment["properties"] if key != _PROJECTS_KEY)
+    projects = [_PROJECTS_KEY] if _PROJECTS_KEY in segment["properties"] else []
     number_words = ("zero", "one", "two", "three", "four")
     kinds = ", ".join(f'"{value}"' for value in segment["properties"][kind]["enum"])
     fields = [
@@ -556,7 +609,7 @@ def _provider_messages(
         answer_format += f'Every segment must include "{projects[0]}". Use no other key anywhere.'
     else:
         answer_format += (
-            "Use no other key anywhere. This request covers one project, "
+            "Use no other key anywhere. No project list is needed here, "
             f'so a segment must not have a "{_PROJECTS_KEY}" key.'
         )
     project_policy = (
@@ -565,6 +618,20 @@ def _provider_messages(
         "owner statements. Prefer separate segments per project; a comparison segment lists "
         "and cites both sides. "
         if len(project_slugs) > 1
+        else ""
+    )
+    owner_terms = tuple(
+        dict.fromkeys(
+            term for tag in dict.fromkeys((locale, "en")) for term in person_policy(tag).references
+        )
+    )
+    owner_word_policy = (
+        "The answer checker treats these words as references to the owner: "
+        + ", ".join(f'"{term}"' for term in owner_terms)
+        + ". A segment containing one is discarded unless it cites an owner statement, so do "
+        "not quote interface labels or names that contain them; describe such a part by what "
+        "it does. "
+        if owner_terms
         else ""
     )
     policy = (
@@ -582,24 +649,38 @@ def _provider_messages(
         "what the project does and how it is built using project and participation "
         "evidence, without mentioning a gap. Use insufficient_evidence=true only when "
         "nothing relevant is retrieved; then return an empty segments array. "
-        "Start with a direct answer in everyday language: one sentence first to say what the "
-        "project is or does. When naming a technology, explain its purpose: group the main "
-        "technologies with one short purpose clause each. Put useful details later; avoid "
-        "unrequested internal functions, flags, ports or constants in overviews. "
+        "Start with a direct answer to the question that was asked, in everyday language. "
+        "Say what the project is or does in the first sentence only when the question asks "
+        "that; for any other question answer it first and add project background only if the "
+        "answer needs it. When naming a technology, explain its purpose: group the main "
+        "technologies with one short purpose clause each. Do not add aspects the question "
+        "did not ask about, such as maturity, limitations or installation. Put useful details "
+        "later; avoid unrequested internal functions, flags, ports or constants in overviews. "
         "Give installation steps only when asked. For engineering questions, retain precise "
         "technical details. Use short paragraphs and lists when helpful. "
         "Use only source-supported commands and steps, without literal URLs. "
-        "Make segments self-contained: include any promised examples or list in that same segment. "
+        "Make segments self-contained: include any promised examples or list in that same "
+        "segment, so put a list and its introduction in one segment. Never spread numbered "
+        "items over several segments, never start a segment with a list number, and never "
+        "state how many parts or items there are outside the segment that lists them. "
         "Do not announce unwritten content or refer to later segments. Finish complete thoughts. "
         "When comparing projects, cover every requested project that has supplied sources "
         "and cite each side. Do not fill a missing side with guesses. "
         f"{project_policy}"
-        "Attribute documentation claims to the document (for example, 'the document describes'), "
-        "including plans/designs; never present them as working functionality. "
+        "Attribute documentation claims to the document (for example, 'the document "
+        "describes') when the difference between what a document says and what the code does "
+        "matters, including plans/designs; never present them as working functionality. State "
+        "a claim the sources plainly support directly, without opening each segment with the "
+        "document name. "
         "A claim about the current implementation needs supporting code or an owner statement. "
         "source_type is provenance, not truth: documentation, repository_metadata or "
         "unclassified sources alone do not establish implementation. Code does not prove "
         "deployment; imports do not prove enabled features. "
+        "These limits decide what you may claim; they are not text to repeat to the visitor. "
+        "Leave out what the sources do not support instead of explaining what they do not "
+        "show. Say that something cannot be confirmed only when the visitor asked about it "
+        "directly and the sources cannot answer it, in one sentence. "
+        f"{owner_word_policy}"
         f"Respond in {english_name(locale)}.\n\n{answer_format}\n\n{context}"
     )
     messages: list[ProviderMessage] = []

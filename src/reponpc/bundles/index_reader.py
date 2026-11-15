@@ -7,7 +7,9 @@ import math
 import re
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -79,6 +81,35 @@ class IndexedEvidence:
             f"https://github.com/{self.repository_slug}/blob/{self.commit_sha}/"
             f"{quote(self.path, safe='/')}" + fragment
         )
+
+
+@dataclass(slots=True)
+class RetrievalDiagnostics:
+    """Request totals only; source-type and test-role counts can overlap."""
+
+    retrieval_lexical_count: int = 0
+    retrieval_vector_count: int = 0
+    retrieval_source_code_count: int = 0
+    retrieval_documentation_count: int = 0
+    retrieval_test_count: int = 0
+    retrieval_project_filtered: bool = False
+
+
+_RETRIEVAL_DIAGNOSTICS: ContextVar[RetrievalDiagnostics | None] = ContextVar(
+    "retrieval_diagnostics", default=None
+)
+
+
+@contextmanager
+def capture_retrieval_diagnostics() -> Iterator[RetrievalDiagnostics]:
+    """Observe all searches in one request without changing reader/caller contracts."""
+
+    diagnostics = RetrievalDiagnostics()
+    token = _RETRIEVAL_DIAGNOSTICS.set(diagnostics)
+    try:
+        yield diagnostics
+    finally:
+        _RETRIEVAL_DIAGNOSTICS.reset(token)
 
 
 @dataclass(frozen=True, slots=True)
@@ -470,6 +501,10 @@ class ReadOnlyIndex:
             lexical = self.lexical_candidates(question, limit=lexical_limit)
         semantic_matches = rank_vectors(vectors, query_vector, limit=vector_limit)
         semantic = [match.evidence_id for match in semantic_matches]
+        diagnostics = _RETRIEVAL_DIAGNOSTICS.get()
+        if diagnostics is not None:
+            diagnostics.retrieval_lexical_count += len(lexical)
+            diagnostics.retrieval_vector_count += len(semantic)
         scores = rrf_scores(
             (lexical, semantic),
             (float(fusion["lexical_weight"]), float(fusion["vector_weight"])),
@@ -616,6 +651,7 @@ class ReadOnlyIndex:
         max_context_tokens: int,
         token_counter: Callable[[str], int],
         required_repository_slugs: Sequence[str] = (),
+        representative_repository_slugs: Sequence[str] = (),
         max_records: int | None = None,
     ) -> PackedContext:
         if (
@@ -644,11 +680,23 @@ class ReadOnlyIndex:
 
         # Reserve complete sources jointly, even when projects need unequal space.
         pending = list(records)
-        required = tuple(dict.fromkeys(required_repository_slugs))
+        required = tuple(
+            dict.fromkeys((*required_repository_slugs, *representative_repository_slugs))
+        )
         groups = [
             group
             for slug in required
-            if (group := [evidence for evidence in records if evidence.repository_slug == slug])
+            if (
+                group := [
+                    evidence
+                    for evidence in records
+                    if evidence.repository_slug == slug
+                    and (
+                        slug not in representative_repository_slugs
+                        or evidence.evidence_class != "OWNER_ASSERTION"
+                    )
+                ]
+            )
         ]
         priority = [
             min(group, key=lambda item: count_text(_context_block(item, ordinal)))
@@ -664,7 +712,18 @@ class ReadOnlyIndex:
                     priority[position] = evidence
                     break
         pending = [evidence for evidence in pending if evidence not in priority]
+        repository_cap = (
+            self.retrieval_policy["fusion"].get("max_records_per_repository")
+            if representative_repository_slugs
+            else None
+        )
+        repository_counts: Counter[str] = Counter()
         for evidence in (*priority, *pending):
+            if (
+                repository_cap is not None
+                and repository_counts[evidence.repository_slug] >= repository_cap
+            ):
+                continue
             if max_records is not None and len(included) >= max_records:
                 break
             ordinal = len(included) + 1
@@ -675,6 +734,7 @@ class ReadOnlyIndex:
                 continue
             blocks.append(block)
             included.append(evidence.evidence_id)
+            repository_counts[evidence.repository_slug] += 1
             accepted_count = count
         text = "\n\n".join(blocks)
         return PackedContext(text, tuple(included), accepted_count if text else 0)
