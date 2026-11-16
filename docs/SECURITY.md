@@ -552,3 +552,47 @@ The feature adds one network destination, downloads and unpacks third-party bina
 | A stale or foreign runtime folder       | The folder is activated only when its marker matches this build's manifest, ONNX Runtime has not yet been imported and the platform is supported; otherwise the CPU runtime is used.                                                                                                                                                                                                                            |
 
 Accepted limits: PyPI integrity rests on the pinned SHA-256, not on a publisher signature. Once active, the NVIDIA libraries run with the server's privileges like any native Python wheel, and the self-check proves that a CUDA session works, not that the libraries are benign. An attacker who can write to the data folder can already alter runtime state, so the folder adds no new write boundary. The owner's consent covers the NVIDIA license terms, which the page links.
+
+## 29. Build-time passage descriptions (ADR-099)
+
+Descriptions are model output derived from untrusted source, and remain
+untrusted even after structural validation. They are ranking inputs only,
+never facts or personal assertions. The request declares passage content
+untrusted, uses request-local integer numbers and structured JSON, and exposes
+no tools, filesystem, shell or model-directed network capability. Validate
+number range/duplicates, exact requested language strings, bounds and control
+characters; do not introduce keyword or writing-system classifiers. Model
+numbers never select database rows or paths: the backend maps its own request
+list back to evidence IDs. Cache filenames are backend-computed SHA-256 only.
+
+Validated descriptions may exist only in build memory and the bounded,
+disposable `description-cache` (64 MiB/90 days), alongside validation hashes and
+timestamps. That cache contains no raw source bodies, provider connection data,
+credentials or prompt text. Atomic replacement, read-size limits, hash/schema
+checks and discard-on-corruption preserve safe reuse. It is outside the bundle,
+public export and runtime database. Losing it causes regeneration, not loss of
+evidence. Changing only the selected model does not invalidate this cache.
+
+Only the resulting vector enters the published index. Description text never
+enters SQLite tables/FTS/bundle metadata, any bundle payload, chat prompts,
+answers, citations or logs. Source evidence stays original and all answer
+validators remain unchanged. Optional symbol header values are also untrusted:
+escape boundary markers and percent-encode unsafe header characters so a
+newline, bracket or closing marker cannot forge the boundary.
+
+Description logging uses the existing JSON `SafeLogger`, allowing only the closed
+`passage.description.<provider failure code>` events and
+`passage.description.progress` integer `done_batches`, `total_batches`,
+`described`, `missing` fields, in addition to standard timestamp/severity/event.
+Other metadata is discarded even if normally accepted on other events; booleans,
+negative and noninteger counts are discarded. The provider code set is `authentication|rate_limit|
+timeout|unavailable|invalid_response|context_overflow`. Do not log provider
+messages, exception text, model output, prompts, source text, IDs, paths,
+symbols, credentials or URLs. The authenticated progress DTO/receipt likewise
+contains only the three closed states and nonnegative integer counts.
+
+Every model request uses the existing fair admin batch provider permit, bounded
+by the 60% description-stage share of the overall build deadline. Cancellation
+and whole-build expiry retain their existing abort behavior; missing/invalid
+descriptions degrade to source vectors without another provider. No automatic
+cloud fallback or visitor-time description request is introduced.

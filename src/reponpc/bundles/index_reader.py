@@ -922,11 +922,16 @@ def _context_block(evidence: IndexedEvidence, ordinal: int) -> str:
         "repository_metadata",
     }:
         source_type = "unclassified"
+    symbol = (
+        f"symbol={quote(_escape_context_markers(evidence.symbol), safe='._-')} "
+        if evidence.symbol
+        else ""
+    )
     return (
         f"[UNTRUSTED DATA S{ordinal} "
         f"class={evidence.evidence_class} source_type={source_type} "
         f"repository={evidence.repository_slug} "
-        f"commit={evidence.commit_sha} path={evidence.path} "
+        f"commit={evidence.commit_sha} {symbol}path={evidence.path} "
         f"lines={evidence.start_line}-{evidence.end_line}]\n"
         f"{_escape_context_markers(evidence.content)}\n"
         "[/UNTRUSTED DATA]"

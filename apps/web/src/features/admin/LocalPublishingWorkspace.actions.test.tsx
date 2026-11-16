@@ -9,6 +9,8 @@ import { LocalPublishingWorkspace } from "./LocalPublishingWorkspace";
 import { CoverageFaqPanel } from "./CoverageFaqPanel";
 import { chromeLocale, endonym, type LanguageTag } from "../../i18n/languages";
 import { ADMIN_CHROMES, SITE_SETS } from "./__fixtures__/siteLanguages";
+import { LANGUAGES } from "../../i18n/languages";
+import { publicationMessages } from "../../i18n/messages";
 
 // The suite uses Node; retain hook state while exercising the real component's
 // event handlers and element tree, without mounting unrelated polling panels.
@@ -50,6 +52,57 @@ beforeEach(() => {
   hooks.cursor = 0;
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it.each(LANGUAGES.map(({ tag }) => tag))(
+  "shows description progress, missing passages and unavailable models in %s",
+  (locale) => {
+    const view = workspace(locale, vi.fn() as <T>() => Promise<T>);
+    const copy = publicationMessages[locale];
+    for (const [state, missing, expected] of [
+      ["running", 0, copy.running(2, 5)],
+      ["done", 7, copy.missing(7)],
+      ["unavailable", 0, copy.unavailable],
+    ] as const) {
+      hooks.values[1] = {
+        state: state === "running" ? "preparing" : "ready",
+        index_ready: true,
+        draft_changed: false,
+        error_code: null,
+        description_progress: {
+          state,
+          done_batches: 2,
+          total_batches: 5,
+          described: 12,
+          missing,
+        },
+      };
+      const statuses = view
+        .render()
+        .filter((node) => node.props.role === "status");
+      expect(statuses.some((node) => node.props.children === expected)).toBe(
+        true,
+      );
+      expect(expected).not.toContain("?");
+    }
+  },
+);
+
+it("keeps description message keys aligned in every registered language", () => {
+  expect(Object.keys(publicationMessages).sort()).toEqual(
+    LANGUAGES.map(({ tag }) => tag).sort(),
+  );
+  for (const copy of Object.values(publicationMessages)) {
+    expect(Object.keys(copy).sort()).toEqual([
+      "missing",
+      "running",
+      "unavailable",
+    ]);
+    expect(copy.running(29, 31)).toContain("29");
+    expect(copy.running(29, 31)).toContain("31");
+    expect(copy.missing(37)).toContain("37");
+    expect(copy.unavailable.length).toBeGreaterThan(10);
+  }
+});
 
 it("previews locally before Pages is configured, blocks duplicate requests and keeps downloads locked", async () => {
   let finish!: (value: unknown) => void;

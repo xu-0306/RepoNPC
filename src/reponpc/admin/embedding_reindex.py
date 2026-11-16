@@ -33,6 +33,7 @@ from reponpc.bundles.manager import (
 from reponpc.config.models import parse_public_config_bytes
 from reponpc.indexing.github import GitHubSourceResolver, SourceResolutionError
 from reponpc.indexing.passage_cache import PassageVectorCache
+from reponpc.indexing.passage_descriptions import DescriptionSupplier
 from reponpc.indexing.pipeline import IndexPipelineError, build_index_bundle
 from reponpc.indexing.sources import (
     LOCAL_CONFIGURATION_REPOSITORY,
@@ -41,6 +42,7 @@ from reponpc.indexing.sources import (
     ResolvedConfiguration,
     ResolvedRepository,
 )
+from reponpc.observability.logging import SafeLogger
 from reponpc.providers.contracts import ProviderError
 
 
@@ -413,9 +415,11 @@ class ProductionFrozenProfileBuilder:
         github_api_url: str,
         max_bundle_bytes: int,
         source_resolver: GitHubSourceResolver | None = None,
+        description_supplier: DescriptionSupplier | None = None,
         participation_collector: Callable[..., RepositoryParticipation] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._description_supplier = description_supplier
         self._root = Path(data_directory) / "embedding-reindex"
         self._root.mkdir(parents=True, exist_ok=True)
         self._passage_cache = PassageVectorCache(Path(data_directory) / "passage-cache")
@@ -505,6 +509,19 @@ class ProductionFrozenProfileBuilder:
                 built_at=datetime.now(UTC),
                 embedding_identity_override=profile.identity,
                 passage_cache=self._passage_cache,
+                description_generator=(
+                    self._description_supplier(deadline) if self._description_supplier else None
+                ),
+                description_progress=lambda done, total, described, missing: SafeLogger(
+                    logging.getLogger(__name__)
+                ).emit(
+                    logging.INFO,
+                    "passage.description.progress",
+                    done_batches=done,
+                    total_batches=total,
+                    described=described,
+                    missing=missing,
+                ),
                 check_stopped=lambda: _raise_if_stopped(
                     cancel_requested, deadline, self._monotonic
                 ),

@@ -14,9 +14,10 @@ import time
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from reponpc.admin.batch_resolver import (
     BatchResolverError,
@@ -46,6 +47,7 @@ from reponpc.bundles.manager import BundleManager
 from reponpc.config.models import parse_public_config_bytes
 from reponpc.indexing.github import GitHubSourceResolver
 from reponpc.indexing.passage_cache import PassageVectorCache
+from reponpc.indexing.passage_descriptions import DescriptionProgress, DescriptionSupplier
 from reponpc.indexing.pipeline import IndexPipelineError, build_index_bundle
 from reponpc.indexing.sources import (
     LOCAL_CONFIGURATION_REPOSITORY,
@@ -54,6 +56,38 @@ from reponpc.indexing.sources import (
     ResolvedConfiguration,
     ResolvedRepository,
 )
+
+
+class DescriptionProgressState(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    state: Literal["unavailable", "running", "done"]
+    done_batches: int = Field(ge=0)
+    total_batches: int = Field(ge=0)
+    described: int = Field(ge=0)
+    missing: int = Field(ge=0)
+
+
+class PublicationStatusResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    state: Literal["idle", "preparing", "ready", "failed"] | None = None
+    revision: str | None = None
+    error_code: str | None = None
+    retry_at: str | None = None
+    active_bundle_id: str | None = None
+    draft_revision: str | None = None
+    index_ready: bool | None = None
+    draft_changed: bool | None = None
+    description_progress: DescriptionProgressState | None = None
+
+
+def _safe_description_progress(value: object) -> dict[str, Any] | None:
+    try:
+        result = DescriptionProgressState.model_validate(value)
+    except ValidationError:
+        return None
+    if result.done_batches > result.total_batches:
+        return None
+    return result.model_dump()
 
 
 class LocalArchiveResolver:
@@ -101,7 +135,13 @@ class LocalPortfolioBuilder:
         resolver: CancellableSourceResolver,
         max_bundle_bytes: int,
         participation_collector: Callable[..., RepositoryParticipation] | None = None,
+        description_supplier: DescriptionSupplier | None = None,
+        description_progress: DescriptionProgress | None = None,
+        description_unavailable: Callable[[], None] | None = None,
     ) -> None:
+        self.description_supplier = description_supplier
+        self.description_progress = description_progress
+        self.description_unavailable = description_unavailable
         self.draft = draft
         self.root = data_directory / "local-builds"
         self.resolver = resolver
@@ -161,6 +201,9 @@ class LocalPortfolioBuilder:
                 github_html_url="/",
                 origin="local",
             )
+            generator = self.description_supplier(deadline) if self.description_supplier else None
+            if generator is None and self.description_unavailable is not None:
+                self.description_unavailable()
             built = build_index_bundle(
                 config_path,
                 workspace / "build",
@@ -185,6 +228,8 @@ class LocalPortfolioBuilder:
                 configuration_source=source,
                 embedding_identity_override=profile.identity,
                 passage_cache=self.cache,
+                description_generator=generator,
+                description_progress=self.description_progress,
                 check_stopped=lambda: _raise_if_stopped(cancel_requested, deadline, time.monotonic),
             )
             _raise_if_stopped(cancel_requested, deadline, time.monotonic)
@@ -236,6 +281,7 @@ class LocalPublication:
         stop_remote: Callable[[], None],
         source_resolver: CancellableSourceResolver | None = None,
         participation_collector: Callable[..., RepositoryParticipation] | None = None,
+        description_supplier: DescriptionSupplier | None = None,
     ) -> None:
         self.store, self.coordinator, self.registry, self.manager = (
             store,
@@ -245,6 +291,7 @@ class LocalPublication:
         )
         self.root, self.resolver, self.max_bundle_bytes = data_directory, resolver, max_bundle_bytes
         self.source_resolver = source_resolver or resolver
+        self.description_supplier = description_supplier
         self.participation_collector = participation_collector
         self.transition_factory, self.stop_remote = transition_factory, stop_remote
         self.lock = threading.RLock()
@@ -264,9 +311,16 @@ class LocalPublication:
                             "profile_id",
                             "chat_profile_id",
                             "bundle_id",
+                            "description_progress",
                         )
                     }
+                self.job["description_progress"] = _safe_description_progress(
+                    self.job.get("description_progress")
+                )
                 if self.job.get("state") == "preparing":
+                    progress = self.job.get("description_progress")
+                    if isinstance(progress, dict) and progress.get("state") == "running":
+                        progress["state"] = "done"
                     self.job.update(
                         state="failed", error_code="EMBEDDING_REINDEX_INTERRUPTED", retry_at=None
                     )
@@ -281,6 +335,9 @@ class LocalPublication:
             return {
                 **self.job,
                 "retry_at": self.job.get("retry_at"),
+                "description_progress": _safe_description_progress(
+                    self.job.get("description_progress")
+                ),
                 "active_bundle_id": active,
                 "draft_revision": draft.revision if draft else None,
                 "index_ready": active is not None,
@@ -320,6 +377,7 @@ class LocalPublication:
                 "error_code": None,
                 "retry_at": None,
                 "bundle_id": None,
+                "description_progress": None,
             }
             self._persist()
             try:
@@ -332,6 +390,9 @@ class LocalPublication:
                         resolver=self.source_resolver,
                         max_bundle_bytes=self.max_bundle_bytes,
                         participation_collector=self.participation_collector,
+                        description_supplier=self.description_supplier,
+                        description_progress=self._description_progress,
+                        description_unavailable=self._description_unavailable,
                     ),
                     transition=transition,
                     on_finished=self._finished,
@@ -349,8 +410,35 @@ class LocalPublication:
                 self.coordinator.cancel(str(self.job.get("profile_id", "")))
             return self.status()
 
+    def _description_progress(self, done: int, total: int, described: int, missing: int) -> None:
+        with self.lock:
+            previous = self.job.get("description_progress")
+            unavailable = isinstance(previous, dict) and previous.get("state") == "unavailable"
+            self.job["description_progress"] = {
+                "state": "unavailable" if unavailable else "running" if done < total else "done",
+                "done_batches": done,
+                "total_batches": total,
+                "described": described,
+                "missing": missing,
+            }
+            self._persist()
+
+    def _description_unavailable(self) -> None:
+        with self.lock:
+            self.job["description_progress"] = {
+                "state": "unavailable",
+                "done_batches": 0,
+                "total_batches": 0,
+                "described": 0,
+                "missing": 0,
+            }
+            self._persist()
+
     def _finished(self, outcome: ReindexOutcome) -> None:
         with self.lock:
+            progress = self.job.get("description_progress")
+            if isinstance(progress, dict) and progress.get("state") == "running":
+                progress["state"] = "done"
             self.job.update(
                 state="ready" if outcome.bundle_id else "failed",
                 bundle_id=outcome.bundle_id,

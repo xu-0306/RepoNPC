@@ -40,7 +40,7 @@ from reponpc.providers.runtime import ProviderRuntime
 from reponpc.runtime.database import RuntimeDatabaseError
 
 _LOGGER = get_safe_logger(__name__)
-CHAT_POLICY_VERSION = "2026-11-14.1"
+CHAT_POLICY_VERSION = "2026-11-16.1"
 _PROJECTS_KEY = "repository_slugs"
 
 
@@ -687,6 +687,8 @@ def _provider_messages(
         "a claim the sources plainly support directly, without opening each segment with the "
         "document name. "
         "A claim about the current implementation needs supporting code or an owner statement. "
+        "Passage headers identify repository, commit, path, lines and optional symbol "
+        "(percent-encoded when needed). The symbol names the original code declaration. "
         "source_type is provenance, not truth: documentation, repository_metadata or "
         "unclassified sources alone do not establish implementation. Code does not prove "
         "deployment; imports do not prove enabled features. "

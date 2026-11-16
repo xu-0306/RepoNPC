@@ -152,6 +152,14 @@ def _safe_event_name(value: object) -> str:
 def _sanitize_fields(fields: Mapping[str, Any], *, event: str) -> dict[str, Any]:
     """Return only the finite allowlisted diagnostics safe for structured logs."""
 
+    if event.startswith("passage.description."):
+        # Descriptions and their provider/context metadata never cross this boundary.
+        return {
+            name: count
+            for name in ("done_batches", "total_batches", "described", "missing")
+            if event == "passage.description.progress"
+            and (count := _safe_int(fields.get(name))) is not None
+        }
     safe: dict[str, Any] = {}
     request_id = _safe_text(fields.get("request_id"))
     if request_id is not None:

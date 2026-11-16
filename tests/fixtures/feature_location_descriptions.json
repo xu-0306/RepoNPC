@@ -1,0 +1,9 @@
+[
+  {"path":"src/retrieval_pipeline.py","symbol":"","en":"Search helpers support combining results, opening sources and keeping project instructions as data. This opening identifies the shared search support module.","zh-TW":"搜尋輔助支援合併結果、開啟來源和隔離專案指令。這段開頭標示共用搜尋支援。"},
+  {"path":"src/retrieval_pipeline.py","symbol":"rank_evidence","en":"Search results remove repeated items while keeping their original order. Combining the word and meaning matches returns each source number once.","zh-TW":"搜尋結果去掉重複項目又保留原本順序。合併字詞與意思比對的結果，讓每個來源編號只出現一次。"},
+  {"path":"src/retrieval_pipeline.py","symbol":"CitationResolver","en":"Source links let people open the material behind a search answer. A source number is turned into a link people can open to inspect that evidence.","zh-TW":"來源連結讓人開啟搜尋答案背後的資料。把來源編號換成可以開啟的連結，供人查看依據。"},
+  {"path":"src/retrieval_pipeline.py","symbol":"delimit_untrusted_evidence","en":"Safe project reading keeps instructions inside project text as data. Wrapping the text marks its boundary so those instructions gain no authority.","zh-TW":"安全讀取把專案文字包起來，避免裡面的指令取得權限。文字邊界讓指令維持資料身分。"},
+  {"path":"src/search_handler.ts","symbol":"","en":"Visitor search accepts a question and a chosen language. This opening identifies the search request example that connects those inputs.","zh-TW":"訪客搜尋接收問題和選擇的語言。這段開頭標示連接這些輸入的搜尋請求範例。"},
+  {"path":"src/search_handler.ts","symbol":"SearchRequest","en":"Search requests protect a question against later reassignment and restrict the chosen language to English or Traditional Chinese. Both question and language are read-only.","zh-TW":"搜尋請求裡的問題不能在之後重新指定，搜尋只能選英文或繁體中文。問題與語言兩個欄位都只能讀取。"},
+  {"path":"src/search_handler.ts","symbol":"compileSearchRequest","en":"Visitor searching puts a question together with the chosen language. It creates the search request from those two inputs without changing either value.","zh-TW":"訪客搜尋把問題和選擇的語言組成搜尋請求。用這兩項輸入建立請求，保留原來的值。"}
+]

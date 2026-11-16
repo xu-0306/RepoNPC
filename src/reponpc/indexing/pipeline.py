@@ -32,6 +32,7 @@ from reponpc.indexing.github import GitHubSourceResolver
 from reponpc.indexing.index_database import IndexDatabaseBuilder
 from reponpc.indexing.manifests import SOURCE_POLICY_VERSION
 from reponpc.indexing.passage_cache import PassageVectorCache
+from reponpc.indexing.passage_descriptions import DescriptionProgress, PassageDescriptionGenerator
 from reponpc.indexing.public_profile import build_public_profile_bytes
 from reponpc.indexing.sources import (
     EmbeddingIdentity,
@@ -46,7 +47,8 @@ from reponpc.providers.local_sentence_transformers import (
 
 BUILD_RECEIPT_NAME = "bundle-build.json"
 PARSER_CHUNKER_VERSION = "p2-02-v4-batch-topics"
-INDEX_CONTENT_VERSION = f"{PARSER_CHUNKER_VERSION}:{SOURCE_POLICY_VERSION}"
+RETRIEVAL_TEXT_VERSION = "retrieval-text-v2"
+INDEX_CONTENT_VERSION = f"{PARSER_CHUNKER_VERSION}:{SOURCE_POLICY_VERSION}:{RETRIEVAL_TEXT_VERSION}"
 MAX_BUNDLE_BYTES = 536_870_912
 _REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
@@ -100,6 +102,8 @@ def build_index_bundle(
     embedding_identity_override: EmbeddingIdentity | None = None,
     passage_cache: PassageVectorCache | None = None,
     check_stopped: Callable[[], None] | None = None,
+    description_generator: PassageDescriptionGenerator | None = None,
+    description_progress: DescriptionProgress | None = None,
 ) -> BuiltBundle:
     """Resolve, index, bundle, and verify the complete production build path."""
 
@@ -169,7 +173,11 @@ def build_index_bundle(
         ),
     )
     index_result = IndexDatabaseBuilder(
-        provider, passage_cache=passage_cache, check_stopped=check_stopped
+        provider,
+        passage_cache=passage_cache,
+        check_stopped=check_stopped,
+        description_generator=description_generator,
+        description_progress=description_progress,
     ).build(
         config=config,
         configuration_source=source,

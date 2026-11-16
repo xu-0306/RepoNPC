@@ -1583,7 +1583,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 - **Given** any supported response language and any project count,
 - **When** the grounded chat prompt is built,
-- **Then** it keeps every existing safety sentence (document attribution, implementation needs code or an owner statement, code does not prove deployment, imports do not prove enabled features, `OWNER_ASSERTION` for person segments), states the strict answer format derived from the schema without positional key assumptions, lists exactly the person-reference words of the response locale and English from the policy files with the discard consequence, requires a list and its introduction in one segment, and tells the model that evidence limits are not visitor-facing text. The policy version is `2026-11-14.1`.
+- **Then** it keeps every existing safety sentence (document attribution, implementation needs code or an owner statement, code does not prove deployment, imports do not prove enabled features, `OWNER_ASSERTION` for person segments), states the strict answer format derived from the schema without positional key assumptions, lists exactly the person-reference words of the response locale and English from the policy files with the discard consequence, requires a list and its introduction in one segment, and tells the model that evidence limits are not visitor-facing text. The policy version is `2026-11-16.1` (ADR-099 adds the optional escaped symbol header; all prior safety guidance remains).
 - **Verification:** `tests/unit/test_chat_source_policy.py`, `test_chat_answer_format.py`, `test_chat_answer_completion.py`; the real-model walk is reported separately and never inferred from these tests.
 
 
@@ -1619,3 +1619,52 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Admin API:** `GET`/`PUT /api/admin/chat-usage` require the admin session and same origin, `PUT` also the CSRF token; bodies are strict (unknown fields, booleans, out-of-range numbers, empty or overlong currency return `400` and save nothing); the response carries the settings, the environment defaults and recent days, with `Cache-Control: no-store`. Blank ceiling and prices clear to the defaults.
 - **Admin page:** the owner can edit both limits, the prices and the currency, and sees the recent days; an invalid draft cannot be saved; visitors never see tokens or cost.
 - **Verification:** `tests/integration/test_chat_visitor_limits.py`, `tests/integration/test_admin_chat_usage_api.py`, `apps/web/src/features/admin/ChatUsagePanel.test.tsx`.
+
+### AC-122 - Bounded, fair build-time descriptions and resumable cache
+
+**Maps to:** FR-004/006/027/035/042, NFR-001/002/003/014, ADR-099.
+
+- **Given** primary `REPOSITORY_FACT` code passages, mixed other source roles, and the explicitly selected analysis runtime,
+- **When** an explicit publication or reindex runs,
+- **Then** English plus the default language (English only when default is English) are requested through the fair admin batch lane, sorted by path/line in batches of at most 30/45,000 content characters; an oversized passage stands alone. Model-visible numbers are local 1..k. Check number range/uniqueness, exact language fields, string type, English 20–400/other 10–250 characters, nonblank text and no controls. Only missing items retry once. Three consecutive wholly failed batches or an immediate authorization failure stop generation, while remaining passages use fallback vectors. The stage consumes at most 60% of remaining overall time; overall cancellation/deadline still aborts the build.
+- **Cache:** Atomic per-passage entries contain descriptions, validation hashes and timestamps only; keys change with prompt version/languages/path/symbol/normalized content. Corrupt, expired and malformed entries are discarded, storage is at most 64 MiB/90 days, hits make no generation call, and interrupted work resumes only uncached batches. Completed descriptions are cached before a cancellation is observed. Provider diagnostics and source text are absent from cache envelopes and logs.
+- **Verification:** `tests/unit/test_passage_descriptions.py`; includes malformed/duplicate/missing numbers, controls, retry call counts, auth/timeout/cancellation, cache corruption/bounds/identity and injected instructions with structure-only validation.
+
+### AC-123 - Exact measured vector text and ranking-only privacy
+
+**Maps to:** FR-006/007/009/010, NFR-001/002/011, ADR-099.
+
+- **Given** described, undescribed and non-primary passages, and a build with or without a generator,
+- **When** embeddings are computed,
+- **Then** described primary code uses exactly `path › symbol\nEnglish\ndefault`, no trailing newline; omit the duplicated default only for English. An empty/None symbol preserves `path › \n…`. Missing descriptions with a generator use `path › symbol\ncontent`; all non-primary passages and callers without a generator retain exact content. Each evidence record has one vector. `retrieval-text-v2` changes the next bundle ID without invalidating the passage-vector cache version or automatically rebuilding existing bundles.
+- **Privacy:** Descriptions never appear in index SQLite/FTS/metadata, any bundle payload, chat prompts, answers, citations or logs. The model has no tools. `hybrid_candidates` fusion/selection and all existing answer validators and retrieval benchmarks remain unchanged; N=0.
+- **Verification:** Recording embedding provider checks every input verbatim, including `路徑 › \n…`; complete verified bundle and chat privacy canaries, version checks and existing build/activation/rollback suites.
+
+### AC-124 - Both build paths and persistent localized description progress
+
+**Maps to:** FR-018/022/035/042, NFR-002/003/009/012, ADR-099.
+
+- **Given** a selected analysis model or no available analysis model,
+- **When** local publication or frozen-profile embedding reindex runs,
+- **Then** both builders resolve the optional generator lazily with their existing overall deadline; their four-argument call contract stays unchanged. Analysis temporary indexes never request descriptions. Missing analysis selection keeps legacy vector inputs and reports `unavailable`, described zero and the eligible missing count. Frozen reindex logs only numeric counts and closed codes.
+- **Status/API:** `description_progress` is null before any description stage, otherwise exactly `{state,done_batches,total_batches,described,missing}`. State is `unavailable|running|done`; counts are nonnegative integers, not booleans. Cache-hit batches count as complete. Persist and re-read only these fields in `publication.json`, retaining final counts; interrupted `preparing` receipts still fail under existing recovery. OpenAPI documents the additive nullable object on status/prepare/cancel responses.
+- **UI:** Announce batch progress, the missing count with explicit republish-to-resume guidance, and an unavailable-model explanation. Every registered language has all three strings, preserving keyboard and status semantics. No extra owner setup or mode selection.
+- **Verification:** Both real builders with fake analysis models, publication status/restart, OpenAPI/schema, malformed receipt filtering, frontend rendering and language-key parity.
+
+### AC-125 - Untrusted symbols cannot forge context headers
+
+**Maps to:** FR-009/010, NFR-001, ADR-099; supplements AC-118.
+
+- **Given** nonempty, empty and malicious symbols containing newline, `]` or `[/UNTRUSTED DATA]`,
+- **When** context is packed,
+- **Then** include `symbol=` only when nonempty, escape delimiters and encode unsafe header characters, retain one opening/closing boundary and one header line, and send original source bodies. Policy `2026-11-16.1` explains the optional percent-encoded declaration name and retains all prior safety guidance; no answer validation relaxation.
+- **Verification:** `tests/integration/test_passage_description_index.py` and existing prompt/source-policy suites.
+
+### AC-126 - Everyday location pipeline is a hard offline gate
+
+**Maps to:** FR-006/007/022, NFR-006/008, ADR-099; strengthens AC-119.
+
+- **Given** the unchanged eight paired W2 questions/oracles and author-written bilingual descriptions looked up only by fixture path/symbol,
+- **When** fake description responses flow through production generation, embedding insertion, retrieval and final-eight packing,
+- **Then** `W4_REQUIRED_HITS_PER_LOCALE=8` is enforced independently for each language with no skip/xfail. Keep the original hash baseline at 2/8 per locale and the real-unselected-answer negative scorer. The described fixture uses generic word/character-fragment vectors without question/project rules; it proves pipeline integration, not production embedding/model quality. Existing committed evaluation questions and thresholds remain unchanged.
+- **Verification:** `tests/eval/test_chat_feature_location.py`; real frozen-project retrieval and chat acceptance are separately rerun by the main agent.

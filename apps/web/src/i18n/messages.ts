@@ -371,3 +371,42 @@ export function messageLocale(tag: LanguageTag): keyof typeof catalogs {
 export const messages = Object.fromEntries(
   LANGUAGES.map(({ tag }) => [tag, catalogs[messageLocale(tag)]]),
 ) as Record<LanguageTag, (typeof catalogs)[keyof typeof catalogs]>;
+
+interface PublicationMessages {
+  running: (done: number, total: number) => string;
+  missing: (count: number) => string;
+  unavailable: string;
+}
+
+export const publicationMessages = {
+  "zh-TW": {
+    running: (done: number, total: number) =>
+      `正在整理程式碼說明 ${done}／${total}`,
+    missing: (count: number) =>
+      `有 ${count} 段程式碼沒有說明，再發佈一次會從中斷處接著做`,
+    unavailable: "這次沒有程式碼說明（沒有可用的分析模型）",
+  },
+  "zh-CN": {
+    running: (done: number, total: number) =>
+      `正在整理代码说明 ${done}／${total}`,
+    missing: (count: number) =>
+      `有 ${count} 段代码没有说明，再发布一次会从中断处接着做`,
+    unavailable: "这次没有代码说明（没有可用的分析模型）",
+  },
+  en: {
+    running: (done: number, total: number) =>
+      `Preparing code descriptions ${done}/${total}`,
+    missing: (count: number) =>
+      `${count} code passages have no description. Publish again to continue where it stopped.`,
+    unavailable:
+      "No code descriptions this time (no analysis model is available).",
+  },
+  es: {
+    running: (done: number, total: number) =>
+      `Preparando descripciones del código ${done}/${total}`,
+    missing: (count: number) =>
+      `${count} fragmentos de código no tienen descripción. Vuelve a publicar para continuar donde se interrumpió.`,
+    unavailable:
+      "Esta vez no hay descripciones del código (no hay un modelo de análisis disponible).",
+  },
+} satisfies Record<LanguageTag, PublicationMessages>;

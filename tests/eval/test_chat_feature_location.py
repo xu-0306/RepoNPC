@@ -1,15 +1,20 @@
-"""W2 everyday-language locations through the production chat retriever and packer.
+"""W4 everyday-language locations through generation, vectors, retrieval and packing.
 
 The existing demo has four implementation features, two request-type guarantees
-and two documented search features. Hash vectors make this an offline regression
-baseline, not semantic model acceptance. Oracles use the original fixture only.
+and two documented search features. Retain the hash-vector baseline and use word
+fragments for the described pipeline and its missing-description control. These
+are offline regression fixtures, not semantic model acceptance. Oracles are unchanged.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
+import numpy as np
 import pytest
 
 from reponpc.bundles.index_reader import ReadOnlyIndex
@@ -25,9 +30,28 @@ from tests.integration.test_index_build import (
     DeterministicEmbeddingProvider,
     _configuration_source,
 )
+from tests.unit.test_passage_descriptions import generator
 
-# W4: replace observation-only scoring with assert hits >= this threshold per locale.
 W4_REQUIRED_HITS_PER_LOCALE = 8
+
+
+class WordEmbedding(DeterministicEmbeddingProvider):
+    """Offline character/word overlap; no project, symbol or question lookup."""
+
+    def embed_passages(self, texts):
+        values = np.zeros((len(texts), self.identity().dimension), dtype=np.float32)
+        for row, text in enumerate(texts):
+            words = re.findall(r"[a-z]{3,}|[^\x00-\x7f]{2,}", text.casefold())
+            features = {word for word in words}
+            features.update(word[n : n + 3] for word in words for n in range(len(word) - 2))
+            for word in features:
+                key = int.from_bytes(hashlib.sha256(word.encode()).digest()[:4], "big")
+                values[row, key % values.shape[1]] += 1
+            if not values[row].any():
+                values[row, 0] = 1
+        return values / np.linalg.norm(values, axis=1, keepdims=True)
+
+    embed_query = embed_passages
 
 
 @dataclass(frozen=True)
@@ -108,9 +132,35 @@ CASES = (
 )
 
 
-@pytest.fixture
-def demo_chat(tmp_path, monkeypatch):
-    provider = DeterministicEmbeddingProvider()
+@pytest.fixture(params=["baseline", "descriptions", "missing"])
+def demo_chat(tmp_path, monkeypatch, request):
+    provider = DeterministicEmbeddingProvider() if request.param == "baseline" else WordEmbedding()
+    description_generator = None
+    if request.param != "baseline":
+        records = json.loads(
+            (Path(__file__).parents[1] / "fixtures/feature_location_descriptions.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        descriptions = {(item["path"], item["symbol"]): item for item in records}
+
+        def respond(payload):
+            if request.param == "missing":
+                return {"items": []}
+            return {
+                "items": [
+                    {
+                        "number": item["number"],
+                        "descriptions": {
+                            language: descriptions[(item["path"], item["symbol"] or "")][language]
+                            for language in payload["languages"]
+                        },
+                    }
+                    for item in payload["passages"]
+                ]
+            }
+
+        description_generator, _, _ = generator(tmp_path, respond)
     # Read only the existing eligible public fixture files, never excluded secret fixtures.
     paths = (
         "README.md",
@@ -129,7 +179,7 @@ def demo_chat(tmp_path, monkeypatch):
     repository = ResolvedRepository(
         source.repository_slug, FIXTURE_SHA, "main", source.github_html_url, tuple(blobs)
     )
-    built = IndexDatabaseBuilder(provider).build(
+    built = IndexDatabaseBuilder(provider, description_generator=description_generator).build(
         config=load_public_config(FIXTURE_CONFIG),
         configuration_source=source,
         repositories=(repository,),
@@ -147,7 +197,7 @@ def demo_chat(tmp_path, monkeypatch):
 
     monkeypatch.setattr(reader, "pack_context", pack)
     try:
-        yield service, reader, chat, selections
+        yield service, reader, chat, selections, request.param
     finally:
         reader.close()
 
@@ -168,7 +218,7 @@ def _hit(expected, selected):
 
 @pytest.mark.parametrize("locale", ["zh-TW", "en"])
 def test_everyday_feature_locations_report_current_hits(demo_chat, locale, record_property):
-    service, reader, chat, selections = demo_chat
+    service, reader, chat, selections, mode = demo_chat
     hits = 0
     assert len(CASES) == W4_REQUIRED_HITS_PER_LOCALE
     assert len({case.id for case in CASES}) == len(CASES)
@@ -194,10 +244,18 @@ def test_everyday_feature_locations_report_current_hits(demo_chat, locale, recor
     record_property(f"feature_location_{locale}_hits", hits)
     record_property(f"feature_location_{locale}_total", len(CASES))
     print(f"W2 {locale} hits={hits}/{len(CASES)} target_after_W4={W4_REQUIRED_HITS_PER_LOCALE}")
+    if mode == "descriptions":
+        assert hits >= W4_REQUIRED_HITS_PER_LOCALE
+    elif mode == "baseline":
+        assert hits == 2
+        assert hits < W4_REQUIRED_HITS_PER_LOCALE
+    else:
+        # The same word provider must fail the gate when descriptions are removed.
+        assert hits < W4_REQUIRED_HITS_PER_LOCALE
 
 
 def test_location_scorer_counts_an_unselected_real_answer_as_a_miss(demo_chat):
-    service, reader, _, selections = demo_chat
+    service, reader, _, selections, _ = demo_chat
     service.answer(message=f"reponpc-demo: {CASES[0].en}", locale="en", history=(), client_ip=None)
     selected = selections[-1]
     wrong = next(key for key in reader.vectors.evidence_ids if key not in selected)

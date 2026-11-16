@@ -4,6 +4,7 @@ import {
   isLanguageTag,
   type LanguageTag,
 } from "../../i18n/languages";
+import { publicationMessages } from "../../i18n/messages";
 import "../../p4-w3.css";
 import { useEffect, useRef, useState } from "react";
 import { guidedErrorMessage, type SiteLocales } from "./guidedOnboarding";
@@ -48,6 +49,13 @@ interface PublicationStatus {
   revision: string | null;
   active_bundle_id: string | null;
   scene_state?: SceneAppearanceState | null;
+  description_progress?: {
+    state: "unavailable" | "running" | "done";
+    done_batches: number;
+    total_batches: number;
+    described: number;
+    missing: number;
+  } | null;
 }
 interface ShareMetadata {
   account: string;
@@ -809,6 +817,22 @@ export function LocalPublishingWorkspace({
           </div>
         )}
         <p role="status">{publicationMessage}</p>
+        {status?.description_progress && (
+          <p role="status">
+            {status.description_progress.state === "unavailable"
+              ? publicationMessages[locale].unavailable
+              : status.description_progress.state === "running"
+                ? publicationMessages[locale].running(
+                    status.description_progress.done_batches,
+                    status.description_progress.total_batches,
+                  )
+                : status.description_progress.missing > 0
+                  ? publicationMessages[locale].missing(
+                      status.description_progress.missing,
+                    )
+                  : null}
+          </p>
+        )}
         {status?.error_code && (
           <p role="alert">
             {zh ? "上次準備未完成" : "Last preparation failed"}:{" "}

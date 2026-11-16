@@ -53,6 +53,7 @@ from reponpc.admin.embedding_profiles import (
 )
 from reponpc.admin.faq import FaqError, ReviewedFaq
 from reponpc.admin.local_portfolio import LocalPortfolioError, apply_character
+from reponpc.admin.local_publication import PublicationStatusResponse
 from reponpc.admin.maintenance import MaintenanceError, MaintenanceService
 from reponpc.admin.maintenance_host import MaintenanceHostError
 from reponpc.admin.model_connections import (
@@ -2668,8 +2669,8 @@ def create_admin_router(
         except (LocalPortfolioError, ValueError, SpriteValidationError, CardRenderError) as exc:
             return local_error(request, exc)
 
-    @router.get("/portfolio/status")
-    @router.delete("/portfolio/prepare")
+    @router.get("/portfolio/status", response_model=PublicationStatusResponse)
+    @router.delete("/portfolio/prepare", response_model=PublicationStatusResponse)
     async def portfolio_status(
         request: Request,
         session_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
@@ -2704,7 +2705,9 @@ def create_admin_router(
                     message="Local preparation is unavailable.",
                 )
             result = (
-                await asyncio.to_thread(operation) if operation is not None else {"retry_at": None}
+                await asyncio.to_thread(operation)
+                if operation is not None
+                else {"retry_at": None, "description_progress": None}
             )
             if request.method == "GET":
                 configured_scene = scene_supplier()
@@ -2870,7 +2873,7 @@ def create_admin_router(
             headers=headers,
         )
 
-    @router.post("/portfolio/prepare")
+    @router.post("/portfolio/prepare", response_model=PublicationStatusResponse, status_code=202)
     async def prepare_portfolio(
         request: Request,
         body: PreparePortfolioRequest,

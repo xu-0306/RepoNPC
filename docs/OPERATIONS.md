@@ -758,3 +758,38 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - The site language set is chosen in the owner flow (one to four registry languages). Changing it later regenerates profile text for added languages and asks before dropping text of removed ones; build and export again afterwards. The Spanish chat safety data is a draft awaiting review by a Spanish speaker (see `SECURITY.md` section 24).
 
 ### Anonymous repository resolution
+
+## Passage description builds and resume (ADR-099)
+
+The existing explicit local publish/prepare and embedding-model rebuild actions
+now ask the selected analysis model to describe primary code before computing
+its vectors. Expect a longer build and possible provider charges. There is no
+new setup step, environment setting or mode. The admin shows description batch
+progress and missing counts in every supported UI language. No available
+analysis model shows an explicit explanation and retains legacy raw-content
+vectors; it does not silently select another model.
+
+Descriptions use at most 60% of the build time remaining when that stage begins,
+leaving the rest for embedding/verification. Bad responses retry only missing
+passages once; three completely failed batches or an authorization failure
+stop the stage. Missing descriptions do not prevent publication. Cancellation
+or the overall 30-minute reindex deadline still aborts the build and preserves
+the last known-good bundle.
+
+`<data_dir>/description-cache/` is a disposable sibling of `passage-cache`,
+bounded to 64 MiB and 90 days. It contains validated descriptions, hashes and
+timestamps, not raw source or connection settings. Completed batches are saved
+before cancellation is observed. Publish again with the existing button to
+reuse valid entries and generate only missing descriptions. No source, index
+or cache file needs manual editing. A damaged entry is discarded and generated
+again; removing the cache loses this reuse only. The key includes prompt
+version, language list, path, symbol and normalized content, but not model
+identity, so selecting a different analysis model alone reuses descriptions.
+
+`local-portfolio/publication.json` preserves only safe description counts and
+closed status alongside its existing receipt. Restart still turns interrupted
+preparing work into failure; the next explicit publish resumes from cache.
+The new retrieval-text version affects only the next explicit build. Existing
+published bundles do not gain descriptions automatically. CLI/GitHub Actions
+builds have no description generator and retain raw-content vectors. Actual
+description quality and build time depend on the chosen model and host.

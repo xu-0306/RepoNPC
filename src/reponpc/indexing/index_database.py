@@ -28,6 +28,11 @@ from reponpc.indexing.exclusions import (
 from reponpc.indexing.manifests import is_dependency_manifest
 from reponpc.indexing.parsing import ChunkCandidate, chunk_source
 from reponpc.indexing.passage_cache import PassageVectorCache
+from reponpc.indexing.passage_descriptions import (
+    DescriptionProgress,
+    PassageDescriptionGenerator,
+    is_primary_code,
+)
 from reponpc.indexing.source_roles import source_role
 from reponpc.indexing.sources import (
     EmbeddingIdentity,
@@ -90,6 +95,8 @@ class IndexBuildResult:
     source_count: int
     evidence_count: int
     skipped_sources: tuple[SkippedSource, ...]
+    described: int = 0
+    missing_descriptions: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,7 +197,13 @@ class IndexDatabaseBuilder:
         *,
         passage_cache: PassageVectorCache | None = None,
         check_stopped: Callable[[], None] | None = None,
+        description_generator: PassageDescriptionGenerator | None = None,
+        description_progress: DescriptionProgress | None = None,
     ) -> None:
+        self._description_generator = description_generator
+        self._description_progress = description_progress
+        self._descriptions: dict[str, dict[str, str]] = {}
+        self._default_locale = "en"
         self._passage_cache = passage_cache
         self._check_stopped = check_stopped or (lambda: None)
         self._embedding_provider = embedding_provider
@@ -236,6 +249,8 @@ class IndexDatabaseBuilder:
                 source_count=result.source_count,
                 evidence_count=result.evidence_count,
                 skipped_sources=result.skipped_sources,
+                described=result.described,
+                missing_descriptions=result.missing_descriptions,
             )
         except (OSError, sqlite3.Error, ValueError) as exc:
             raise IndexBuildError("index_build_failed") from exc
@@ -272,6 +287,18 @@ class IndexDatabaseBuilder:
             all_evidence_rows = tuple(evidence_rows) + tuple(assertion_rows)
             if len(all_evidence_rows) > config.retrieval.limits.max_evidence_records:
                 raise IndexBuildError("index_evidence_limit_exceeded")
+            self._default_locale = config.locales.default
+            if self._description_generator is not None:
+                self._descriptions = self._description_generator.describe(
+                    all_evidence_rows,
+                    default_locale=self._default_locale,
+                    check_stopped=self._check_stopped,
+                    progress=self._description_progress,
+                )
+            elif self._description_progress is not None:
+                self._description_progress(
+                    0, 0, 0, sum(is_primary_code(item) for item in all_evidence_rows)
+                )
             self._insert_embeddings(connection, all_evidence_rows)
             connection.execute("COMMIT")
             self._quick_check(connection)
@@ -282,6 +309,14 @@ class IndexDatabaseBuilder:
                 source_count=source_count,
                 evidence_count=len(all_evidence_rows),
                 skipped_sources=tuple(skipped),
+                described=len(self._descriptions),
+                missing_descriptions=(
+                    sum(is_primary_code(item) for item in all_evidence_rows)
+                    - len(self._descriptions)
+                    if self._description_generator is not None
+                    or self._description_progress is not None
+                    else 0
+                ),
             )
         except IndexBuildError:
             if connection.in_transaction:
@@ -597,7 +632,7 @@ class IndexDatabaseBuilder:
         for start in range(0, len(ordered), batch_size):
             self._check_stopped()
             batch = ordered[start : start + batch_size]
-            texts = [evidence.content for evidence in batch]
+            texts = [self._embedding_text(evidence) for evidence in batch]
             vectors = (
                 self._passage_cache.embed_passages(
                     self._embedding_provider, texts, check_stopped=self._check_stopped
@@ -630,6 +665,16 @@ class IndexDatabaseBuilder:
                         vector.astype("<f4").tobytes(),
                     ),
                 )
+
+    def _embedding_text(self, evidence: EvidenceRecord) -> str:
+        if self._description_generator is None or not is_primary_code(evidence):
+            return evidence.content
+        header = f"{evidence.path} › {evidence.symbol or ''}\n"  # noqa: RUF001
+        descriptions = self._descriptions.get(str(evidence.evidence_id))
+        if descriptions is None:
+            return header + evidence.content
+        languages = ("en",) if self._default_locale == "en" else ("en", self._default_locale)
+        return header + "\n".join(descriptions[language] for language in languages)
 
     def _validate_embedding_contract(self, config: PublicConfig) -> None:
         configured = config.retrieval.embedding
