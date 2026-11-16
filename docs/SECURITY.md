@@ -592,7 +592,8 @@ symbols, credentials or URLs. The authenticated progress DTO/receipt likewise
 contains only the three closed states and nonnegative integer counts.
 
 Every model request uses the existing fair admin batch provider permit, bounded
-by the 60% description-stage share of the overall build deadline. Cancellation
+by the 85% description-stage share of the overall build deadline (2 hours when
+a description model is available, otherwise 30 minutes). Cancellation
 and whole-build expiry retain their existing abort behavior; missing/invalid
 descriptions degrade to source vectors without another provider. No automatic
 cloud fallback or visitor-time description request is introduced.

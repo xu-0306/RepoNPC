@@ -229,7 +229,9 @@ def test_consecutive_failed_batches_and_authorization_stop(tmp_path, failure, ca
     )
 
 
-def test_sixty_percent_budget_preserves_time_for_embeddings_and_cache(tmp_path):
+def test_eighty_five_percent_budget_preserves_time_for_embeddings_and_cache(tmp_path):
+    # Deadline 100: the description stage may open calls only before t=85.
+    # The second batch opens at t=60 (allowed), the third at t=120 (not).
     now = [0.0]
 
     def respond(payload):
@@ -238,12 +240,12 @@ def test_sixty_percent_budget_preserves_time_for_embeddings_and_cache(tmp_path):
 
     value, chat, _ = generator(tmp_path, respond, clock=lambda: now[0])
     progress = []
-    records = [evidence(n) for n in range(61)]
-    assert len(describe(value, records, progress=lambda *c: progress.append(c))) == 30
-    assert len(chat.calls) == 1 and progress[-1] == (3, 3, 30, 31)
+    records = [evidence(n) for n in range(91)]
+    assert len(describe(value, records, progress=lambda *c: progress.append(c))) == 60
+    assert len(chat.calls) == 2 and progress[-1] == (4, 4, 60, 31)
     now[0] = 0
     value, chat, _ = generator(tmp_path)
-    assert len(describe(value, records)) == 61
+    assert len(describe(value, records)) == 91
     assert [len(call["passages"]) for call in chat.calls] == [30, 1]
 
 

@@ -557,6 +557,38 @@ def test_deadline_after_provider_transition_rolls_back_before_activation_commit(
         coordinator.shutdown()
 
 
+@pytest.mark.parametrize(
+    ("available", "expected"),
+    [(None, 30 * 60), (lambda: False, 30 * 60), (lambda: True, 2 * 60 * 60)],
+)
+def test_available_descriptions_extend_only_the_overall_reindex_deadline(
+    tmp_path: Path, available, expected: int
+) -> None:
+    _database, providers, manager, registry, _selected, transition = _system(tmp_path)
+    deadlines: list[float] = []
+
+    def builder(profile, provider, cancel_requested, deadline):
+        del cancel_requested
+        deadlines.append(deadline)
+        return _candidate(tmp_path, profile, provider, 1)
+
+    coordinator = EmbeddingReindexCoordinator(
+        registry=registry,
+        manager=manager,
+        builder=builder,
+        provider_transition=transition,
+        descriptions_available=available,
+        monotonic=lambda: 1000.0,
+    )
+    try:
+        profile_a = registry.create(_profile(providers["a"]))
+        coordinator.queue(profile_a.profile_id)
+        coordinator.wait(profile_a.profile_id, timeout=10)
+        assert deadlines == [1000.0 + expected]
+    finally:
+        coordinator.shutdown()
+
+
 def test_timed_out_reindex_preserves_last_known_good(tmp_path: Path) -> None:
     _database, providers, manager, registry, selected, transition = _system(tmp_path)
 

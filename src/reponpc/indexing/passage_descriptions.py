@@ -30,7 +30,10 @@ if TYPE_CHECKING:
 DESCRIPTION_PROMPT_VERSION: Final = "passage-desc-v1"
 DESCRIPTION_BATCH_ITEMS: Final = 30
 DESCRIPTION_BATCH_CHARACTERS: Final = 45_000
-DESCRIPTION_TIME_SHARE: Final = 0.60
+DESCRIPTION_TIME_SHARE: Final = 0.85
+# Overall reindex deadline when a description generator is available. One full
+# pass over a large portfolio is about an hour (63 batches at ~60 s each).
+DESCRIPTION_BUILD_TIMEOUT_SECONDS: Final = 2 * 60 * 60
 DESCRIPTION_MAX_FAILURES: Final = 3
 DESCRIPTION_CACHE_MAX_BYTES: Final = 64 * 1024 * 1024
 DESCRIPTION_CACHE_TTL_SECONDS: Final = 90 * 24 * 60 * 60

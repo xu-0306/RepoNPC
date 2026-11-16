@@ -33,7 +33,10 @@ from reponpc.bundles.manager import (
 from reponpc.config.models import parse_public_config_bytes
 from reponpc.indexing.github import GitHubSourceResolver, SourceResolutionError
 from reponpc.indexing.passage_cache import PassageVectorCache
-from reponpc.indexing.passage_descriptions import DescriptionSupplier
+from reponpc.indexing.passage_descriptions import (
+    DESCRIPTION_BUILD_TIMEOUT_SECONDS,
+    DescriptionSupplier,
+)
 from reponpc.indexing.pipeline import IndexPipelineError, build_index_bundle
 from reponpc.indexing.sources import (
     LOCAL_CONFIGURATION_REPOSITORY,
@@ -144,12 +147,16 @@ class EmbeddingReindexCoordinator:
         builder: FrozenProfileBuilder,
         provider_transition: Callable[[EmbeddingProfile, EmbeddingProvider], Callable[[], None]],
         timeout_seconds: float = 30 * 60,
+        description_timeout_seconds: float = DESCRIPTION_BUILD_TIMEOUT_SECONDS,
+        descriptions_available: Callable[[], bool] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         on_activated: Callable[[EmbeddingProfile, str], None] | None = None,
         now: Callable[[], datetime] | None = None,
     ) -> None:
-        if timeout_seconds <= 0:
+        if timeout_seconds <= 0 or description_timeout_seconds <= 0:
             raise ValueError("reindex timeout must be positive")
+        self._description_timeout_seconds = description_timeout_seconds
+        self._descriptions_available = descriptions_available
         self._registry = registry
         self._manager = manager
         self._builder = builder
@@ -293,7 +300,11 @@ class EmbeddingReindexCoordinator:
     ) -> None:
         candidate: ReindexCandidate | None = None
         activated_bundle_id: str | None = None
-        deadline = self._monotonic() + self._timeout_seconds
+        timeout = self._timeout_seconds
+        if self._descriptions_available is not None and self._descriptions_available():
+            # Describing primary code takes about an hour for a large portfolio.
+            timeout = max(timeout, self._description_timeout_seconds)
+        deadline = self._monotonic() + timeout
         try:
             candidate = builder(
                 profile,

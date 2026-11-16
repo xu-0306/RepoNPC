@@ -1498,10 +1498,15 @@ def _configure_embedding_reindex(settings: EnvironmentSettings) -> None:
             ),
         ),
         provider_transition=provider_transition,
+        descriptions_available=_descriptions_available,
         on_activated=publish_activation,
     )
     app.state.embedding_reindex_coordinator = coordinator
     app.state.admin_operations = replace(operations, embedding_reindex=coordinator)
+
+
+def _descriptions_available() -> bool:
+    return app.state.analysis_runtime_supplier() is not None and app.state.chat_limits is not None
 
 
 def _passage_description_generator(

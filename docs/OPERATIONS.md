@@ -769,12 +769,16 @@ progress and missing counts in every supported UI language. No available
 analysis model shows an explicit explanation and retains legacy raw-content
 vectors; it does not silently select another model.
 
-Descriptions use at most 60% of the build time remaining when that stage begins,
-leaving the rest for embedding/verification. Bad responses retry only missing
-passages once; three completely failed batches or an authorization failure
-stop the stage. Missing descriptions do not prevent publication. Cancellation
-or the overall 30-minute reindex deadline still aborts the build and preserves
-the last known-good bundle.
+Descriptions use at most 85% of the build time remaining when that stage begins,
+leaving the rest for embedding/verification. When an analysis model is available
+the overall build deadline is 2 hours (30 minutes when it is not). A large
+portfolio needs about an hour for one full pass (63 batches at about 60 seconds
+each was measured), so a single publish normally finishes; if a very slow model
+runs out of time, publish again and the cache supplies the finished part. Bad
+responses retry only missing passages once; three completely failed batches or
+an authorization failure stop the stage. Missing descriptions do not prevent
+publication. Cancellation or the overall reindex deadline still aborts the
+build and preserves the last known-good bundle.
 
 `<data_dir>/description-cache/` is a disposable sibling of `passage-cache`,
 bounded to 64 MiB and 90 days. It contains validated descriptions, hashes and
