@@ -162,11 +162,14 @@ class UrllibProviderHttpTransport:
                     raise ProviderError(ProviderFailureCode.TIMEOUT)
                 if active_socket is not None:
                     active_socket.settimeout(remaining)
-                line = response.readline(min(64 * 1024, self._max_response_bytes) + 1)
+                # One event may be large: the Responses API final event echoes the
+                # whole instructions (prompt plus evidence). The total cap already
+                # bounds memory, so a single line may use all of it.
+                line = response.readline(self._max_response_bytes + 1)
                 if not line:
                     break
                 consumed += len(line)
-                if len(line) > 64 * 1024 or consumed > self._max_response_bytes:
+                if consumed > self._max_response_bytes:
                     raise ProviderError(ProviderFailureCode.INVALID_RESPONSE)
                 on_line(line)
             if cancelled():

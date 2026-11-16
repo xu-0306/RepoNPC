@@ -219,6 +219,55 @@ def test_real_socket_blocked_read_stops_on_cancel_or_total_deadline(cancel: bool
         thread.join(1)
 
 
+def _stream_payload(payload: bytes, *, max_response_bytes: int) -> list[bytes]:
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *_args: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    lines: list[bytes] = []
+    try:
+        UrllibProviderHttpTransport(max_response_bytes=max_response_bytes).stream_lines(
+            "POST",
+            f"http://127.0.0.1:{server.server_port}/chat",
+            headers={},
+            body=b"{}",
+            timeout=5,
+            cancelled=lambda: False,
+            on_line=lines.append,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(1)
+    return lines
+
+
+def test_stream_accepts_one_event_line_larger_than_64_kib() -> None:
+    # The Responses API final event echoes the whole prompt, which crossed 64 KiB.
+    event = b"data: " + b"x" * (150 * 1024) + b"\n"
+    assert _stream_payload(event + b"\n", max_response_bytes=2 * 1024 * 1024) == [event, b"\n"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [b"data: " + b"x" * 2048 + b"\n", b"data: ok\n" * 400],
+    ids=["one-long-line", "many-short-lines"],
+)
+def test_stream_total_cap_still_rejects_oversized_responses(payload: bytes) -> None:
+    with pytest.raises(ProviderError) as raised:
+        _stream_payload(payload, max_response_bytes=1024)
+    assert raised.value.code is ProviderFailureCode.INVALID_RESPONSE
+
+
 def test_usage_and_empty_chunks_do_not_claim_new_generation_activity() -> None:
     activity: list[str] = []
     parser = ChatStreamParser(ollama=False, on_activity=activity.append)
