@@ -110,6 +110,7 @@ import {
   type AdminSessionBody,
 } from "./adminSessionBootstrap";
 import {
+  contributionSuggestionTargets,
   guidedOnboardingReducer,
   guidedOnboardingFromConfig,
   initialGuidedOnboardingState,
@@ -1374,6 +1375,10 @@ export function AdminPage({
   const [contributionPendingSlug, setContributionPendingSlug] = useState<
     string | null
   >(null);
+  const [contributionBatch, setContributionBatch] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const contributionRequestAbort = useRef<AbortController | null>(null);
   const accessBootstrapStarted = useRef(false);
   const authenticated = Boolean(csrfToken);
@@ -3163,18 +3168,19 @@ export function AdminPage({
     }
   }
 
-  async function suggestContribution(slug: string) {
+  // Resolves true only when this request's proposal was applied.
+  async function suggestContribution(slug: string): Promise<boolean> {
     if (contributionRequestPending.current !== null) {
       dispatchAdminError({
         type: "SET_GUIDED_ERROR",
         code: "CONCURRENCY_LIMIT",
       });
-      return;
+      return false;
     }
     const repository = selectedRepositories(guidedState).find(
       (candidate) => candidate.metadata.slug === slug,
     );
-    if (!repository?.ownerStatement.trim()) return;
+    if (!repository?.ownerStatement.trim()) return false;
     const originalStatement = repository.ownerStatement;
     const generation = ++contributionRequestGeneration.current;
     const abortController = new AbortController();
@@ -3198,7 +3204,7 @@ export function AdminPage({
           contributionRequestGeneration.current,
         )
       )
-        return;
+        return false;
       const result = contributionSuggestionBody(
         response,
         slug,
@@ -3219,6 +3225,7 @@ export function AdminPage({
             })
           : current,
       );
+      return true;
     } catch (error) {
       if (
         shouldApplyContributionResponse(
@@ -3236,6 +3243,7 @@ export function AdminPage({
               : rawCode,
         });
       }
+      return false;
     } finally {
       if (
         contributionRequestPending.current === generation &&
@@ -3247,6 +3255,17 @@ export function AdminPage({
         setBusy(false);
       }
     }
+  }
+
+  // One project at a time through the single-project path above; the first
+  // failure or invalidation (navigation, language change) stops the run.
+  async function suggestAllContributions() {
+    const slugs = contributionSuggestionTargets(guidedState);
+    for (const [done, slug] of slugs.entries()) {
+      setContributionBatch({ done, total: slugs.length });
+      if (!(await suggestContribution(slug))) break;
+    }
+    setContributionBatch(null);
   }
 
   const translateProfile: TranslateProfile = (items, signal) =>
@@ -4043,7 +4062,9 @@ export function AdminPage({
             }
             onRefreshAnalysisSelection={() => void refreshAnalysisSelection()}
             onSuggestContribution={(slug) => void suggestContribution(slug)}
+            onSuggestAllContributions={() => void suggestAllContributions()}
             contributionPendingSlug={contributionPendingSlug}
+            contributionBatch={contributionBatch}
             onTranslateProfile={translateProfile}
             state={guidedState}
           />

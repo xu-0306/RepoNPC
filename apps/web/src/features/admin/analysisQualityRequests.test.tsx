@@ -758,5 +758,20 @@ describe("analysis setup request integration", () => {
     const proposed = guided().props
       .state as import("./guidedOnboarding").GuidedOnboardingState;
     expect(proposed.repositories[0].proposal?.role.en).toBe("Maintainer");
+    // Generate all: only bravo still lacks a suggestion, alpha is not redone.
+    (guided().props.onSuggestAllContributions as () => void)();
+    await draw();
+    expect(guided().props.contributionPendingSlug).toBe("octocat/bravo");
+    expect(guided().props.contributionBatch).toEqual({ done: 0, total: 1 });
+    finishSuggestion!();
+    await draw();
+    expect(guided().props.contributionPendingSlug).toBeNull();
+    expect(guided().props.contributionBatch).toBeNull();
+    expect(
+      requests.filter((path) => path.endsWith("contributions/suggest")),
+    ).toHaveLength(2);
+    const all = guided().props
+      .state as import("./guidedOnboarding").GuidedOnboardingState;
+    expect(all.repositories[1].proposal?.role.en).toBe("Maintainer");
   });
 });

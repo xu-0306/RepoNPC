@@ -2531,6 +2531,113 @@ describe("GuidedOnboardingView", () => {
     );
   });
 
+  it.each(["zh-TW", "en"] as const)(
+    "offers one shared contribution description only for several projects in %s",
+    (locale) => {
+      const second = repository({
+        metadata: { ...metadata, slug: "octocat/second", name: "second" },
+        ownerStatement: "",
+      });
+      const render = (repositories: GuidedRepository[]) =>
+        renderToStaticMarkup(
+          <GuidedOnboardingView
+            {...props({
+              locale,
+              state: state({ step: "contributions", repositories }),
+            })}
+          />,
+        );
+      const several = render([repository(), second]);
+      expect(several).toContain('id="guided-default-statement"');
+      expect(several).toContain(
+        locale === "zh-TW"
+          ? "套用到尚未填寫的專案"
+          : "Apply to projects still empty",
+      );
+      // No text yet: the apply button is disabled and says why.
+      expect(several).toMatch(
+        /<button[^>]*disabled=""[^>]*aria-describedby="guided-default-statement-reason"|<button[^>]*aria-describedby="guided-default-statement-reason"[^>]*disabled=""/,
+      );
+      expect(
+        render([repository({ ownerStatement: "" }), repository()]),
+      ).toContain('id="guided-default-statement"');
+      expect(render([repository()])).not.toContain(
+        'id="guided-default-statement"',
+      );
+      expect(render([repository(), repository()])).toContain(
+        locale === "zh-TW"
+          ? "每個專案都已經有貢獻說明。"
+          : "Every project already has a contribution description.",
+      );
+    },
+  );
+
+  it.each(["zh-TW", "en"] as const)(
+    "offers generate-all with its reason and progress in %s",
+    (locale) => {
+      const render = (
+        repositories: GuidedRepository[],
+        extra: Partial<GuidedOnboardingViewProps> = {},
+      ) =>
+        renderToStaticMarkup(
+          <GuidedOnboardingView
+            {...props({
+              locale,
+              state: state({ step: "contributions", repositories }),
+              onSuggestAllContributions: vi.fn(),
+              ...extra,
+            })}
+          />,
+        );
+      const second = (overrides: Partial<GuidedRepository> = {}) =>
+        repository({
+          metadata: { ...metadata, slug: "octocat/second", name: "second" },
+          ...overrides,
+        });
+      const label =
+        locale === "zh-TW" ? "一次產生全部建議" : "Generate all suggestions";
+      const none =
+        locale === "zh-TW"
+          ? "沒有需要產生建議的專案"
+          : "No project needs a suggestion";
+      // Both already have a suggestion: nothing to generate, with the reason.
+      const done = render([repository(), second()]);
+      expect(done).toContain(label);
+      expect(done).toContain(none);
+      // A statement without a suggestion is a target; no reason is shown.
+      const ready = render([
+        repository(),
+        second({ proposal: null, proposalSource: undefined }),
+      ]);
+      expect(ready).toContain(label);
+      expect(ready).not.toContain(none);
+      // An empty statement is not a target.
+      expect(
+        render([
+          repository(),
+          second({
+            ownerStatement: "",
+            proposal: null,
+            proposalSource: undefined,
+          }),
+        ]),
+      ).toContain(none);
+      // While running, the button shows which project it is on.
+      expect(
+        render(
+          [repository(), second({ proposal: null, proposalSource: undefined })],
+          { contributionBatch: { done: 1, total: 3 } },
+        ),
+      ).toContain(locale === "zh-TW" ? "產生建議中 2/3…" : "suggestions 2/3…");
+      // No handler, no button.
+      expect(
+        render([repository(), second()], {
+          onSuggestAllContributions: undefined,
+        }),
+      ).not.toContain(label);
+    },
+  );
+
   it("renders all bilingual basic profile fields and blocks incomplete confirmation visibly", () => {
     const empty = renderToStaticMarkup(
       <GuidedOnboardingView

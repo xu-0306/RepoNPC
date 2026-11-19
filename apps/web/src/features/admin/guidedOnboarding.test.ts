@@ -4,6 +4,7 @@ import { LANGUAGES, chromeLocale } from "../../i18n/languages";
 import { PROFILE_FIELDS } from "./profileTranslation";
 
 import {
+  contributionSuggestionTargets,
   formatRepositorySize,
   guidedErrorMessage,
   guidedOnboardingFromConfig,
@@ -1043,6 +1044,106 @@ describe("guidedOnboardingReducer", () => {
     expect(reselected?.ownerStatement).toBe("");
     expect(reselected?.confirmedContribution).toBeNull();
     expect(reselected?.analysisStatus).toBe("idle");
+  });
+
+  it("fills only empty selected projects with the shared owner statement", () => {
+    const other: RepositoryMetadata = {
+      ...metadata,
+      slug: "octocat/other",
+      name: "other",
+      html_url: "https://github.com/octocat/other",
+    };
+    let state = selectedState();
+    state = guidedOnboardingReducer(state, {
+      type: "ADD_REPOSITORY",
+      repository: other,
+    });
+    state = guidedOnboardingReducer(state, {
+      type: "TOGGLE_REPOSITORY",
+      slug: other.slug,
+    });
+    state = guidedOnboardingReducer(state, { type: "CONFIRM_SELECTION" });
+    state = guidedOnboardingReducer(state, {
+      type: "CONTINUE_TO_CONTRIBUTIONS",
+    });
+    state = guidedOnboardingReducer(state, {
+      type: "SET_OWNER_STATEMENT",
+      slug: metadata.slug,
+      statement: "Mine, written separately.",
+    });
+    state = guidedOnboardingReducer(state, {
+      type: "CONFIRM_CONTRIBUTION",
+      slug: metadata.slug,
+      contribution: proposal,
+    });
+
+    expect(() =>
+      guidedOnboardingReducer(state, {
+        type: "APPLY_DEFAULT_OWNER_STATEMENT",
+        statement: "   ",
+      }),
+    ).toThrow("ONBOARDING_OWNER_STATEMENT_REQUIRED");
+
+    state = guidedOnboardingReducer(state, {
+      type: "APPLY_DEFAULT_OWNER_STATEMENT",
+      statement: "  Shared by me.  ",
+    });
+    const filled = state.repositories.find(
+      (repository) => repository.metadata.slug === other.slug,
+    );
+    const kept = state.repositories.find(
+      (repository) => repository.metadata.slug === metadata.slug,
+    );
+    expect(filled?.ownerStatement).toBe("Shared by me.");
+    expect(filled?.confirmedContribution).toBeNull();
+    expect(kept?.ownerStatement).toBe("Mine, written separately.");
+    expect(kept?.confirmedContribution).not.toBeNull();
+  });
+
+  it("lists only projects with a statement and no proposal or confirmation for generate-all", () => {
+    const other: RepositoryMetadata = {
+      ...metadata,
+      slug: "octocat/other",
+      name: "other",
+      html_url: "https://github.com/octocat/other",
+    };
+    let state = selectedState();
+    state = guidedOnboardingReducer(state, {
+      type: "ADD_REPOSITORY",
+      repository: other,
+    });
+    state = guidedOnboardingReducer(state, {
+      type: "TOGGLE_REPOSITORY",
+      slug: other.slug,
+    });
+    state = guidedOnboardingReducer(state, { type: "CONFIRM_SELECTION" });
+    state = guidedOnboardingReducer(state, {
+      type: "CONTINUE_TO_CONTRIBUTIONS",
+    });
+    expect(contributionSuggestionTargets(state)).toEqual([]);
+
+    state = guidedOnboardingReducer(state, {
+      type: "APPLY_DEFAULT_OWNER_STATEMENT",
+      statement: "Shared by me.",
+    });
+    expect(contributionSuggestionTargets(state)).toEqual([
+      metadata.slug,
+      other.slug,
+    ]);
+
+    state = guidedOnboardingReducer(state, {
+      type: "SET_CONTRIBUTION_PROPOSAL",
+      slug: metadata.slug,
+      originalStatement: "Shared by me.",
+      proposal,
+    });
+    expect(contributionSuggestionTargets(state)).toEqual([other.slug]);
+
+    state = guidedOnboardingReducer(state, {
+      type: "BEGIN_MANUAL_CONTRIBUTION",
+      slug: other.slug,
+    });
+    expect(contributionSuggestionTargets(state)).toEqual([]);
   });
 
   it("keeps an unmapped raw YAML edit in advanced mode", () => {

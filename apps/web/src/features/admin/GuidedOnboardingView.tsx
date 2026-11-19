@@ -23,6 +23,7 @@ import {
   profileIsComplete,
   localizedFor,
   contributionIsComplete,
+  contributionSuggestionTargets,
   type ContributionProposal,
   type GuidedOnboardingState,
   type GuidedProfile,
@@ -179,6 +180,15 @@ type Copy = {
   manualEntry: string;
   manualEntryHelp: string;
   statementRequired: string;
+  defaultStatementLabel: string;
+  defaultStatementHelp: string;
+  defaultStatementApply: string;
+  defaultStatementNeedsText: string;
+  defaultStatementNoEmpty: string;
+  generateAll: string;
+  generateAllHelp: string;
+  generateAllProgress: (current: number, total: number) => string;
+  generateAllNone: string;
   proposalHeading: string;
   manualProposalHeading: string;
   manualProposalDescription: string;
@@ -398,6 +408,18 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     manualEntryHelp:
       "模型不可用時，你仍可直接填寫所有網站語言的角色、摘要與貢獻描述。",
     statementRequired: "先填寫你的貢獻說明才能請求建議。",
+    defaultStatementLabel: "共用的貢獻說明",
+    defaultStatementHelp:
+      "寫一次，套用到下方還沒填寫的專案。已填寫的專案不會被改動，每個專案仍可單獨修改。",
+    defaultStatementApply: "套用到尚未填寫的專案",
+    defaultStatementNeedsText: "先填寫共用的貢獻說明。",
+    defaultStatementNoEmpty: "每個專案都已經有貢獻說明。",
+    generateAll: "一次產生全部建議",
+    generateAllHelp:
+      "依序為每個已有貢獻說明、但還沒有建議的專案產生建議。每個專案仍要由你確認。",
+    generateAllProgress: (current, total) => `產生建議中 ${current}/${total}…`,
+    generateAllNone:
+      "沒有需要產生建議的專案。專案要先有貢獻說明，已經有建議的不會重新產生。",
     proposalHeading: "AI 建議（尚未確認）",
     manualProposalHeading: "手動填寫的貢獻",
     manualProposalDescription:
@@ -645,6 +667,20 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       "When the model is unavailable, fill in the role, summary, and contribution descriptions in every site language yourself.",
     statementRequired:
       "Enter your contribution description before requesting a suggestion.",
+    defaultStatementLabel: "Shared contribution description",
+    defaultStatementHelp:
+      "Write it once and apply it to the projects below that are still empty. Projects you already filled in are not changed, and you can still edit each one.",
+    defaultStatementApply: "Apply to projects still empty",
+    defaultStatementNeedsText: "Enter a shared contribution description first.",
+    defaultStatementNoEmpty:
+      "Every project already has a contribution description.",
+    generateAll: "Generate all suggestions",
+    generateAllHelp:
+      "Generates a suggestion, one project at a time, for every project that has a contribution description but no suggestion yet. You still confirm each project yourself.",
+    generateAllProgress: (current, total) =>
+      `Generating suggestions ${current}/${total}…`,
+    generateAllNone:
+      "No project needs a suggestion. A project needs a contribution description first, and ones that already have a suggestion are not regenerated.",
     proposalHeading: "AI suggestion (unconfirmed)",
     manualProposalHeading: "Manually entered contribution",
     manualProposalDescription:
@@ -2384,22 +2420,110 @@ function AnalysisStep({
   );
 }
 
+function SharedContributionTools({
+  copy,
+  busy,
+  emptyCount,
+  suggestCount,
+  batch,
+  onAction,
+  onSuggestAll,
+}: {
+  copy: Copy;
+  busy: boolean;
+  emptyCount: number;
+  suggestCount: number;
+  batch?: { done: number; total: number } | null;
+  onAction: GuidedOnboardingViewProps["onAction"];
+  onSuggestAll?: () => void;
+}) {
+  const [text, setText] = useState("");
+  const reason = busy
+    ? copy.disabledBusy
+    : emptyCount === 0
+      ? copy.defaultStatementNoEmpty
+      : !text.trim()
+        ? copy.defaultStatementNeedsText
+        : null;
+  const suggestReason = busy
+    ? copy.disabledBusy
+    : suggestCount === 0
+      ? copy.generateAllNone
+      : null;
+  return (
+    <section className="p5-contributions__default px-panel px-panel--inset">
+      <label htmlFor="guided-default-statement">
+        {copy.defaultStatementLabel}
+        <textarea
+          className="px-field"
+          aria-describedby="guided-default-statement-help"
+          disabled={busy}
+          id="guided-default-statement"
+          onChange={(event) => setText(event.target.value)}
+          rows={2}
+          value={text}
+        />
+      </label>
+      <p id="guided-default-statement-help">{copy.defaultStatementHelp}</p>
+      <button
+        className="px-button px-button--secondary"
+        aria-describedby={
+          reason ? "guided-default-statement-reason" : undefined
+        }
+        disabled={Boolean(reason)}
+        onClick={() =>
+          onAction({ type: "APPLY_DEFAULT_OWNER_STATEMENT", statement: text })
+        }
+        type="button"
+      >
+        {copy.defaultStatementApply}
+      </button>
+      {disabledReason(reason, "guided-default-statement-reason")}
+      {onSuggestAll && (
+        <>
+          <p id="guided-generate-all-help">{copy.generateAllHelp}</p>
+          <button
+            className="px-button px-button--secondary"
+            aria-describedby={
+              suggestReason
+                ? "guided-generate-all-reason guided-generate-all-help"
+                : "guided-generate-all-help"
+            }
+            disabled={Boolean(suggestReason)}
+            onClick={onSuggestAll}
+            type="button"
+          >
+            {batch
+              ? copy.generateAllProgress(batch.done + 1, batch.total)
+              : copy.generateAll}
+          </button>
+          {disabledReason(suggestReason, "guided-generate-all-reason")}
+        </>
+      )}
+    </section>
+  );
+}
+
 function ContributionsStep({
   locale,
   state,
   copy,
   busy,
   contributionPendingSlug,
+  contributionBatch,
   onAction,
   onSuggestContribution,
+  onSuggestAllContributions,
 }: {
   locale: Locale;
   state: GuidedOnboardingState;
   copy: Copy;
   busy: boolean;
   contributionPendingSlug?: string | null;
+  contributionBatch?: { done: number; total: number } | null;
   onAction: GuidedOnboardingViewProps["onAction"];
   onSuggestContribution: GuidedOnboardingViewProps["onSuggestContribution"];
+  onSuggestAllContributions?: () => void;
 }) {
   const repositories = selectedRepositories(state);
   const confirmationsComplete =
@@ -2463,6 +2587,21 @@ function ContributionsStep({
           /{repositories.length}
         </p>
       </header>
+      {repositories.length > 1 && (
+        <SharedContributionTools
+          batch={contributionBatch}
+          busy={busy || Boolean(contributionPendingSlug)}
+          copy={copy}
+          emptyCount={
+            repositories.filter(
+              (repository) => !repository.ownerStatement.trim(),
+            ).length
+          }
+          onAction={onAction}
+          onSuggestAll={onSuggestAllContributions}
+          suggestCount={contributionSuggestionTargets(state).length}
+        />
+      )}
       {repositories.map((repository, index) => (
         <details
           className="p5-contributions__project px-panel"
@@ -3104,6 +3243,7 @@ export function GuidedOnboardingView({
   state,
   busy,
   contributionPendingSlug,
+  contributionBatch,
   errorCode,
   errorFields = [],
   batchAnalysisView,
@@ -3125,6 +3265,7 @@ export function GuidedOnboardingView({
   onRetryBatchPreflight,
   onRefreshAnalysisSelection,
   onSuggestContribution,
+  onSuggestAllContributions,
   onTranslateProfile,
   onCreateDraft,
   onCopyDraft,
@@ -3389,9 +3530,11 @@ export function GuidedOnboardingView({
             <ContributionsStep
               locale={locale}
               busy={busy}
+              contributionBatch={contributionBatch}
               contributionPendingSlug={contributionPendingSlug}
               copy={copy}
               onAction={onAction}
+              onSuggestAllContributions={onSuggestAllContributions}
               onSuggestContribution={onSuggestContribution}
               state={state}
             />

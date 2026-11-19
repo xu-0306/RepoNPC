@@ -269,6 +269,7 @@ export type GuidedOnboardingAction =
   | { type: "ANALYSIS_UNAVAILABLE"; slug: string; errorCode?: string }
   | { type: "CONTINUE_TO_CONTRIBUTIONS" }
   | { type: "SET_OWNER_STATEMENT"; slug: string; statement: string }
+  | { type: "APPLY_DEFAULT_OWNER_STATEMENT"; statement: string }
   | { type: "BEGIN_MANUAL_CONTRIBUTION"; slug: string }
   | { type: "OPEN_CLAIM_EDITOR"; slug: string; kind: SuggestedClaim["kind"] }
   | { type: "EDIT_CONFIRMED_CONTRIBUTION"; slug: string }
@@ -305,6 +306,7 @@ export interface GuidedOnboardingViewProps {
   state: GuidedOnboardingState;
   busy: boolean;
   contributionPendingSlug?: string | null;
+  contributionBatch?: { done: number; total: number } | null;
   errorCode: string;
   errorFields?: GuidedFieldError[];
   batchAnalysisView?: ReactNode;
@@ -326,6 +328,7 @@ export interface GuidedOnboardingViewProps {
   onRetryBatchPreflight?: () => void;
   onRefreshAnalysisSelection: () => void;
   onSuggestContribution: (slug: string) => void;
+  onSuggestAllContributions?: () => void;
   onTranslateProfile?: TranslateProfile;
   onCreateDraft: () => void;
   onCopyDraft: () => void;
@@ -497,6 +500,21 @@ export function selectedRepositories(
   return state.repositories.filter(
     (repository) => repository.selected && !repository.metadata.is_archived,
   );
+}
+
+// Projects "generate all" may fill: the owner wrote a statement and nothing,
+// proposed or confirmed, exists yet, so no owner edit is ever replaced.
+export function contributionSuggestionTargets(
+  state: GuidedOnboardingState,
+): string[] {
+  return selectedRepositories(state)
+    .filter(
+      (repository) =>
+        repository.ownerStatement.trim() &&
+        !repository.proposal &&
+        !repository.confirmedContribution,
+    )
+    .map((repository) => repository.metadata.slug);
 }
 
 export function guidedOnboardingReducer(
@@ -728,6 +746,25 @@ export function guidedOnboardingReducer(
           confirmedContribution: null,
         };
       });
+    case "APPLY_DEFAULT_OWNER_STATEMENT": {
+      requireStep(state, "contributions");
+      // The owner wrote this text; it only fills projects that are still empty.
+      const statement = action.statement.trim();
+      if (!statement) throw new Error("ONBOARDING_OWNER_STATEMENT_REQUIRED");
+      const targets = new Set(
+        selectedRepositories(state)
+          .filter((repository) => !repository.ownerStatement.trim())
+          .map((repository) => repository.metadata.slug),
+      );
+      return {
+        ...state,
+        repositories: state.repositories.map((repository) =>
+          targets.has(repository.metadata.slug)
+            ? { ...repository, ownerStatement: statement }
+            : repository,
+        ),
+      };
+    }
     case "BEGIN_MANUAL_CONTRIBUTION":
       requireStep(state, "contributions");
       return updateSelectedRepository(state, action.slug, (repository) => {

@@ -361,10 +361,14 @@
   resize: vertical;
 }
 .p4-w2 .p5-contribution__suggestion,
+.p4-w2 .p5-contributions__default,
 .p4-w2 .p5-contribution__claim {
   display: grid;
   gap: 12px;
   padding: 12px;
+}
+.p5-contributions__default > button {
+  justify-self: start;
 }
 .p5-contribution__suggestion > header > h4 {
   flex: 1 1 200px;
