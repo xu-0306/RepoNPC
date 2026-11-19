@@ -46,7 +46,8 @@ guess an account or repository.
    安裝並登入（並依官方說明開啟 HTTPS 憑證與 Funnel，只需一次），然後在
    「即時聊天」區按「開啟即時聊天」，RepoNPC 會自動設定，不必填網址或輸入
    指令。接著重新下載網站、重新上傳並再核對一次。沒有這一步時，頁面仍可
-   使用，訪客看到常見問答與「休息中」訊息。
+   使用，訪客看到常見問答與「休息中」訊息。有自己的網域時，也可在同一區改選
+   Cloudflare Tunnel，並照畫面上的步驟設定一次。 沒有自己的網域也可選 Cloudflare Workers，依畫面部署後使用免費的 workers.dev 網址；公開測試版的免費條件可能改變。
 
 Enter one full HTTPS Pages URL. No Funnel, Tailscale or second address is needed;
 RepoNPC takes the domain from the URL. Review the
@@ -67,7 +68,8 @@ Tailscale and sign in on this computer (turn on HTTPS certificates and Funnel in
 the official Tailscale pages once), select Turn on live chat in the Live chat
 section (RepoNPC sets Funnel up for you; no URL or command is needed), then
 download, upload and verify the site again. Without it the page still works and
-shows the FAQ and a resting message.
+shows the FAQ and a resting message. If you own a domain you can instead choose
+Cloudflare Tunnel in the same section and follow the steps it shows. Without your own domain, select Cloudflare Workers instead and follow the steps to deploy a Worker and use its free workers.dev address. The open beta's free terms may change.
 
 核對內容與即時聊天（Funnel）的外網檢查是不同紀錄。已匯出的 FAQ 是匯出時的核准快照；
 之後在主機撤回核准，無法立即撤回已下載的副本。更新後由擁有者決定是否

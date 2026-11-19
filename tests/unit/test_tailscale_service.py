@@ -39,6 +39,7 @@ class Gateway:
             "verified_at": None,
             "verification_method": None,
             "active_bundle_id": "fixture",
+            "visitor_identity": "aggregate",
             "client_identity_mode": "aggregate",
             "visitor_port": VISITOR_PORT,
             "visitor_port_source": "environment",
@@ -138,6 +139,29 @@ def test_pages_origin_is_step_zero(pages):
     assert raised.value.code == "GATEWAY_CONFIGURATION_INVALID"
     assert events == ["pages"]
     assert runner.calls == []
+
+
+def test_cloudflare_identity_refuses_funnel_before_any_command():
+    # ADR-100: with Cloudflare identity the visitor port must stay unreachable through Funnel.
+    service, runner, gateway, events = system()
+    gateway.value.update(visitor_identity="cloudflare", client_identity_mode="cloudflare")
+    with pytest.raises(TailscaleFunnelError) as raised:
+        asyncio.run(service.start(1))
+    assert raised.value.code == "GATEWAY_CONFIGURATION_INVALID"
+    assert runner.calls == []
+    assert not any(isinstance(event, tuple) for event in events)
+
+
+def test_worker_identity_refuses_funnel_before_any_command():
+    service, runner, gateway, events = system()
+    gateway.value.update(
+        visitor_identity="cloudflare_worker", client_identity_mode="cloudflare_worker"
+    )
+    with pytest.raises(TailscaleFunnelError) as raised:
+        asyncio.run(service.start(1))
+    assert raised.value.code == "GATEWAY_CONFIGURATION_INVALID"
+    assert runner.calls == []
+    assert not any(isinstance(event, tuple) for event in events)
 
 
 @pytest.mark.parametrize("failure", ["configure", "start"])

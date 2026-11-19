@@ -118,6 +118,7 @@ from reponpc.providers.builtin_onnx import BuiltinDevice, gpu_available
 from reponpc.providers.gpu_runtime import activate_gpu_runtime, install_gpu_runtime
 from reponpc.providers.openai_responses import OpenAIResponsesChatProvider
 from reponpc.providers.runtime import ProviderRuntime
+from reponpc.runtime.chat_answer_settings import ChatAnswerSettings, ChatAnswerSettingsStore
 from reponpc.runtime.database import RuntimeDatabase, RuntimeDatabaseError
 from reponpc.scene.registry import default_scene_registry
 from reponpc.sharing.pages import PagesSharingService
@@ -1436,7 +1437,24 @@ def _configure_provider_lifecycle(
         limits=limits,
         max_output_tokens=settings.chat_max_output_tokens,
         timeout_seconds=settings.chat_timeout_seconds,
+        answer_settings=_chat_answer_settings_supplier(runtime_database),
     )
+
+
+def _chat_answer_settings_supplier(
+    database: RuntimeDatabase,
+) -> Callable[[], ChatAnswerSettings]:
+    """Read the owner's answer settings on every request; defaults if the read fails."""
+
+    store = ChatAnswerSettingsStore(database)
+
+    def current() -> ChatAnswerSettings:
+        try:
+            return store.get()
+        except RuntimeDatabaseError:
+            return ChatAnswerSettings()
+
+    return current
 
 
 def _configure_embedding_reindex(settings: EnvironmentSettings) -> None:
@@ -1571,6 +1589,7 @@ def _configure_local_publication(settings: EnvironmentSettings) -> None:
                     limits=app.state.chat_limits,
                     max_output_tokens=settings.chat_max_output_tokens,
                     timeout_seconds=settings.chat_timeout_seconds,
+                    answer_settings=_chat_answer_settings_supplier(app.state.runtime_database),
                 )
                 app.state.provider_runtime = providers
                 app.state.provider_adapter = adapter

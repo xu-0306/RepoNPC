@@ -625,6 +625,7 @@ def create_visitor_gateway_app(
     global_concurrency: int,
     keepalive_seconds: float,
     workers: VisitorChatWorkers | None = None,
+    identity_source: str = "aggregate",
 ) -> FastAPI:
     """Build a closed subapp; no private routes, SPA mount or second service lifespan."""
     from reponpc.main import PublicBoundaryMiddleware
@@ -717,7 +718,19 @@ def create_visitor_gateway_app(
 
     def public_identity(request: Request) -> str | None:
         if not networks:
-            return None
+            if identity_source not in ("cloudflare", "cloudflare_worker"):
+                return None
+            header = (
+                "cf-connecting-ip" if identity_source == "cloudflare" else "x-reponpc-visitor-ip"
+            )
+            values = request.headers.getlist(header)
+            try:
+                peer = ipaddress.ip_address(request.client.host if request.client else "")
+                if not peer.is_loopback or len(values) != 1 or "%" in values[0]:
+                    raise ValueError
+                return str(ipaddress.ip_address(values[0]))
+            except ValueError:
+                raise ChatLimitError("GATEWAY_IDENTITY_INVALID") from None
         addresses = request.headers.getlist("x-forwarded-for")
         try:
             peer = ipaddress.ip_address(request.client.host if request.client else "")

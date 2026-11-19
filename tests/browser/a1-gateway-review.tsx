@@ -20,6 +20,7 @@ const initial: VisitorGatewayStatus = {
   verified_at: null,
   verification_method: null,
   active_bundle_id: "fixture-bundle-one",
+  visitor_identity: "aggregate",
   client_identity_mode: "aggregate",
 };
 

@@ -9,6 +9,7 @@ import "../../p4-w3.css";
 import { useEffect, useRef, useState } from "react";
 import { guidedErrorMessage, type SiteLocales } from "./guidedOnboarding";
 import { githubRateLimitMessage } from "./githubRetry";
+import { ChatAnswerPanel } from "./ChatAnswerPanel";
 import { ChatUsagePanel } from "./ChatUsagePanel";
 import { CoverageFaqPanel } from "./CoverageFaqPanel";
 import type { ClaimKind } from "./ClaimEditor";
@@ -1106,6 +1107,17 @@ export function LocalPublishingWorkspace({
             : "Visitor question limit and usage (optional)"}
         </summary>
         <ChatUsagePanel locale={locale} request={request} />
+      </details>
+      <details
+        className="publication-optional px-panel"
+        id="publication-chat-answer"
+      >
+        <summary>
+          {zh
+            ? "回答設定：資料塊數量與只讀查詢（選填）"
+            : "Answer settings: data blocks and read-only lookup (optional)"}
+        </summary>
+        <ChatAnswerPanel locale={locale} request={request} />
       </details>
     </div>
   );

@@ -424,6 +424,24 @@ RepoNPC starts exactly four Tailscale commands, as fixed argument lists without 
 
 Troubleshooting: RepoNPC looks for `tailscale` on `PATH` (absolute entries only), then `%ProgramFiles%\Tailscale\tailscale.exe`; it never searches the working folder. The status is read when the page opens, when the window regains focus and on Check again; it is not polled. The advanced disclosure still holds the manual Funnel URL form and commands. `production` keeps the manual steps in the section below, and the buttons do nothing there. A real `tailscale funnel` run on a real host is a dated, owner-approved check under AC-081 and is still pending.
 
+### Live chat through Cloudflare Tunnel (ADR-100)
+
+Use this instead of Tailscale when you own a domain and want each visitor to have their own daily limit. Tailscale stays the default and is unchanged.
+
+What you do, in Cloudflare and on this computer: create a Cloudflare account and put your domain's DNS on Cloudflare; create a tunnel; install cloudflared on this computer as Cloudflare's screen instructs and keep it running (as a Windows service it starts with the computer); add a public hostname such as `chat.your-domain` with service type HTTP and the URL `http://127.0.0.1:<visitor-port>` (the page shows the real port). RepoNPC never signs in to Cloudflare, calls its API, reads or stores the tunnel token, or starts or stops cloudflared. A Cloudflare Quick Tunnel does not work for chat: its hostname changes on restart and it does not support Server-Sent Events.
+
+In the sharing page section "Live chat (optional)" choose **Cloudflare Tunnel** (this saves at once and clears any saved live-chat address; it is disabled while live chat runs), paste the `https://` hostname into **Cloudflare public URL**, **Save**, then **Start**. The hostname must differ from the admin and GitHub Pages hostnames. After saving or changing it, download the site again, upload it and check it again, as for Funnel.
+
+What changes for visitors: each visitor's address comes from the one `CF-Connecting-IP` that the tunnel adds, so the per-visitor daily limit of the Usage section applies to each visitor, with the overall ceiling on top. A request without exactly one valid address from this computer gets `GATEWAY_IDENTITY_INVALID` (400). Keep the tunnel the only public route to the visitor port: do not also run `tailscale funnel` to it. RepoNPC refuses to turn Funnel on while Cloudflare is chosen, but cannot see a route you made by hand.
+
+Turning it off: **Stop** ends the local visitor connection only. To close the tunnel, delete the public hostname in Cloudflare or stop cloudflared. To go back, choose **Tailscale Funnel**. A real tunnel on a real Cloudflare account is a dated, owner-approved check under AC-127 and is still pending.
+
+### Live chat through Cloudflare Workers (ADR-101)
+
+This alternative needs no owned domain. Create a free Cloudflare account and install Node.js; Workers VPC is in open beta and Cloudflare documents it as free for all Workers plans during the beta, subject to change. In the Cloudflare dashboard, create a Workers VPC tunnel and run its cloudflared installation command on this computer; keep it running. Create a VPC Service for that tunnel, host `127.0.0.1` and the local visitor HTTP port. Copy its Service ID. In a new folder save the two files displayed in RepoNPC, replace the Service ID, and run `npx wrangler deploy`; Wrangler may request browser sign-in and prints a workers.dev address. Cloudflare may rename screens; follow its current official Workers VPC guide.
+
+Choose Cloudflare Workers, paste the address, Save and Start; use a hostname distinct from the admin and Pages hostnames. Keep the Worker as the only public door to the port. Stopping local live chat does not remove the Worker; delete it in Cloudflare to close it. RepoNPC stores no Cloudflare credential or shared secret and does not run the tools. A real Workers VPC run has not been performed.
+
 ### Windows production mode
 
 ADR-070. This is the optional password-based `production` profile on the owner's own Windows 11 computer. Nothing switches automatically, and there is no Start menu shortcut for it:
@@ -646,7 +664,7 @@ Upgrade note: estimator identity `escaped-json-v2` → `estimated-tokens-v3`, ou
 | Environment setting | Default | Maximum |
 | --- | ---: | ---: |
 | `REPONPC_CHAT_TIMEOUT_SECONDS` | 300 seconds | 600 seconds |
-| `REPONPC_CHAT_MAX_OUTPUT_TOKENS` | 16384 | 32768 |
+| `REPONPC_CHAT_MAX_OUTPUT_TOKENS` | 8192 | 32768 |
 | `REPONPC_CHAT_MAX_CONTEXT_TOKENS` | 32768 | provider capacity |
 | `REPONPC_ANALYSIS_MAX_CONTEXT_TOKENS` | openai_compatible 120000; otherwise chat context | 1048576 |
 | `REPONPC_ANALYSIS_MAX_OUTPUT_TOKENS` | 16384 | 16384 |
@@ -797,3 +815,14 @@ The new retrieval-text version affects only the next explicit build. Existing
 published bundles do not gain descriptions automatically. CLI/GitHub Actions
 builds have no description generator and retain raw-content vectors. Actual
 description quality and build time depend on the chosen model and host.
+
+## Chat answer settings (ADR-102)
+
+The admin page, in the optional 回答設定 / Answer settings section, stores two runtime settings in `runtime.sqlite` (never in the bundle). They apply to the next visitor question with no restart and no index rebuild, and they are never returned by a public endpoint.
+
+| Setting | Default | Range | Effect |
+| --- | --- | --- | --- |
+| Data blocks per question (`chunk_count`) | 20 | 1-20 | Candidate chunks given to the model; replaces the bundle's `final_context_records` for chat answers only. Packing still honors the token budget. More blocks find more answers but send more text. |
+| Read-only lookup (`tools_enabled`) | on | on/off | Before answering, the model may search the active index, read a file that is in the index and pick the chunks to use. It cannot read the host, run commands or use the network. Measured: more correct answers, about 4 more seconds at the median, up to five more model calls per question; every call is counted in the daily token and cost recording. |
+
+`REPONPC_CHAT_MAX_OUTPUT_TOKENS` now defaults to 8192 (the override and the 32768 maximum are unchanged). Rollback: set the chunk count to 8 and switch lookup off. Migration 43 creates the `chat_answer_settings` table.

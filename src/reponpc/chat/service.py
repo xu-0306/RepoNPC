@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import re
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from reponpc.bundles.index_reader import (
+    MAX_FINAL_CONTEXT_RECORDS,
     RetrievalDiagnostics,
     RetrievalFilters,
     capture_retrieval_diagnostics,
@@ -29,6 +31,7 @@ from reponpc.chat.answers import (
 )
 from reponpc.chat.limits import ChatLimits, ProviderLane
 from reponpc.chat.policy_data import person_policy
+from reponpc.chat.tools import IndexTools, action_schema, selection_policy
 from reponpc.i18n.languages import Locale, english_name, language_tags
 from reponpc.i18n.plan import require_enabled
 from reponpc.indexing.public_profile import PublicProfileError, parse_public_profile_bytes
@@ -37,10 +40,11 @@ from reponpc.providers import ProviderError, ProviderFailureCode, ProviderMessag
 from reponpc.providers.contracts import request_context_cost, text_context_cost
 from reponpc.providers.response_diagnostics import ProviderResponseError, ResponseIssue
 from reponpc.providers.runtime import ProviderRuntime
+from reponpc.runtime.chat_answer_settings import ChatAnswerSettings
 from reponpc.runtime.database import RuntimeDatabaseError
 
 _LOGGER = get_safe_logger(__name__)
-CHAT_POLICY_VERSION = "2026-11-16.1"
+CHAT_POLICY_VERSION = "2026-11-18.1"
 _PROJECTS_KEY = "repository_slugs"
 
 
@@ -86,6 +90,7 @@ class GroundedChatService:
         max_output_tokens: int,
         timeout_seconds: float,
         monotonic: Callable[[], float] = time.monotonic,
+        answer_settings: Callable[[], ChatAnswerSettings] | None = None,
     ) -> None:
         self._bundles = bundles
         self._providers = providers
@@ -93,6 +98,9 @@ class GroundedChatService:
         self._max_output_tokens = max_output_tokens
         self._timeout_seconds = timeout_seconds
         self._monotonic = monotonic
+        # Read per request so an owner change applies to the next question (ADR-102).
+        # Without a supplier the bundle's own record count is used and tools stay off.
+        self._answer_settings = answer_settings
 
     def answer(
         self,
@@ -183,6 +191,10 @@ class GroundedChatService:
             owner_name, suggested_questions, contact_link = self._answer_profile(
                 index, locale, directory=directory
             )
+            answer_settings = self._answer_settings() if self._answer_settings else None
+            top_k = answer_settings.chunk_count if answer_settings is not None else None
+            # Without owner settings the bundle's own record count applies unchanged.
+            ceiling: dict[str, int] = {} if top_k is None else {"final_ceiling": top_k}
             projects = _conversation_projects(index, locale, message, history)
             diagnostics.retrieval_project_filtered = bool(projects)
             query = message
@@ -206,11 +218,14 @@ class GroundedChatService:
                         query,
                         query_vector=query_vector,
                         filters=RetrievalFilters(repository_slug=slug),
+                        **ceiling,
                     )
                     for slug in projects
                 ]
                 if inherited_project:
-                    rankings.append(index.hybrid_candidates(message, query_vector=query_vector))
+                    rankings.append(
+                        index.hybrid_candidates(message, query_vector=query_vector, **ceiling)
+                    )
                 evidence_ids = list(
                     dict.fromkeys(
                         key
@@ -220,11 +235,11 @@ class GroundedChatService:
                     )
                 )
             else:
-                evidence_ids = index.hybrid_candidates(query, query_vector=query_vector)
+                evidence_ids = index.hybrid_candidates(query, query_vector=query_vector, **ceiling)
                 summaries = getattr(index, "repository_summaries", None)
                 if callable(summaries):
                     published = tuple(summaries(locale))
-                    limit = int(index.retrieval_policy["fusion"]["final_context_records"])
+                    limit = top_k or int(index.retrieval_policy["fusion"]["final_context_records"])
                     # Reserve half the slots (one for a one-slot budget), at most four;
                     # whole-record packing still enforces the actual input token budget.
                     cap = min(4, max(1, limit // 2))
@@ -246,9 +261,50 @@ class GroundedChatService:
                                 filters=RetrievalFilters(
                                     repository_slug=slug, evidence_class="REPOSITORY_FACT"
                                 ),
+                                **ceiling,
                             )
                         )
                     evidence_ids = list(dict.fromkeys(evidence_ids))
+
+            def refuse() -> ChatDelivery:
+                _raise_if_cancelled(cancel_requested)
+                validated = no_match_answer(
+                    locale, suggested_questions, reason="NO_EVIDENCE_SELECTED"
+                )
+                _log_no_match(validated)
+                return ChatDelivery(
+                    index_version=bundle_id,
+                    locale=locale,
+                    evidence_count=0,
+                    answer_markdown=validated.answer_markdown,
+                    citations=(),
+                    finish_reason="insufficient_context",
+                    usage=None,
+                    insufficient_evidence=True,
+                    suggested_questions=validated.suggested_questions,
+                    contact_link=contact_link,
+                    no_match_reason=validated.no_match_reason,
+                    retrieval_diagnostics=diagnostics,
+                )
+
+            if answer_settings is not None and answer_settings.tools_enabled and evidence_ids:
+                chosen = self._select_evidence(
+                    index=index,
+                    evidence_ids=evidence_ids,
+                    projects=projects,
+                    query=query,
+                    max_choices=answer_settings.chunk_count,
+                    deadline=deadline,
+                    cancel_requested=cancel_requested,
+                    lane=lane,
+                    allow_retry=allow_retry,
+                    capabilities=capabilities,
+                )
+                if chosen is not None:
+                    if not chosen:
+                        # The model reported that the shown evidence cannot answer.
+                        return refuse()
+                    evidence_ids = chosen
             # Reserve the full request (messages, worst-case schema, framing) the adapter
             # will count, so packed evidence cannot overflow it.
             candidate_projects = tuple(
@@ -291,31 +347,14 @@ class GroundedChatService:
                 history = history[end:]
                 evidence_budget = budget_for(history)
             if evidence_budget <= 0:
-                _raise_if_cancelled(cancel_requested)
-                validated = no_match_answer(
-                    locale, suggested_questions, reason="NO_EVIDENCE_SELECTED"
-                )
-                _log_no_match(validated)
-                return ChatDelivery(
-                    index_version=bundle_id,
-                    locale=locale,
-                    evidence_count=0,
-                    answer_markdown=validated.answer_markdown,
-                    citations=(),
-                    finish_reason="insufficient_context",
-                    usage=None,
-                    insufficient_evidence=True,
-                    suggested_questions=validated.suggested_questions,
-                    contact_link=contact_link,
-                    no_match_reason=validated.no_match_reason,
-                    retrieval_diagnostics=diagnostics,
-                )
+                return refuse()
             packing_options: dict[str, Any] = {}
             if projects or portfolio_projects:
                 packing_options = {
                     "required_repository_slugs": projects,
                     "representative_repository_slugs": portfolio_projects,
-                    "max_records": int(index.retrieval_policy["fusion"]["final_context_records"]),
+                    "max_records": top_k
+                    or int(index.retrieval_policy["fusion"]["final_context_records"]),
                 }
             packed = index.pack_context(
                 evidence_ids,
@@ -438,6 +477,102 @@ class GroundedChatService:
                 no_match_reason=validated.no_match_reason,
                 retrieval_diagnostics=diagnostics,
             )
+
+    def _select_evidence(
+        self,
+        *,
+        index: Any,
+        evidence_ids: list[str],
+        projects: tuple[str, ...],
+        query: str,
+        max_choices: int,
+        deadline: float,
+        cancel_requested: threading.Event | None,
+        lane: ProviderLane,
+        allow_retry: bool,
+        capabilities: Any,
+    ) -> list[str] | None:
+        """Run the read-only tool loop; ``None`` means use the normal retrieval."""
+
+        def search(text: str) -> list[str]:
+            _raise_if_cancelled(cancel_requested)
+            with _provider_permit(self._limits, lane):
+                vector = self._providers.embed_query_for(
+                    getattr(index, "embedding", self._providers.embedding.identity()),
+                    [text],
+                    timeout=self._remaining(deadline),
+                    allow_retry=allow_retry,
+                )[0]
+            rankings = (
+                [
+                    index.hybrid_candidates(
+                        text,
+                        query_vector=vector,
+                        filters=RetrievalFilters(repository_slug=slug),
+                        final_ceiling=MAX_FINAL_CONTEXT_RECORDS,
+                    )
+                    for slug in projects
+                ]
+                if projects
+                else [
+                    index.hybrid_candidates(
+                        text, query_vector=vector, final_ceiling=MAX_FINAL_CONTEXT_RECORDS
+                    )
+                ]
+            )
+            return list(
+                dict.fromkeys(
+                    key
+                    for row in range(max(map(len, rankings), default=0))
+                    for ranking in rankings
+                    for key in ranking[row : row + 1]
+                )
+            )
+
+        schema = action_schema(max_choices)
+        policy = selection_policy(max_choices)
+        tools = IndexTools(index, projects, max_choices, search)
+
+        def call(messages: list[dict[str, str]]) -> str:
+            _raise_if_cancelled(cancel_requested)
+            conversation = tuple(
+                ProviderMessage(
+                    "assistant" if item["role"] == "assistant" else "user", item["content"]
+                )
+                for item in messages
+            )
+            if capabilities.system_role:
+                prompts = (ProviderMessage("system", policy), *conversation)
+            else:
+                prompts = (
+                    ProviderMessage("user", policy),
+                    ProviderMessage("assistant", "I will follow the selection policy."),
+                    *conversation,
+                )
+            if (
+                request_context_cost(prompts, schema) + self._max_output_tokens
+                > capabilities.max_context_tokens
+            ):
+                raise ProviderError(ProviderFailureCode.CONTEXT_OVERFLOW)
+            generate = self._providers.generate if allow_retry else self._providers.generate_once
+            with _provider_permit(self._limits, lane):
+                result = generate(
+                    prompts, schema, self._max_output_tokens, self._remaining(deadline)
+                )
+            if lane == ProviderLane.PUBLIC_CHAT:
+                self._record_usage(result.usage)
+            _raise_if_cancelled(cancel_requested)
+            if result.finish_reason == "length":
+                return ""
+            content = result.content
+            return content if isinstance(content, str) else json.dumps(content)
+
+        try:
+            return tools.run(evidence_ids, query, call)
+        except ProviderError:
+            # Same provider only; a failed selection call never switches provider.
+            _LOGGER.emit(logging.INFO, "chat.tools.provider_error")
+            return None
 
     def _record_usage(self, usage: ProviderUsage | None) -> None:
         """Count provider-reported tokens; a bookkeeping failure never fails the answer."""
@@ -661,8 +796,12 @@ def _provider_messages(
         "without a role or responsibility. Project segments describe repositories. Never "
         "derive personal roles from code or participation. If no owner statement matches, describe "
         "what the project does and how it is built using project and participation "
-        "evidence, without mentioning a gap. Use insufficient_evidence=true only when "
-        "nothing relevant is retrieved; then return an empty segments array. "
+        "evidence, without mentioning a gap. Set insufficient_evidence=true, and return an "
+        "empty segments array, whenever the sources do not contain what the visitor asked "
+        "for, even if other sources look related. Never write a segment that only says "
+        "something cannot be confirmed, and never attach unrelated sources to look "
+        "helpful; the server shows the fixed reply when you set it. "
+        "A segment cites at most 8 source IDs and the answer has at most 16 segments. "
         "Start with a direct answer to the question that was asked, in everyday language. "
         "Say what the project is or does in the first sentence only when the question asks "
         "that; for any other question answer it first and add project background only if the "
@@ -694,8 +833,8 @@ def _provider_messages(
         "deployment; imports do not prove enabled features. "
         "These limits decide what you may claim; they are not text to repeat to the visitor. "
         "Leave out what the sources do not support instead of explaining what they do not "
-        "show. Say that something cannot be confirmed only when the visitor asked about it "
-        "directly and the sources cannot answer it, in one sentence. "
+        "show. When the visitor asked several things and the sources answer only some, "
+        "answer those and omit the rest; when they answer none, set insufficient_evidence. "
         f"{owner_word_policy}"
         f"Respond in {english_name(locale)}.\n\n{answer_format}\n\n{context}"
     )
@@ -766,6 +905,7 @@ def _answer_schema(
         "properties": {
             "segments": {
                 "type": "array",
+                "maxItems": 16,
                 "items": {
                     "type": "object",
                     "additionalProperties": False,
@@ -776,7 +916,7 @@ def _answer_schema(
                             "enum": ["person", "participation", "project", "inference"],
                         },
                         "text": {"type": "string"},
-                        "source_ids": {"type": "array", "items": source_item},
+                        "source_ids": {"type": "array", "items": source_item, "maxItems": 8},
                     },
                 },
             },

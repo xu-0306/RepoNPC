@@ -28,6 +28,8 @@ from reponpc.retrieval.fts_query import FtsQueryMode, compile_fts_query
 from reponpc.retrieval.rrf import fuse_rankings, rrf_scores
 from reponpc.retrieval.vector import ValidatedVectorMatrix, rank_vectors, validate_vector_matrix
 
+MAX_FINAL_CONTEXT_RECORDS = 20
+
 
 class IndexReadError(RuntimeError):
     """A safe immutable-index error without filesystem or SQL diagnostics."""
@@ -268,6 +270,25 @@ class ReadOnlyIndex:
         ).fetchone()
         return _evidence_from_row(row) if row is not None else None
 
+    def file_chunks(self, path: str, repository_slugs: Sequence[str] = ()) -> list[str]:
+        """Evidence ids of one indexed file, in line order; exact path only, no file access."""
+
+        rows = self._connection.execute(
+            """
+            SELECT e.evidence_id, s.path, r.slug FROM evidence AS e
+            JOIN sources AS s ON s.source_id = e.source_id
+            JOIN repositories AS r ON r.repo_id = s.repo_id
+            WHERE s.path = ? AND e.evidence_class = 'REPOSITORY_FACT'
+            ORDER BY e.start_line, e.end_line, r.slug, e.evidence_id
+            """,
+            (path,),
+        ).fetchall()
+        return [
+            str(row[0])
+            for row in rows
+            if row[1] == path and (not repository_slugs or row[2] in repository_slugs)
+        ]
+
     def repository_outline(self, repository_slug: str) -> list[tuple[str, str, int]]:
         """Return eligible fact locations for analysis coverage, without source bodies."""
 
@@ -466,15 +487,24 @@ class ReadOnlyIndex:
         final_limit: int | None = None,
         filters: RetrievalFilters | None = None,
         role_aware: bool = True,
+        final_ceiling: int | None = None,
     ) -> list[str]:
-        """Fuse the real lexical and vector channels with P2-04/P1 primitives."""
+        """Fuse the real lexical and vector channels with P2-04/P1 primitives.
+
+        ``final_ceiling`` (1-20) replaces the bundle's final record count for one
+        call; it never changes the immutable policy (ADR-102).
+        """
 
         fusion = self.retrieval_policy["fusion"]
         configured_channel = int(fusion["candidate_count_per_channel"])
         lexical_limit = _validated_retrieval_override(lexical_limit, configured_channel)
         vector_limit = _validated_retrieval_override(vector_limit, configured_channel)
+        if final_ceiling is not None and not (
+            _positive_integer(final_ceiling) and final_ceiling <= MAX_FINAL_CONTEXT_RECORDS
+        ):
+            raise ValueError("final_ceiling must be between 1 and 20")
         final_limit = _validated_retrieval_override(
-            final_limit, int(fusion["final_context_records"])
+            final_limit, int(final_ceiling or fusion["final_context_records"])
         )
         vectors = self.vectors
         if filters is not None and filters.repository_slug is not None:

@@ -199,7 +199,7 @@ def test_production_assembly_wires_only_selected_ollama_adapters_and_configured_
         application.state.provider_runtime.embedding.__class__.__name__ == "OllamaEmbeddingProvider"
     )
     assert application.state.provider_runtime.chat.capabilities().max_output_tokens == min(
-        context, 16384
+        context, 8192
     )
     assert application.state.chat_service is None
     assert application.state.max_message_characters == 8
@@ -240,7 +240,7 @@ def test_analysis_capability_is_separate_from_public_chat_output_capability(
         capabilities=_analysis_chat_capabilities(settings),
     )
 
-    assert public.capabilities().max_output_tokens == 16384
+    assert public.capabilities().max_output_tokens == 8192
     assert analysis.capabilities().max_output_tokens == 16384
     narrow_settings = replace(settings, chat_max_context_tokens=8192)
     narrow = _chat_provider_from_connection(

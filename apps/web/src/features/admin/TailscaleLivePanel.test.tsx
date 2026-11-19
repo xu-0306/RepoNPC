@@ -107,6 +107,7 @@ function gateway(
     verified_at: null,
     verification_method: null,
     active_bundle_id: "fixture",
+    visitor_identity: "aggregate",
     client_identity_mode: "aggregate",
     visitor_port: 9043,
     visitor_port_source: "owner",

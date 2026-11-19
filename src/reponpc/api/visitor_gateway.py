@@ -18,6 +18,7 @@ from reponpc.api.visitor_ingress import VisitorChatWorkers, create_visitor_gatew
 from reponpc.config.environment import EnvironmentSettings, _canonical_origin
 from reponpc.runtime.database import RuntimeDatabase
 from reponpc.runtime.visitor_gateway import (
+    VISITOR_IDENTITIES,
     VisitorGatewaySettings,
     VisitorGatewayStore,
     VisitorGatewayStoreError,
@@ -109,8 +110,11 @@ class VisitorGateway:
             "verified_at": settings.verified_at,
             "verification_method": "owner_reported" if settings.verified_at else None,
             "active_bundle_id": bundle_id,
+            "visitor_identity": settings.visitor_identity,
             "client_identity_mode": (
-                "trusted_proxy" if self._environment.visitor_trusted_proxy_cidrs else "aggregate"
+                "trusted_proxy"
+                if self._environment.visitor_trusted_proxy_cidrs
+                else settings.visitor_identity
             ),
             "visitor_port": self._effective_visitor_port(settings),
             "visitor_port_source": "owner" if settings.visitor_port is not None else "environment",
@@ -126,6 +130,7 @@ class VisitorGateway:
                 if not settings.enabled:
                     return self.snapshot()
                 self._validate_configuration(settings.gateway_origin, settings.pages_origin)
+                self._validate_identity(settings.visitor_identity)
                 await self._listen(settings)
             except VisitorGatewayError, VisitorGatewayStoreError:
                 self._error_code = "GATEWAY_UNAVAILABLE"
@@ -138,6 +143,7 @@ class VisitorGateway:
         gateway_origin: str | None,
         pages_origin: str | None,
         visitor_port: VisitorPortChange = KEEP_VISITOR_PORT,
+        visitor_identity: str | None = None,
     ) -> dict[str, Any]:
         async with self._operation_lock:
             return await self._configure(
@@ -145,6 +151,7 @@ class VisitorGateway:
                 gateway_origin=gateway_origin,
                 pages_origin=pages_origin,
                 visitor_port=visitor_port,
+                visitor_identity=visitor_identity,
             )
 
     async def _configure(
@@ -154,6 +161,7 @@ class VisitorGateway:
         gateway_origin: str | None,
         pages_origin: str | None,
         visitor_port: VisitorPortChange = KEEP_VISITOR_PORT,
+        visitor_identity: str | None = None,
     ) -> dict[str, Any]:
         settings = self._store.get()
         self._expect_revision(settings, revision)
@@ -174,12 +182,16 @@ class VisitorGateway:
         else:
             self._validate_visitor_port(visitor_port)
             port_to_store = visitor_port
+        # None keeps the stored choice; the request omits the field to leave it alone.
+        identity_to_store = visitor_identity or settings.visitor_identity
+        self._validate_identity(identity_to_store)
         try:
             self._store.configure(
                 revision=revision,
                 gateway_origin=gateway_origin,
                 pages_origin=pages_origin,
                 visitor_port=port_to_store,
+                visitor_identity=identity_to_store,
             )
         except VisitorGatewayStoreError as exc:
             raise VisitorGatewayError(exc.code) from None
@@ -194,6 +206,7 @@ class VisitorGateway:
         settings = self._store.get()
         self._expect_revision(settings, revision)
         self._validate_configuration(settings.gateway_origin, settings.pages_origin)
+        self._validate_identity(settings.visitor_identity)
         if self._listener_ready() and (
             self._started_gateway_origin,
             self._started_pages_origin,
@@ -295,6 +308,7 @@ class VisitorGateway:
                 web_dist=self._web_dist,
                 gateway_port=port,
                 trusted_proxy_cidrs=self._environment.visitor_trusted_proxy_cidrs,
+                identity_source=settings.visitor_identity,
                 max_message_characters=self._environment.max_message_characters,
                 max_history_messages=self._environment.max_history_messages,
                 max_history_characters=self._environment.max_history_characters,
@@ -467,6 +481,14 @@ class VisitorGateway:
         ):
             raise VisitorGatewayError("GATEWAY_CONFIGURATION_INVALID")
         return gateway, pages
+
+    def _validate_identity(self, identity: str) -> None:
+        # One address source at a time: the operator's trusted-proxy variable is already
+        # an address source, so an owner choice of Cloudflare cannot be combined with it.
+        if identity not in VISITOR_IDENTITIES or (
+            identity != "aggregate" and self._environment.visitor_trusted_proxy_cidrs
+        ):
+            raise VisitorGatewayError("GATEWAY_CONFIGURATION_INVALID")
 
     def _effective_visitor_port(self, settings: VisitorGatewaySettings) -> int:
         if settings.visitor_port is not None:

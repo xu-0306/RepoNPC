@@ -22,7 +22,7 @@ from tests.unit.test_chat_profiles import _connection_input, _registries
 def test_chat_limits_default_without_raising_context_or_analysis(tmp_path: Path) -> None:
     settings = load_environment(deployment_environment(), secret_roots=(tmp_path,))
     assert settings.chat_timeout_seconds == 300
-    assert settings.chat_max_output_tokens == 16384
+    assert settings.chat_max_output_tokens == 8192
     assert settings.chat_max_context_tokens == 32768
     assert settings.analysis_max_output_tokens == 16384
 

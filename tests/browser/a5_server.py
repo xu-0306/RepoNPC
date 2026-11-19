@@ -472,6 +472,7 @@ def build_application(
             gateway_origin=GATEWAY_ORIGIN,
             pages_origin=PAGES_ORIGIN,
             visitor_port=None,
+            visitor_identity="aggregate",
         )
         intent.set_enabled(revision=configured.revision, enabled=True)
         application.state.visitor_gateway = VisitorGateway(

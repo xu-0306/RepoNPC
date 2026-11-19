@@ -103,6 +103,11 @@ from reponpc.config.models import (
 from reponpc.i18n.languages import Locale
 from reponpc.i18n.plan import ANALYSIS_LOCALES, LocaleNotEnabledError, require_enabled
 from reponpc.providers import ProviderError
+from reponpc.runtime.chat_answer_settings import (
+    ChatAnswerSettings,
+    ChatAnswerSettingsError,
+    ChatAnswerSettingsStore,
+)
 from reponpc.runtime.chat_usage import ChatUsageSettings, ChatUsageStore, ChatUsageStoreError
 from reponpc.runtime.database import RuntimeDatabaseError
 from reponpc.scene.registry import DEFAULT_SCHEME_ID
@@ -429,6 +434,8 @@ class GatewayConfigurationRequest(GatewayRevisionRequest):
     pages_origin: Annotated[str | None, Field(max_length=2048)]
     # Tri-state: omitted keeps the stored port, null clears it to the environment default.
     visitor_port: Annotated[int | None, Field(ge=1024, le=65535, strict=True)] = None
+    # Omitted or null keeps the stored choice (ADR-100).
+    visitor_identity: Literal["aggregate", "cloudflare", "cloudflare_worker"] | None = None
 
 
 class ChatUsageSettingsRequest(_StrictRequest):
@@ -443,6 +450,11 @@ class ChatUsageSettingsRequest(_StrictRequest):
         float | None, Field(strict=True, ge=0, le=1_000_000, allow_inf_nan=False)
     ]
     price_currency: Annotated[str, Field(min_length=1, max_length=8)]
+
+
+class ChatAnswerSettingsRequest(_StrictRequest):
+    chunk_count: Annotated[int, Field(strict=True, ge=1, le=20)]
+    tools_enabled: bool = Field(strict=True)
 
 
 class GatewayVerificationRequest(GatewayRevisionRequest):
@@ -462,7 +474,8 @@ class GatewaySnapshot(_StrictRequest):
     verified_at: str | None
     verification_method: Literal["owner_reported"] | None
     active_bundle_id: str | None
-    client_identity_mode: Literal["aggregate", "trusted_proxy"]
+    visitor_identity: Literal["aggregate", "cloudflare", "cloudflare_worker"]
+    client_identity_mode: Literal["aggregate", "trusted_proxy", "cloudflare", "cloudflare_worker"]
     visitor_port: int
     visitor_port_source: Literal["owner", "environment"]
 
@@ -2009,6 +2022,68 @@ def create_admin_router(
             ChatUsageSettings(**body.model_dump()),
         )
 
+    async def chat_answer_settings_response(
+        request: Request,
+        session_token: str | None,
+        csrf_token: str | None,
+        change: ChatAnswerSettings | None,
+    ) -> Response:
+        boundary = authenticated_session(request, session_token, csrf_token)
+        if isinstance(boundary, JSONResponse):
+            return boundary
+        rejected = same_origin(request)
+        if rejected is not None:
+            return rejected
+        database = getattr(request.app.state, "runtime_database", None)
+        if database is None:
+            return error_response(
+                request,
+                status_code=503,
+                code="SERVICE_NOT_READY",
+                message="Chat answer settings are not available.",
+            )
+        store = ChatAnswerSettingsStore(database)
+        try:
+            if change is not None:
+                await asyncio.to_thread(store.update, change)
+            settings = await asyncio.to_thread(store.get)
+        except ChatAnswerSettingsError:
+            return error_response(
+                request,
+                status_code=422,
+                code="CHAT_ANSWER_SETTINGS_INVALID",
+                message="The chat answer settings are not valid.",
+            )
+        except RuntimeDatabaseError:
+            return error_response(
+                request,
+                status_code=503,
+                code="SERVICE_NOT_READY",
+                message="Chat answer settings are not available.",
+            )
+        return JSONResponse({"settings": asdict(settings)}, headers={"Cache-Control": "no-store"})
+
+    @router.get("/chat-answer-settings")
+    async def chat_answer_settings(
+        request: Request,
+        session_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> Response:
+        return await chat_answer_settings_response(request, session_token, None, None)
+
+    @router.put("/chat-answer-settings")
+    async def update_chat_answer_settings(
+        request: Request,
+        body: ChatAnswerSettingsRequest,
+        session_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+    ) -> Response:
+        return await chat_answer_settings_response(
+            request,
+            session_token,
+            csrf_token or "",
+            ChatAnswerSettings(**body.model_dump()),
+        )
+
     @router.get("/visitor-gateway")
     async def visitor_gateway_status(
         request: Request,
@@ -2038,6 +2113,7 @@ def create_admin_router(
                     if "visitor_port" in body.model_fields_set
                     else KEEP_VISITOR_PORT
                 ),
+                visitor_identity=body.visitor_identity,
             ),
         )
 

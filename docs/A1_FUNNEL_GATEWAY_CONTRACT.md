@@ -172,7 +172,7 @@ mutations require CSRF. Strict bodies reject unknown fields. All responses use
 | Endpoint | Strict request |
 | --- | --- |
 | `GET /api/admin/visitor-gateway` | No body |
-| `PUT /api/admin/visitor-gateway` | `{revision, gateway_origin, pages_origin, visitor_port?}`; `visitor_port` is tri-state: omitted keeps the stored value, `null` clears it to the environment default, an integer 1024–65535 sets it |
+| `PUT /api/admin/visitor-gateway` | `{revision, gateway_origin, pages_origin, visitor_port?, visitor_identity?}`; `visitor_port` is tri-state: omitted keeps the stored value, `null` clears it to the environment default, an integer 1024–65535 sets it; `visitor_identity` (0.5.11, ADR-100/101) is `aggregate`, `cloudflare` or `cloudflare_worker`, omitted or `null` keeps the stored value |
 | `POST /api/admin/visitor-gateway/start` | `{revision}` |
 | `POST /api/admin/visitor-gateway/stop` | `{revision}` |
 | `POST /api/admin/visitor-gateway/verify` | `{revision, external_checks_confirmed: true}` |
@@ -193,13 +193,14 @@ Allowlisted response schema:
   "verified_at": null,
   "verification_method": null,
   "active_bundle_id": null,
+  "visitor_identity": "aggregate",
   "client_identity_mode": "aggregate",
   "visitor_port": 8001,
   "visitor_port_source": "environment"
 }
 ```
 
-`visitor_port` is the effective local listener port, and `visitor_port_source` is `owner` or `environment`. `client_identity_mode` is `aggregate` or `trusted_proxy`. `local_ready` comes
+`visitor_port` is the effective local listener port, and `visitor_port_source` is `owner` or `environment`. `visitor_identity` is the owner's stored connection choice (`aggregate`, `cloudflare` or `cloudflare_worker`, ADR-100/101). `client_identity_mode` is the effective mode: `trusted_proxy` while the operator variable is set, else the stored choice (`aggregate`, `cloudflare` or `cloudflare_worker`). `local_ready` comes
 from actual current bundle/runtime/model readiness. `entry_configured` means
 both validated origins are stored and the listener is actually ready; it does
 not assert that Funnel is authorized or reachable. `external_verified` means `verified_at is not null and listener_ready`. Configure,
@@ -320,6 +321,21 @@ same overwrite contract independently checked before operational per-IP
 acceptance. A local trusted-proxy
 configuration trusts that host boundary; it does not authenticate processes
 sharing the host. The UI states which protection mode is configured.
+
+Cloudflare mode (0.5.10, ADR-100) is chosen by the owner, not by an environment
+variable. It reads the single `CF-Connecting-IP` that the owner's local
+cloudflared adds: exactly one syntactically valid IPv4 or IPv6 address (no zone,
+list, port or whitespace) and a loopback socket peer, otherwise
+`GATEWAY_IDENTITY_INVALID` (400) before admission, with no aggregate fallback.
+`X-Forwarded-For`, `Forwarded` and every other header are ignored in this mode.
+It cannot be combined with `REPONPC_VISITOR_TRUSTED_PROXY_CIDRS` (configure and
+start return `GATEWAY_CONFIGURATION_INVALID`). The Cloudflare tunnel must be the
+only public route to the visitor port; the one-button Tailscale start refuses
+while Cloudflare is chosen, and RepoNPC cannot see a route made by hand. A
+loopback value carries no visitor identity (ADR-098). RepoNPC does not read or
+store a tunnel token, start or detect cloudflared, or call Cloudflare.
+
+Workers mode (0.5.11, ADR-101) accepts one `x-reponpc-visitor-ip` from a loopback peer using the same validation; it ignores `CF-Connecting-IP` and forwarded-for. The Worker removes credentials and incoming address headers, replacing the visitor header only from its incoming Cloudflare address. The owner's Worker must be the sole public route to this port; a local process can forge the header and no shared secret is stored. The configuration guard's trusted-proxy conflict is pending owner clarification.
 
 Before decoding JSON or scheduling a worker, enforce a 65,536-byte total request
 body ceiling (including streamed/chunked bodies and regardless of declared

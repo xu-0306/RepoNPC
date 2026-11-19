@@ -44,7 +44,11 @@ Linux／自行管理 HTTPS 的部署與備份操作，請讀 [操作手冊](docs
 3. **準備並試聊：**兩種模型都已測試且選用後，按「準備 NPC 並套用」。缺少模型時按「前往設定模型」，草稿會保留；完成後返回準備。成功後開啟目前版本試聊。
 4. **上傳網站：**填 Pages 完整網址（例如 `https://account.github.io/project/`），下載、解壓縮靜態網站，依 [雙語分享指南](docs/PAGES_SHARING_GUIDE.md)手動上傳。發布後返回「核對已上傳網站」。不需要 Funnel：沒有即時聊天時，訪客看到的是常見問答與「休息中」訊息。
 5. **下載 README.md：**核對完整 README 內容預覽，再下載包含已確認公開介紹、作品、NPC 名片與對話連結的檔案。README.md 必須放在「與 GitHub 帳號同名的公開 repository」根目錄，才能顯示在個人首頁。卡片使用已核對 Pages 的公開圖片，不必另上傳；已有 README 時先保留原文，也可用原有圖片上傳與複製區塊追加名片。再從 GitHub 點開網站確認。外觀、涵蓋檢查及 FAQ 可在選填區調整。
-6. **（選填）開啟即時聊天：**先在這台電腦安裝並登入 Tailscale，並依官方說明開啟 HTTPS 憑證與 Funnel（只需一次）。之後在「即時聊天」區按「開啟即時聊天」，RepoNPC 會自動完成 Funnel 設定並啟動訪客連線，不必填網址或輸入指令；每個狀態都會顯示下一步該做什麼。再重新下載網站、重新上傳並再核對一次，頁面才會連到即時聊天。管理頁及模型服務保持私人連線。
+6. **（選填）開啟即時聊天：**先在這台電腦安裝並登入 Tailscale，並依官方說明開啟 HTTPS 憑證與 Funnel（只需一次）。之後在「即時聊天」區按「開啟即時聊天」，RepoNPC 會自動完成 Funnel 設定並啟動訪客連線，不必填網址或輸入指令；每個狀態都會顯示下一步該做什麼。再重新下載網站、重新上傳並再核對一次，頁面才會連到即時聊天。管理頁及模型服務保持私人連線。若你有自己的網域，也可在同一區改選 Cloudflare Tunnel：RepoNPC 會顯示設定步驟，並讓每位訪客各有每日上限，但不會保管任何 Cloudflare 密鑰。
+
+沒有自己的網域也可改選 **Cloudflare Workers**：使用免費 Cloudflare 帳號和 Node.js，照畫面建立連線並部署一次，取得免費的 `workers.dev` 網址。Workers VPC 目前是公開測試版，測試期間免費的條件可能改變。RepoNPC 不會登入 Cloudflare、保存其權杖或代你啟動工具。請讓 Worker 成為此訪客連接埠唯一的公開入口；停止本機聊天不會刪除 Worker。
+
+Without your own domain, you can instead select **Cloudflare Workers**, use a free Cloudflare account and Node.js, and follow the on-screen steps to deploy once and receive a free `workers.dev` address. Workers VPC is in open beta and its free-beta terms may change. RepoNPC does not sign in to Cloudflare, store its token, or start its tools. Keep the Worker as the only public door to the visitor port; stopping local chat does not delete it.
 
 **只填一個 Pages 網址：**網址要包含 `/project/` 等路徑；RepoNPC 會自己從網址取得網域。Pages 核對與外網聊天檢查各自記錄；儲存網址或本機準備成功，都不代表已經公開上線。
 
@@ -222,7 +226,11 @@ RepoNPC 只顯示操作說明；關閉 gateway 不代表 Funnel 已停用。管�
 
 ### 模型可以修改我的程式碼嗎？
 
-不可以。LLM 沒有 shell、工具、檔案系統、repository 寫入或任意網路能力。公開設定必須由擁有者在管理頁確認後下載或發布。
+不可以。LLM 只能使用網站資料的唯讀查詢（搜尋、依已收錄路徑讀檔、挑選本題看過的資料塊），沒有 shell、程式執行、檔案系統、repository 寫入或任意網路能力。公開設定必須由擁有者在管理頁確認後下載或發布。
+
+管理頁的「回答設定」可以調整每題提供給模型的資料塊數量（1 到 20，預設 20，改了立刻對下一題生效），也可以關閉「讓模型回答前自己查程式（只讀）」；開啟時找得更準，但每題多幾次模型呼叫、較慢也較貴。
+
+The admin page also has Answer settings: the number of data blocks given to the model per question (1 to 20, default 20, applied to the very next question) and a read-only lookup switch (on by default; more reliable, but a few extra model calls per question).
 
 ### GitHub 匿名讀取額度或模型不可用時，還能編輯作品集嗎？
 

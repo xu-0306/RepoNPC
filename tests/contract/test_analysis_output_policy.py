@@ -85,7 +85,7 @@ def test_analysis_and_public_budgets_reach_production_transport(
         request["options"]["num_predict"] if provider_name == "ollama" else request["max_tokens"]
         for request in requests
     ]
-    assert limits == [16384, 16384, 16384]
+    assert limits == [16384, 8192, 16384]
 
 
 def test_contribution_capability_stays_16384_when_analysis_budget_is_smaller(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import socket
 import sqlite3
 from collections.abc import Callable, Coroutine
@@ -327,3 +328,187 @@ async def test_changing_visitor_port_clears_external_proof(tmp_path: Path) -> No
     assert changed["verified_at"] is None
     assert changed["external_verified"] is False
     assert changed["visitor_port_source"] == "owner"
+
+
+def test_visitor_identity_migration_defaults_to_aggregate_and_is_bounded(tmp_path: Path) -> None:
+    database = RuntimeDatabase(tmp_path / "runtime")
+    database.initialize(migrations=tuple(m for m in MIGRATIONS if m.version <= 41))
+    with database.connection() as connection:
+        connection.execute(
+            "UPDATE visitor_gateway_settings SET gateway_origin = 'https://fixture.ts.net', "
+            "pages_origin = 'https://fixture.github.io' WHERE id = 1"
+        )
+    database.initialize()
+
+    assert database.schema_version() == MIGRATIONS[-1].version >= 42
+    with database.connection() as connection:
+        row = connection.execute(
+            "SELECT gateway_origin, visitor_identity FROM visitor_gateway_settings WHERE id = 1"
+        ).fetchone()
+        assert tuple(row) == ("https://fixture.ts.net", "aggregate")
+        connection.execute("UPDATE visitor_gateway_settings SET visitor_identity = 'cloudflare'")
+        connection.execute(
+            "UPDATE visitor_gateway_settings SET visitor_identity = 'cloudflare_worker'"
+        )
+        assert (
+            connection.execute(
+                "SELECT visitor_identity FROM visitor_gateway_settings WHERE id=1"
+            ).fetchone()[0]
+            == "cloudflare_worker"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute("UPDATE visitor_gateway_settings SET visitor_identity = 'other'")
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute("UPDATE visitor_gateway_settings SET visitor_identity = NULL")
+
+
+@run_async
+async def test_cloudflare_identity_is_stored_kept_and_switched_back(tmp_path: Path) -> None:
+    gateway, _database, _port, _state, _manager = make_gateway(tmp_path)
+    try:
+        initial = gateway.snapshot()
+        assert initial["visitor_identity"] == initial["client_identity_mode"] == "aggregate"
+
+        chosen = await gateway.configure(
+            revision=1, gateway_origin=None, pages_origin=None, visitor_identity="cloudflare"
+        )
+        assert chosen["visitor_identity"] == chosen["client_identity_mode"] == "cloudflare"
+        assert chosen["revision"] == 2
+
+        # Omitting the choice keeps it, as the owner form does for every other field.
+        kept = await gateway.configure(
+            revision=chosen["revision"],
+            gateway_origin="https://fixture.example.net",
+            pages_origin="https://fixture.github.io",
+        )
+        assert kept["visitor_identity"] == "cloudflare"
+
+        back = await gateway.configure(
+            revision=kept["revision"],
+            gateway_origin="https://fixture.example.net",
+            pages_origin="https://fixture.github.io",
+            visitor_identity="aggregate",
+        )
+        assert back["visitor_identity"] == back["client_identity_mode"] == "aggregate"
+    finally:
+        await gateway.shutdown()
+
+
+@run_async
+async def test_worker_identity_persists_and_workers_dev_origin_is_accepted(tmp_path: Path) -> None:
+    gateway, database, _port, _state, _manager = make_gateway(tmp_path, port=18001)
+    configured = await gateway.configure(
+        revision=1,
+        gateway_origin="https://chat.account.workers.dev",
+        pages_origin="https://account.github.io",
+    )
+    assert configured["gateway_origin"] == "https://chat.account.workers.dev"
+    chosen = await gateway.configure(
+        revision=configured["revision"],
+        gateway_origin=None,
+        pages_origin=None,
+        visitor_identity="cloudflare_worker",
+    )
+    assert chosen["gateway_origin"] is None and chosen["pages_origin"] is None
+    assert chosen["visitor_identity"] == chosen["client_identity_mode"] == "cloudflare_worker"
+    with database.connection() as connection:
+        assert (
+            connection.execute(
+                "SELECT visitor_identity FROM visitor_gateway_settings WHERE id=1"
+            ).fetchone()[0]
+            == "cloudflare_worker"
+        )
+    gateway._starting = True
+    with pytest.raises(VisitorGatewayError) as error:
+        await gateway.configure(
+            revision=chosen["revision"],
+            gateway_origin=None,
+            pages_origin=None,
+            visitor_identity="aggregate",
+        )
+    assert error.value.code == "GATEWAY_CONFIGURATION_INVALID"
+
+
+@run_async
+async def test_unknown_identity_is_rejected_and_changes_nothing(tmp_path: Path) -> None:
+    gateway, _database, _port, _state, _manager = make_gateway(tmp_path)
+    try:
+        for invalid in ("trusted_proxy", "Cloudflare", "x-forwarded-for"):
+            with pytest.raises(VisitorGatewayError) as raised:
+                await gateway.configure(
+                    revision=1, gateway_origin=None, pages_origin=None, visitor_identity=invalid
+                )
+            assert raised.value.code == "GATEWAY_CONFIGURATION_INVALID"
+        assert gateway.snapshot()["revision"] == 1
+        assert gateway.snapshot()["visitor_identity"] == "aggregate"
+    finally:
+        await gateway.shutdown()
+
+
+@run_async
+async def test_identity_cannot_change_while_the_visitor_service_runs(tmp_path: Path) -> None:
+    gateway, _database, _port, _state, _manager = make_gateway(tmp_path)
+    try:
+        started = await configure_and_start(gateway)
+        with pytest.raises(VisitorGatewayError) as running:
+            await gateway.configure(
+                revision=started["revision"],
+                gateway_origin="https://fixture.ts.net",
+                pages_origin="https://fixture.github.io",
+                visitor_identity="cloudflare",
+            )
+        assert running.value.code == "GATEWAY_CONFIGURATION_INVALID"
+        assert gateway.snapshot()["visitor_identity"] == "aggregate"
+    finally:
+        await gateway.shutdown()
+
+
+@run_async
+async def test_cloudflare_identity_never_combines_with_the_operator_proxy_variable(
+    tmp_path: Path,
+) -> None:
+    gateway, _database, _port, _state, _manager = make_gateway(tmp_path)
+    try:
+        # The environment loader only allows this variable in production; the
+        # gateway still refuses to mix two address sources if both ever exist.
+        gateway._environment = dataclasses.replace(
+            gateway._environment, visitor_trusted_proxy_cidrs=("127.0.0.1/32",)
+        )
+        with pytest.raises(VisitorGatewayError) as raised:
+            await gateway.configure(
+                revision=1, gateway_origin=None, pages_origin=None, visitor_identity="cloudflare"
+            )
+        assert raised.value.code == "GATEWAY_CONFIGURATION_INVALID"
+        snapshot = gateway.snapshot()
+        assert snapshot["visitor_identity"] == "aggregate"
+        assert snapshot["client_identity_mode"] == "trusted_proxy"
+    finally:
+        await gateway.shutdown()
+
+
+@run_async
+async def test_cloudflare_listener_passes_its_identity_source_to_the_visitor_app(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import reponpc.api.visitor_gateway as module
+
+    seen: list[str] = []
+    original = module.create_visitor_gateway_app
+
+    def spy(**kwargs: Any) -> Any:
+        seen.append(kwargs["identity_source"])
+        return original(**kwargs)
+
+    monkeypatch.setattr(module, "create_visitor_gateway_app", spy)
+    gateway, _database, _port, _state, _manager = make_gateway(tmp_path)
+    try:
+        configured = await gateway.configure(
+            revision=1,
+            gateway_origin="https://fixture.example.net",
+            pages_origin="https://fixture.github.io",
+            visitor_identity="cloudflare",
+        )
+        await gateway.start(revision=configured["revision"])
+        assert seen == ["cloudflare"]
+    finally:
+        await gateway.shutdown()

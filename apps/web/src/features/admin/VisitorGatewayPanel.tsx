@@ -1,8 +1,16 @@
 import { chromeLocale } from "../../i18n/languages";
 import { InfoParagraphs } from "./InfoParagraphs";
 import "../../p4-w3.css";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
 import type { AdminLocale } from "./AdminWorkspace";
+import { CloudflareGuide } from "./CloudflareGuide";
+import { CloudflareWorkerGuide } from "./CloudflareWorkerGuide";
 import { ModelSetupRequests } from "./modelSetupRequests";
 import { TailscaleLivePanel } from "./TailscaleLivePanel";
 import { sectionRef, sectionTitle } from "./sharingSections";
@@ -26,7 +34,13 @@ export interface VisitorGatewayStatus {
   verified_at: string | null;
   verification_method: "owner_reported" | null;
   active_bundle_id: string | null;
-  client_identity_mode: "aggregate" | "trusted_proxy";
+  /** The owner's choice of live-chat connection (ADR-100): Tailscale or Cloudflare. */
+  visitor_identity: "aggregate" | "cloudflare" | "cloudflare_worker";
+  client_identity_mode:
+    | "aggregate"
+    | "trusted_proxy"
+    | "cloudflare"
+    | "cloudflare_worker";
   visitor_port: number;
   visitor_port_source: "owner" | "environment";
 }
@@ -55,8 +69,8 @@ const ERROR_MESSAGES: Record<
     en: "The settings changed elsewhere. Load the latest settings before editing.",
   },
   configuration: {
-    "zh-TW": `網址或即時聊天狀態不符合設定條件；請檢查 Funnel URL 和${sectionRef("zh-TW", "pages")}的 Pages 網址，並在變更前先停止即時聊天。`,
-    en: `The URLs or the live chat state do not meet the requirements. Check the Funnel URL and the Pages URL in ${sectionRef("en", "pages")}. Stop live chat before changing them.`,
+    "zh-TW": `網址或即時聊天狀態不符合設定條件；請檢查 Funnel URL（或 Cloudflare 公開網址）和${sectionRef("zh-TW", "pages")}的 Pages 網址，並在變更前先停止即時聊天。`,
+    en: `The URLs or the live chat state do not meet the requirements. Check the Funnel URL (or Cloudflare public URL) and the Pages URL in ${sectionRef("en", "pages")}. Stop live chat before changing them.`,
   },
   unavailable: {
     "zh-TW": "本機即時聊天無法完成操作。請確認本機就緒狀態與連接埠後重試。",
@@ -71,8 +85,9 @@ const ERROR_MESSAGES: Record<
     en: "The security session has expired. Reload the admin page and retry.",
   },
   validation: {
-    "zh-TW": "設定格式不正確。請檢查 Funnel URL 和本機連接埠。",
-    en: "The settings are invalid. Check the Funnel URL and the local port.",
+    "zh-TW":
+      "設定格式不正確。請檢查 Funnel URL（或 Cloudflare 公開網址）和本機連接埠。",
+    en: "The settings are invalid. Check the Funnel URL (or Cloudflare public URL) and the local port.",
   },
   service: {
     "zh-TW": "本機訪客服務尚未就緒。請先準備內容並確認回答服務可用。",
@@ -232,6 +247,22 @@ function draftChanged(
   );
 }
 
+/**
+ * The Tailscale one-button panel only belongs to the Tailscale choice. With
+ * Cloudflare chosen the setup form stands alone and nothing asks Tailscale
+ * anything (ADR-100).
+ */
+function ProviderWrapper({
+  cloudflare,
+  children,
+  ...panel
+}: ComponentProps<typeof TailscaleLivePanel> & { cloudflare: boolean }) {
+  if (cloudflare) return children ?? null;
+  return <TailscaleLivePanel {...panel}>{children}</TailscaleLivePanel>;
+}
+
+type ProviderChoice = VisitorGatewayStatus["visitor_identity"];
+
 export function VisitorGatewayPanel({
   locale,
   request,
@@ -250,6 +281,8 @@ export function VisitorGatewayPanel({
   const zh = chromeLocale(locale) === "zh-TW";
   const gateway = useVisitorGateway(request, locale);
   const status = gateway.status;
+  const worker = status?.visitor_identity === "cloudflare_worker";
+  const cloudflare = status?.visitor_identity === "cloudflare" || worker;
   const [draft, setDraft] = useState<GatewayDraft | null>(null);
   const serverGateway = status?.gateway_origin ?? "";
   const serverPages = status?.pages_origin ?? "";
@@ -351,6 +384,30 @@ export function VisitorGatewayPanel({
     });
   }
 
+  // Choosing how live chat reaches the internet saves at once and forgets the saved
+  // live-chat address, because an address belongs to one choice (ADR-100). The
+  // Pages URL of section 2 is not touched.
+  async function chooseProvider(choice: ProviderChoice) {
+    if (
+      !status ||
+      gateway.pending ||
+      localListenerActive ||
+      choice === status.visitor_identity
+    )
+      return;
+    const next = await gateway.mutate("/api/admin/visitor-gateway", "PUT", {
+      revision: status.revision,
+      gateway_origin: null,
+      pages_origin: null,
+      visitor_identity: choice,
+    });
+    if (next) {
+      setDraft(null);
+      setChecks([false, false, false, false]);
+      onSharingChanged?.();
+    }
+  }
+
   async function start() {
     if (!status) return;
     const next = await gateway.mutate(
@@ -395,13 +452,17 @@ export function VisitorGatewayPanel({
 
   const checklist = zh
     ? [
-        "使用非 tailnet 的獨立外網檢查",
+        cloudflare
+          ? "使用這台電腦網路之外的獨立外網檢查"
+          : "使用非 tailnet 的獨立外網檢查",
         "開啟公開狀態頁與個人資料頁",
         "實際使用聊天並檢查引用來源",
         "確認管理、模型與未知路徑無法從公開入口存取",
       ]
     : [
-        "Check from an independent network outside your tailnet",
+        cloudflare
+          ? "Check from an independent network outside this computer's network"
+          : "Check from an independent network outside your tailnet",
         "Open the public status and profile pages",
         "Use chat and inspect its citations",
         "Confirm admin, model, and unknown paths are unavailable publicly",
@@ -422,11 +483,72 @@ export function VisitorGatewayPanel({
         )}
       </h2>
       <p id="visitor-gateway-purpose">
-        {zh
-          ? "不做這一段，訪客也能打開你的聊天頁，看到常見問答和「休息中」訊息。做了這一段，訪客可在你的電腦開機時得到即時回答。這一段需要 Tailscale，RepoNPC 會用一個按鈕幫你開啟。"
-          : `Skip this section and visitors can still open your chat page. They see the FAQ and a resting message. Set it up and visitors get live answers while this computer is on. This section needs Tailscale, and RepoNPC turns it on with one button.`}
+        {worker
+          ? zh
+            ? "訪客可在你的電腦開機時得到即時回答。Cloudflare Workers 不需要自己的網域，請依下方步驟設定。"
+            : "Visitors can get live answers while this computer is on. Cloudflare Workers needs no domain; follow the steps below."
+          : cloudflare
+            ? zh
+              ? "不做這一段，訪客也能打開你的聊天頁，看到常見問答和「休息中」訊息。做了這一段，訪客可在你的電腦開機時得到即時回答。你選了 Cloudflare Tunnel：需要 Cloudflare 帳號和自己的網域，照下方步驟設定一次。"
+              : "Skip this section and visitors can still open your chat page. They see the FAQ and a resting message. Set it up and visitors get live answers while this computer is on. You chose Cloudflare Tunnel: it needs a Cloudflare account and your own domain, and you set it up once by following the steps below."
+            : zh
+              ? "不做這一段，訪客也能打開你的聊天頁，看到常見問答和「休息中」訊息。做了這一段，訪客可在你的電腦開機時得到即時回答。這一段需要 Tailscale，RepoNPC 會用一個按鈕幫你開啟。"
+              : `Skip this section and visitors can still open your chat page. They see the FAQ and a resting message. Set it up and visitors get live answers while this computer is on. This section needs Tailscale, and RepoNPC turns it on with one button.`}
       </p>
-      <TailscaleLivePanel
+      {status && (
+        <div
+          aria-describedby="visitor-gateway-provider-help"
+          aria-labelledby="visitor-gateway-provider-label"
+          className="visitor-gateway__checklist"
+          role="radiogroup"
+        >
+          <p id="visitor-gateway-provider-label">
+            <strong>
+              {zh
+                ? "即時聊天用哪一種連線？"
+                : "How should live chat reach the internet?"}
+            </strong>
+          </p>
+          {(["aggregate", "cloudflare", "cloudflare_worker"] as const).map(
+            (choice) => (
+              <label key={choice}>
+                <input
+                  className="px-field"
+                  checked={status.visitor_identity === choice}
+                  disabled={gateway.pending || localListenerActive}
+                  name="visitor-provider"
+                  onChange={() => void chooseProvider(choice)}
+                  type="radio"
+                />
+                <span>
+                  {choice === "aggregate"
+                    ? zh
+                      ? "Tailscale Funnel（預設，一個按鈕）"
+                      : "Tailscale Funnel (default, one button)"
+                    : choice === "cloudflare"
+                      ? zh
+                        ? "Cloudflare Tunnel（需要自己的網域，可讓每位訪客各有每日上限）"
+                        : "Cloudflare Tunnel (needs your own domain, and gives each visitor their own daily limit)"
+                      : zh
+                        ? "Cloudflare Workers（不用自己的網域，免費 workers.dev 網址，測試版）"
+                        : "Cloudflare Workers (no own domain, free workers.dev address, beta)"}
+                </span>
+              </label>
+            ),
+          )}
+          <p id="visitor-gateway-provider-help">
+            {localListenerActive
+              ? zh
+                ? "即時聊天執行中，請先停止再切換。"
+                : "Live chat is running. Stop it before you switch."
+              : zh
+                ? `切換會清除已儲存的即時聊天網址；${sectionRef("zh-TW", "pages")}的 Pages 網址不受影響。`
+                : `Switching clears the saved live chat address. The Pages URL in ${sectionRef("en", "pages")} is not affected.`}
+          </p>
+        </div>
+      )}
+      <ProviderWrapper
+        cloudflare={cloudflare}
         locale={locale}
         request={request}
         pagesOrigin={pagesOrigin}
@@ -438,12 +560,16 @@ export function VisitorGatewayPanel({
       >
         <details
           className="visitor-gateway__setup"
-          open={Boolean(status?.gateway_origin)}
+          open={cloudflare || Boolean(status?.gateway_origin)}
         >
           <summary>
-            {zh
-              ? "進階：手動設定 Funnel URL"
-              : "Advanced: set the Funnel URL by hand"}
+            {cloudflare
+              ? zh
+                ? "Cloudflare 連線設定"
+                : "Cloudflare connection settings"
+              : zh
+                ? "進階：手動設定 Funnel URL"
+                : "Advanced: set the Funnel URL by hand"}
           </summary>
 
           {gateway.loading && !status && (
@@ -516,7 +642,15 @@ export function VisitorGatewayPanel({
           >
             <legend>{zh ? "連線" : "Connection"}</legend>
             <label htmlFor="visitor-gateway-origin">
-              {zh ? "Funnel URL" : "Funnel URL"}
+              {worker
+                ? zh
+                  ? "Cloudflare Workers 網址"
+                  : "Cloudflare Workers URL"
+                : cloudflare
+                  ? zh
+                    ? "Cloudflare 公開網址"
+                    : "Cloudflare public URL"
+                  : "Funnel URL"}
               <input
                 className="px-field"
                 autoCapitalize="none"
@@ -524,32 +658,41 @@ export function VisitorGatewayPanel({
                 id="visitor-gateway-origin"
                 maxLength={2048}
                 onChange={(event) => edit("gateway", event.target.value)}
+                placeholder={
+                  worker
+                    ? "https://reponpc-chat.your-name.workers.dev"
+                    : cloudflare
+                      ? "https://chat.example.com"
+                      : undefined
+                }
                 spellCheck={false}
                 type="url"
                 value={gatewayValue}
               />
             </label>
-            <label htmlFor="visitor-funnel-port">
-              {zh ? "公開連接埠" : "Public port"}
-              <select
-                className="px-field"
-                id="visitor-funnel-port"
-                onChange={(event) =>
-                  edit(
-                    "gateway",
-                    withFunnelPort(
-                      gatewayValue,
-                      event.target.value as FunnelHttpsPort,
-                    ),
-                  )
-                }
-                value={funnelPort ?? "443"}
-              >
-                <option value="443">443</option>
-                <option value="8443">8443</option>
-                <option value="10000">10000</option>
-              </select>
-            </label>
+            {!cloudflare && (
+              <label htmlFor="visitor-funnel-port">
+                {zh ? "公開連接埠" : "Public port"}
+                <select
+                  className="px-field"
+                  id="visitor-funnel-port"
+                  onChange={(event) =>
+                    edit(
+                      "gateway",
+                      withFunnelPort(
+                        gatewayValue,
+                        event.target.value as FunnelHttpsPort,
+                      ),
+                    )
+                  }
+                  value={funnelPort ?? "443"}
+                >
+                  <option value="443">443</option>
+                  <option value="8443">8443</option>
+                  <option value="10000">10000</option>
+                </select>
+              </label>
+            )}
             <label htmlFor="visitor-local-port">
               {zh ? "本機連接埠" : "Local port"}
               <input
@@ -601,18 +744,34 @@ export function VisitorGatewayPanel({
                     ? zh
                       ? "訪客保護模式：共用每日額度與同時工作上限；不採用轉送的訪客身分。"
                       : "Visitor protection: shared daily and concurrency limits; forwarded visitor identity is ignored."
-                    : zh
-                      ? "訪客保護模式：使用已設定的 loopback proxy 身分限制。依賴該 proxy 的來源位址覆寫行為；未完成外網確認前請勿依賴個別 IP 保護。"
-                      : "Visitor protection: configured loopback-proxy identity limits. These depend on the proxy's source-address overwrite behavior; do not rely on per-IP protection until externally confirmed."}
+                    : status.client_identity_mode === "cloudflare_worker"
+                      ? zh
+                        ? "訪客保護模式：Cloudflare Workers 使用訪客位址，讓每位訪客各有每日上限，另有全站上限。只有 Worker 是此連接埠唯一的公開入口時才可靠；未完成外網確認前請勿依賴個別訪客保護。"
+                        : "Visitor protection: Cloudflare Workers uses each visitor's address, so each visitor has their own daily limit, plus the overall limit. It is reliable only while the Worker is the only public way to this port; do not rely on per-visitor protection until externally confirmed."
+                      : status.client_identity_mode === "cloudflare"
+                        ? zh
+                          ? "訪客保護模式：採用 Cloudflare 隧道附上的訪客位址，每位訪客各有每日上限，另有全站上限。只有 Cloudflare 隧道是這個連接埠唯一的對外入口時才可靠；未完成外網確認前請勿依賴個別訪客保護。"
+                          : "Visitor protection: uses the visitor address that the Cloudflare tunnel adds, so each visitor has their own daily limit, plus the overall limit. It is reliable only while the Cloudflare tunnel is the only public way to this port; do not rely on per-visitor protection until externally confirmed."
+                        : zh
+                          ? "訪客保護模式：使用已設定的 loopback proxy 身分限制。依賴該 proxy 的來源位址覆寫行為；未完成外網確認前請勿依賴個別 IP 保護。"
+                          : "Visitor protection: configured loopback-proxy identity limits. These depend on the proxy's source-address overwrite behavior; do not rely on per-IP protection until externally confirmed."}
                 </p>
               </>
             )}
             <InfoParagraphs
               locale={locale}
               text={
-                zh
-                  ? `只需填 Funnel URL。Pages 位址取自${sectionRef("zh-TW", "pages")}已儲存的 Pages 網址，不必在這裡再填。儲存後啟動本機訪客服務，並依下方說明在 Tailscale 啟用 Funnel。`
-                  : `Enter only the Funnel URL. The Pages address comes from the Pages URL you saved in ${sectionRef("en", "pages")}, so you do not enter it here. After saving, start the local visitor service and enable Funnel in Tailscale using the instructions below.`
+                worker
+                  ? zh
+                    ? `填入 Cloudflare Workers 網址。Pages 位址取自${sectionRef("zh-TW", "pages")}已儲存的 Pages 網址。儲存後啟動本機訪客服務，並保持隧道執行。`
+                    : `Enter the Cloudflare Workers URL. The Pages address comes from the Pages URL saved in ${sectionRef("en", "pages")}. After saving, start the local visitor service and keep the tunnel running.`
+                  : cloudflare
+                    ? zh
+                      ? `只需填 Cloudflare 公開網址。Pages 位址取自${sectionRef("zh-TW", "pages")}已儲存的 Pages 網址，不必在這裡再填。儲存後啟動本機訪客服務，並確認 Cloudflare 隧道正在執行。`
+                      : `Enter only the Cloudflare public URL. The Pages address comes from the Pages URL you saved in ${sectionRef("en", "pages")}, so you do not enter it here. After saving, start the local visitor service and check that the Cloudflare tunnel is running.`
+                    : zh
+                      ? `只需填 Funnel URL。Pages 位址取自${sectionRef("zh-TW", "pages")}已儲存的 Pages 網址，不必在這裡再填。儲存後啟動本機訪客服務，並依下方說明在 Tailscale 啟用 Funnel。`
+                      : `Enter only the Funnel URL. The Pages address comes from the Pages URL you saved in ${sectionRef("en", "pages")}, so you do not enter it here. After saving, start the local visitor service and enable Funnel in Tailscale using the instructions below.`
               }
             />
             <InfoParagraphs
@@ -634,8 +793,8 @@ export function VisitorGatewayPanel({
           {changed && !hasBothOrNeither && (
             <p role="alert">
               {zh
-                ? `請先在${sectionRef("zh-TW", "pages")}儲存 Pages 網址，再儲存 Funnel URL。`
-                : `Save your Pages URL in ${sectionRef("en", "pages")} before you save the Funnel URL.`}
+                ? `請先在${sectionRef("zh-TW", "pages")}儲存 Pages 網址，再儲存${cloudflare ? " Cloudflare 公開網址" : " Funnel URL"}。`
+                : `Save your Pages URL in ${sectionRef("en", "pages")} before you save the ${cloudflare ? "Cloudflare public URL" : "Funnel URL"}.`}
             </p>
           )}
           {!portValid && (
@@ -794,56 +953,67 @@ export function VisitorGatewayPanel({
             </details>
           )}
 
-          <details className="visitor-gateway__commands">
-            <summary>{zh ? "Tailscale Funnel" : "Tailscale Funnel"}</summary>
-            <InfoParagraphs
+          {worker && (
+            <CloudflareWorkerGuide
               locale={locale}
-              text={
-                zh
-                  ? "請自行在 Tailscale 官方流程安裝、登入、授權並執行指令。RepoNPC 不會執行命令或管理 Tailscale。"
-                  : "Install, sign in, authorize, and run these commands yourself through Tailscale's official flow. RepoNPC does not run commands or manage Tailscale."
-              }
+              visitorPort={visitorPortText}
             />
-            <p>
-              {status && funnelPort
-                ? zh
-                  ? "指令中的連接埠已依上方設定填入。"
-                  : "The ports in these commands come from the settings above."
-                : status
+          )}
+          {cloudflare && !worker && (
+            <CloudflareGuide locale={locale} visitorPort={visitorPortText} />
+          )}
+          {!cloudflare && (
+            <details className="visitor-gateway__commands">
+              <summary>{zh ? "Tailscale Funnel" : "Tailscale Funnel"}</summary>
+              <InfoParagraphs
+                locale={locale}
+                text={
+                  zh
+                    ? "請自行在 Tailscale 官方流程安裝、登入、授權並執行指令。RepoNPC 不會執行命令或管理 Tailscale。"
+                    : "Install, sign in, authorize, and run these commands yourself through Tailscale's official flow. RepoNPC does not run commands or manage Tailscale."
+                }
+              />
+              <p>
+                {status && funnelPort
                   ? zh
-                    ? "請將 <https-port> 替換為 Funnel URL 的連接埠（443、8443 或 10000）。"
-                    : "Replace <https-port> with the port of the Funnel URL (443, 8443, or 10000)."
-                  : zh
-                    ? "請將 <https-port> 替換為訪客網址的連接埠（443、8443 或 10000），<visitor-port> 替換為 REPONPC_VISITOR_GATEWAY_PORT（預設 8001）。"
-                    : "Replace <https-port> with the visitor origin's port (443, 8443, or 10000) and <visitor-port> with REPONPC_VISITOR_GATEWAY_PORT (default 8001)."}
-            </p>
-            <pre>
-              <code>
-                {`tailscale funnel --bg --https=${funnelPortText} http://127.0.0.1:${visitorPortText}`}
-              </code>
-            </pre>
-            <InfoParagraphs
-              locale={locale}
-              text={
-                zh
-                  ? "停用 Funnel 的官方指令："
-                  : "Official command to turn Funnel off:"
-              }
-            />
-            <pre>
-              <code>{`tailscale funnel --https=${funnelPortText} off`}</code>
-            </pre>
-            <InfoParagraphs
-              locale={locale}
-              text={
-                zh
-                  ? "停止本機即時聊天不代表 Funnel 已停用。Funnel 可能在測試階段，或有使用限制與方案資格條件。啟用前請確認 Tailscale 官方最新說明與你的方案。"
-                  : "Stopping the local visitor service does not turn Funnel off. Funnel may have beta status, usage limits, or plan eligibility requirements. Check Tailscale's current official guidance and your plan before enabling it."
-              }
-            />
-          </details>
+                    ? "指令中的連接埠已依上方設定填入。"
+                    : "The ports in these commands come from the settings above."
+                  : status
+                    ? zh
+                      ? "請將 <https-port> 替換為 Funnel URL 的連接埠（443、8443 或 10000）。"
+                      : "Replace <https-port> with the port of the Funnel URL (443, 8443, or 10000)."
+                    : zh
+                      ? "請將 <https-port> 替換為訪客網址的連接埠（443、8443 或 10000），<visitor-port> 替換為 REPONPC_VISITOR_GATEWAY_PORT（預設 8001）。"
+                      : "Replace <https-port> with the visitor origin's port (443, 8443, or 10000) and <visitor-port> with REPONPC_VISITOR_GATEWAY_PORT (default 8001)."}
+              </p>
+              <pre>
+                <code>
+                  {`tailscale funnel --bg --https=${funnelPortText} http://127.0.0.1:${visitorPortText}`}
+                </code>
+              </pre>
+              <InfoParagraphs
+                locale={locale}
+                text={
+                  zh
+                    ? "停用 Funnel 的官方指令："
+                    : "Official command to turn Funnel off:"
+                }
+              />
+              <pre>
+                <code>{`tailscale funnel --https=${funnelPortText} off`}</code>
+              </pre>
+              <InfoParagraphs
+                locale={locale}
+                text={
+                  zh
+                    ? "停止本機即時聊天不代表 Funnel 已停用。Funnel 可能在測試階段，或有使用限制與方案資格條件。啟用前請確認 Tailscale 官方最新說明與你的方案。"
+                    : "Stopping the local visitor service does not turn Funnel off. Funnel may have beta status, usage limits, or plan eligibility requirements. Check Tailscale's current official guidance and your plan before enabling it."
+                }
+              />
+            </details>
+          )}
         </details>
-      </TailscaleLivePanel>
+      </ProviderWrapper>
     </section>
   );
 }

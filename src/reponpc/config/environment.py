@@ -826,7 +826,7 @@ def load_environment(
         chat_base_url=_text(source, "REPONPC_CHAT_BASE_URL", "", issues, allow_empty=True),
         chat_max_context_tokens=_integer(source, "REPONPC_CHAT_MAX_CONTEXT_TOKENS", 32768, issues),
         chat_max_output_tokens=_integer(
-            source, "REPONPC_CHAT_MAX_OUTPUT_TOKENS", 16384, issues, maximum=32768
+            source, "REPONPC_CHAT_MAX_OUTPUT_TOKENS", 8192, issues, maximum=32768
         ),
         analysis_max_context_tokens=(
             _integer(

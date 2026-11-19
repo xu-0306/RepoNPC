@@ -1562,6 +1562,31 @@ MIGRATIONS: Final[tuple[Migration, ...]] = (
             "DEFAULT 0 CHECK (usage_reported_count >= 0)",
         ),
     ),
+    Migration(
+        version=42,
+        name="visitor_gateway_identity_source",
+        statements=(
+            "ALTER TABLE visitor_gateway_settings ADD COLUMN visitor_identity TEXT NOT NULL "
+            "DEFAULT 'aggregate' CHECK (visitor_identity IN "
+            "('aggregate', 'cloudflare', 'cloudflare_worker'))",
+        ),
+    ),
+    Migration(
+        version=43,
+        name="chat_answer_settings",
+        statements=(
+            """
+            CREATE TABLE chat_answer_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                chunk_count INTEGER NOT NULL DEFAULT 20
+                    CHECK (chunk_count BETWEEN 1 AND 20),
+                tools_enabled INTEGER NOT NULL DEFAULT 1
+                    CHECK (tools_enabled IN (0, 1))
+            )
+            """,
+            "INSERT INTO chat_answer_settings(id) VALUES (1)",
+        ),
+    ),
 )
 
 

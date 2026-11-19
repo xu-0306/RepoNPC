@@ -82,7 +82,7 @@ def test_analysis_output_budget_is_independent_and_defaults_to_16384(tmp_path: P
 def test_flexible_analysis_limits_have_large_project_defaults(tmp_path: Path) -> None:
     settings = load_environment(deployment_environment(), secret_roots=(tmp_path,))
 
-    assert settings.chat_max_output_tokens == 16384
+    assert settings.chat_max_output_tokens == 8192
     assert settings.analysis_repository_timeout_seconds == 1800
     assert settings.analysis_provider_timeout_seconds == 300
     assert settings.analysis_generation_attempts == 3

@@ -93,7 +93,7 @@ async def _raw_asgi_request(
     return frames
 
 
-def _gateway(tmp_path, *, service=None, trusted=(), web_dist=None):
+def _gateway(tmp_path, *, service=None, trusted=(), web_dist=None, identity_source="aggregate"):
     current = SetupState(
         index_ready=True,
         index_version="fixture-index",
@@ -118,6 +118,7 @@ def _gateway(tmp_path, *, service=None, trusted=(), web_dist=None):
         web_dist=web_dist,
         gateway_port=8001,
         trusted_proxy_cidrs=trusted,
+        identity_source=identity_source,
         max_message_characters=2000,
         max_history_messages=6,
         max_history_characters=6000,
@@ -884,6 +885,109 @@ def test_private_visitor_port_put_is_tri_state_and_bounded(tmp_path):
         assert app_port_conflict.status_code == 422
         assert app_port_conflict.json()["error"]["code"] == "GATEWAY_CONFIGURATION_INVALID"
         assert client.get(base).json()["revision"] == revision
+
+
+def test_private_visitor_identity_put_keeps_when_omitted_and_rejects_unknown_values(tmp_path):
+    primary = local_admin_application(tmp_path)
+    environment = load_environment(
+        {
+            "REPONPC_PUBLIC_BASE_URL": ORIGIN,
+            "REPONPC_ADMIN_ORIGINS": ORIGIN,
+            "REPONPC_VISITOR_GATEWAY_PORT": "18001",
+        }
+    )
+    primary.state.visitor_gateway = VisitorGateway(
+        database=RuntimeDatabase(tmp_path),
+        environment=environment,
+        state_supplier=lambda: primary.state.reponpc,
+        bundle_manager_supplier=lambda: None,
+        chat_service_supplier=lambda: None,
+        faq_supplier=lambda: None,
+        web_dist=tmp_path / "missing-web",
+    )
+    base = "/api/admin/visitor-gateway"
+    origins = {
+        "gateway_origin": "https://fixture.example.net",
+        "pages_origin": "https://fixture.github.io",
+    }
+    with TestClient(primary, base_url=ORIGIN) as client:
+        csrf = _login(client)
+        headers = {"Origin": ORIGIN, "X-CSRF-Token": csrf}
+        initial = client.get(base).json()
+        assert initial["visitor_identity"] == initial["client_identity_mode"] == "aggregate"
+
+        chosen = client.put(
+            base, json={"revision": 1, **origins, "visitor_identity": "cloudflare"}, headers=headers
+        )
+        assert chosen.status_code == 200
+        assert chosen.json()["visitor_identity"] == chosen.json()["client_identity_mode"]
+        assert chosen.json()["client_identity_mode"] == "cloudflare"
+        kept = client.put(base, json={"revision": 2, **origins}, headers=headers)
+        assert kept.status_code == 200 and kept.json()["visitor_identity"] == "cloudflare"
+
+        for invalid in ("trusted_proxy", "", 1, True):
+            rejected = client.put(
+                base,
+                json={"revision": 3, **origins, "visitor_identity": invalid},
+                headers=headers,
+            )
+            assert rejected.status_code == 400, invalid
+        assert client.get(base).json()["visitor_identity"] == "cloudflare"
+        back = client.put(
+            base, json={"revision": 3, **origins, "visitor_identity": "aggregate"}, headers=headers
+        )
+        assert back.status_code == 200 and back.json()["client_identity_mode"] == "aggregate"
+
+
+def test_private_visitor_identity_put_accepts_worker_and_persists(tmp_path):
+    primary = local_admin_application(tmp_path)
+    environment = load_environment(
+        {
+            "REPONPC_PUBLIC_BASE_URL": ORIGIN,
+            "REPONPC_ADMIN_ORIGINS": ORIGIN,
+            "REPONPC_VISITOR_GATEWAY_PORT": "18001",
+        }
+    )
+    primary.state.visitor_gateway = VisitorGateway(
+        database=RuntimeDatabase(tmp_path),
+        environment=environment,
+        state_supplier=lambda: primary.state.reponpc,
+        bundle_manager_supplier=lambda: None,
+        chat_service_supplier=lambda: None,
+        faq_supplier=lambda: None,
+        web_dist=tmp_path / "missing-web",
+    )
+    with TestClient(primary, base_url=ORIGIN) as client:
+        headers = {"Origin": ORIGIN, "X-CSRF-Token": _login(client)}
+        base = "/api/admin/visitor-gateway"
+        chosen = client.put(
+            base,
+            json={
+                "revision": 1,
+                "gateway_origin": None,
+                "pages_origin": None,
+                "visitor_identity": "cloudflare_worker",
+            },
+            headers=headers,
+        )
+        assert chosen.status_code == 200
+        assert (
+            chosen.json()["visitor_identity"]
+            == chosen.json()["client_identity_mode"]
+            == "cloudflare_worker"
+        )
+        assert client.get(base).json()["visitor_identity"] == "cloudflare_worker"
+        invalid = client.put(
+            base,
+            json={
+                "revision": chosen.json()["revision"],
+                "gateway_origin": None,
+                "pages_origin": None,
+                "visitor_identity": "unknown",
+            },
+            headers=headers,
+        )
+        assert invalid.status_code == 400
 
 
 def test_aggregate_admission_keeps_atomic_daily_budget_without_a_fake_ip_bucket(tmp_path):

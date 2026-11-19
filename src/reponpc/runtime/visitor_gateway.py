@@ -22,6 +22,11 @@ class VisitorGatewaySettings:
     pages_origin: str | None
     verified_at: str | None
     visitor_port: int | None
+    # Where a visitor's address comes from (ADR-100 and ADR-101).
+    visitor_identity: str = "aggregate"
+
+
+VISITOR_IDENTITIES = ("aggregate", "cloudflare", "cloudflare_worker")
 
 
 class VisitorGatewayStore:
@@ -44,7 +49,10 @@ class VisitorGatewayStore:
         gateway_origin: str | None,
         pages_origin: str | None,
         visitor_port: int | None,
+        visitor_identity: str,
     ) -> VisitorGatewaySettings:
+        if visitor_identity not in VISITOR_IDENTITIES:
+            raise VisitorGatewayStoreError("GATEWAY_CONFIGURATION_INVALID")
         with self._database.connection() as connection:
             try:
                 connection.execute("BEGIN IMMEDIATE")
@@ -53,12 +61,12 @@ class VisitorGatewayStore:
                     raise VisitorGatewayStoreError("GATEWAY_CONFIGURATION_INVALID")
                 connection.execute(
                     "UPDATE visitor_gateway_settings SET gateway_origin = ?, pages_origin = ?, "
-                    "visitor_port = ?, "
+                    "visitor_port = ?, visitor_identity = ?, "
                     "revision = revision + 1, "
                     "verification_gateway_origin = NULL, verification_pages_origin = NULL, "
                     "verification_bundle_id = NULL, verified_at = NULL, verification_method = NULL "
                     "WHERE id = 1 AND revision = ?",
-                    (gateway_origin, pages_origin, visitor_port, revision),
+                    (gateway_origin, pages_origin, visitor_port, visitor_identity, revision),
                 )
                 connection.commit()
             except Exception:
@@ -146,4 +154,5 @@ def _settings(row: sqlite3.Row) -> VisitorGatewaySettings:
         pages_origin=row["pages_origin"],
         verified_at=row["verified_at"],
         visitor_port=row["visitor_port"],
+        visitor_identity=row["visitor_identity"],
     )

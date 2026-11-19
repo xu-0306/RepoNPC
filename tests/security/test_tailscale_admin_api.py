@@ -40,6 +40,7 @@ GATEWAY_KEYS = {
     "verified_at",
     "verification_method",
     "active_bundle_id",
+    "visitor_identity",
     "client_identity_mode",
     "visitor_port",
     "visitor_port_source",

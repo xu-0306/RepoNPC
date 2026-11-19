@@ -189,6 +189,9 @@ class TailscaleFunnelService:
                 raise TailscaleFunnelError("GATEWAY_CONFIGURATION_INVALID")
             gateway = self.gateway.snapshot()
             self._revision(revision, gateway)
+            # Cloudflare identity trusts a header any Funnel visitor could also send (ADR-100).
+            if gateway["visitor_identity"] != "aggregate":
+                raise TailscaleFunnelError("GATEWAY_CONFIGURATION_INVALID")
             visitor_port = gateway["visitor_port"]
             observation = await self._observe(visitor_port)
             runner, status, port = self._ready(observation)

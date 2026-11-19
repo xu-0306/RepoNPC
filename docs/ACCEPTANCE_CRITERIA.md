@@ -1668,3 +1668,80 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **When** fake description responses flow through production generation, embedding insertion, retrieval and final-eight packing,
 - **Then** `W4_REQUIRED_HITS_PER_LOCALE=8` is enforced independently for each language with no skip/xfail. Keep the original hash baseline at 2/8 per locale and the real-unselected-answer negative scorer. The described fixture uses generic word/character-fragment vectors without question/project rules; it proves pipeline integration, not production embedding/model quality. Existing committed evaluation questions and thresholds remain unchanged.
 - **Verification:** `tests/eval/test_chat_feature_location.py`; real frozen-project retrieval and chat acceptance are separately rerun by the main agent.
+
+### AC-127 - Cloudflare Tunnel visitor address and the stored connection choice
+
+**Maps to:** FR-013, FR-047/048, NFR-001/014, ADR-100; supplements AC-018 and AC-120.
+
+- **Given** the stored choice `cloudflare` and requests that reach the visitor gateway from a loopback peer,
+- **When** a chat request carries one `CF-Connecting-IP`,
+- **Then** a valid IPv4 or IPv6 address is passed to the chat limits as the visitor address and a loopback value carries no visitor identity; a missing, empty, duplicate, comma-separated, malformed, port-suffixed or zone-suffixed value, and any non-loopback or missing peer, return `400 GATEWAY_IDENTITY_INVALID` before any worker or provider call. `X-Forwarded-For` and `Forwarded` never supply the address in this mode, and the default `aggregate` choice ignores `CF-Connecting-IP`. The operator variable `REPONPC_VISITOR_TRUSTED_PROXY_CIDRS` keeps reading `X-Forwarded-For` and cannot be combined with `cloudflare` (`GATEWAY_CONFIGURATION_INVALID` at configure and start). The Tailscale one-button start refuses with `GATEWAY_CONFIGURATION_INVALID` before reading Tailscale or running any command while `cloudflare` is chosen.
+- **Storage and API:** migration 42 adds `visitor_identity` with default `aggregate` and a check for the three values; existing settings keep their other columns. `PUT /api/admin/visitor-gateway` keeps the stored value when the field is omitted or null, saves `aggregate`, `cloudflare` or `cloudflare_worker` only while the visitor connection is stopped, and rejects any other value with `400`; responses carry `visitor_identity` and `client_identity_mode` (`cloudflare` when chosen and the operator variable is unset).
+- **Real check (pending):** a real Cloudflare tunnel on a Cloudflare account and domain, with a request from an outside network, is a dated, owner-approved check; it must show that the address in `CF-Connecting-IP` is the outside visitor's, and that a client-supplied header does not reach RepoNPC unchanged. It is not part of the automated suite.
+- **Verification:** `tests/security/test_visitor_cloudflare_identity.py`, `tests/integration/test_visitor_gateway_lifecycle.py`, `tests/security/test_visitor_gateway_review.py`, `tests/unit/test_tailscale_service.py`.
+
+### AC-128 - Settings page choice and Cloudflare steps
+
+**Maps to:** FR-047/048, NFR-001/003/012, ADR-100.
+
+- **Given** the sharing page section "Live chat (optional)" with the stored choice `aggregate`, `cloudflare` or `cloudflare_worker`,
+- **When** the owner opens it, picks the other connection, or the visitor connection is running,
+- **Then** a labelled three-option group shows the stored choice; picking one sends one `PUT` with the current revision, null addresses and the new `visitor_identity`, does nothing when it is already chosen, and is disabled while the visitor connection runs, with a line that says so and a line that switching clears the saved live-chat address. With `aggregate` the page is unchanged (Tailscale panel, Funnel URL, Funnel port list, Funnel commands). With `cloudflare` the Tailscale panel and Funnel commands are not shown, the field reads "Cloudflare public URL" without the Funnel port list, a guide lists the Cloudflare steps with the current visitor port and an official link and says that RepoNPC keeps no Cloudflare credential, the protection line says each visitor has their own daily limit, and the checklist no longer mentions a tailnet. The Worker-specific form and guide are defined by AC-130. Both languages carry every string.
+- **Verification:** `apps/web/src/features/admin/VisitorGatewayPanel.cloudflare.test.tsx` and the existing panel suites; a real-browser walk at desktop and phone width in both languages.
+
+### AC-129: Cloudflare Workers identity and forwarding (ADR-101)
+
+- Migration 42 accepts `aggregate`, `cloudflare` and `cloudflare_worker` only. The API and snapshot persist and report the selection, preserve revision and listener guards, and accept a workers.dev HTTPS origin. Funnel start refuses both Cloudflare modes.
+- Worker mode accepts exactly one valid IPv4 or IPv6 `x-reponpc-visitor-ip` from a loopback socket peer; otherwise it returns 400 `GATEWAY_IDENTITY_INVALID` before chat admission. Cloudflare mode ignores this header; aggregate ignores both Cloudflare headers. Trusted-proxy precedence at ingress and the existing configuration refusal conflict with the requested combined configuration and await owner decision.
+- The Worker strips cookies, authorization, CSRF, forwarded-for, connecting-IP, real-IP and visitor-IP headers; sets the visitor header only from the incoming connecting-IP; preserves origin, method, streaming request and response; validates the local port; forwards only GET, HEAD, POST and OPTIONS; and returns 502 on VPC fetch failure.
+- **Verification:** In-process tests and a Node run of the actual Worker file against a fake `VPC_SERVICE`. A real Workers VPC run is a dated, owner-approved check and has NOT been run.
+
+### AC-130: Cloudflare Workers settings and guide (ADR-101)
+
+- Both languages present three saved choices, with an immediate revision-checked save and null addresses on change, no redundant save, and switching disabled while running. Worker mode shows its URL and local port, controls, per-visitor protection and guide, not the Funnel port or command block.
+- The guide explains the account, Node.js, open-beta terms, tunnel, VPC Service, deployment, hostname separation, single public door, cleanup and official external guide. It shows the exact shipped Worker text and a Wrangler configuration containing the real port and Service ID placeholder. Browser accessibility and external deployment remain separate checks.
+
+### AC-131 - Owner-set chunk count and output default
+
+**Maps to:** FR-005/006/007, NFR-014, ADR-102.
+
+- **Given** the admin setting `chunk_count` (integer 1-20, default 20) in runtime data and a fixture index whose bundle policy has fewer final records,
+- **When** the owner saves a new value and the next question is asked without restarting or rebuilding,
+- **Then** that question uses exactly that many candidate chunks (packing still respects the token budget), the immutable bundle policy and indexing/analysis are unchanged, 0, 21, non-integers and booleans are rejected, and the value persists across a new database connection. `REPONPC_CHAT_MAX_OUTPUT_TOKENS` defaults to 8192, keeps its override and its 32768 maximum.
+- **Verification:** `tests/security/test_chat_tools.py`, `tests/integration/test_admin_chat_answer_settings_api.py`, `tests/contract/test_chat_limits.py`, `tests/contract/test_environment.py`.
+
+### AC-132 - Unanswerable questions end in the fixed refusal
+
+**Maps to:** FR-006/007/013, ADR-102; strengthens AC-007.
+
+- **Given** related evidence is present and the provider reports `insufficient_evidence=true`, even with segments and unrelated source ids attached,
+- **When** the answer is validated, for chunk counts 1, 8 and 20 with tools on and off,
+- **Then** the visitor receives the existing fixed no-match reply, `insufficient_evidence=true` and no citations. No keyword or topic list is used. The answer schema bounds `source_ids` to 8 and `segments` to 16 and the policy says so, so an over-cited answer is not rejected as a whole (the F3 `envelope_invalid.schema_length` failure).
+- **Verification:** `tests/security/test_chat_tools.py`; real-model refusal cases are rerun by the main agent.
+
+### AC-133 - Read-only tools never leave the index
+
+**Maps to:** FR-022, NFR-002/006, ADR-102.
+
+- **Given** the tool setting is on,
+- **When** the model asks `read_file` for a non-indexed path, `../../.env`, an absolute or Windows path, a case-changed path, a path of another project or an empty string, or `answer` with an unshown, duplicate, non-integer or over-count id,
+- **Then** the result is "not found" or a rejected invalid action, no file is read, the path is not logged, a read result never exceeds 12,000 characters, search adds at most 10 new chunks, no more than 3 search/read rounds and 2 invalid actions occur, and both limits and any selection-call provider error fall back to the normal retrieved chunks. An empty `answer` gives the fixed refusal. With tools off no selection call is made.
+- **Verification:** `tests/security/test_chat_tools.py`.
+
+### AC-134 - Every model call is recorded
+
+**Maps to:** FR-013, NFR-014, ADR-098/102.
+
+- **Given** a public chat request with tools on that makes three selection calls and one answer call,
+- **When** it completes,
+- **Then** four usage records reach the ADR-098 recording, each with its own reported tokens; tools off records one.
+- **Verification:** `tests/security/test_chat_tools.py`.
+
+### AC-135 - Settings are admin-only and plain-language
+
+**Maps to:** NFR-002/012, FR-047, ADR-102.
+
+- **Given** the admin page and the public API,
+- **When** the settings are read or written,
+- **Then** `GET`/`PUT /api/admin/chat-answer-settings` require the admin session and same origin (`PUT` also CSRF), bodies are strict, and no public endpoint returns them. The admin page offers the label for the number of data blocks per question with one sentence defining a data block and the cost of a higher number, and the read-only lookup switch with one sentence on the trade-off, in zh-TW and English with the same meaning.
+- **Verification:** `apps/web/src/features/admin/ChatAnswerPanel.test.tsx`, `tests/integration/test_admin_chat_answer_settings_api.py`.
