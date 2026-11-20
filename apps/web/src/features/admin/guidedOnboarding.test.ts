@@ -1,6 +1,7 @@
 import type { LocalizedText } from "./guidedOnboarding";
 import { describe, expect, it } from "vitest";
 import { LANGUAGES, chromeLocale } from "../../i18n/languages";
+import { chromeText } from "../../i18n/adminChrome";
 import { PROFILE_FIELDS } from "./profileTranslation";
 
 import {
@@ -464,7 +465,10 @@ describe("profile editing and confirmation", () => {
       expect(error).toBe(
         chromeLocale(tag) === "en"
           ? "Check the fields to translate. Source text must contain 1–2,000 characters. Your existing text is kept."
-          : "請檢查要翻譯的欄位；來源文字需為 1–2,000 個字元。原有內容仍保留。",
+          : chromeText(
+              tag,
+              "請檢查要翻譯的欄位；來源文字需為 1–2,000 個字元。原有內容仍保留。",
+            ),
       );
       expect(
         guidedErrorMessage(tag, "VALIDATION_ERROR", "repositories"),

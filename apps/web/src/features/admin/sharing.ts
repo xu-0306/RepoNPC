@@ -1,4 +1,5 @@
-import { chromeLocale, type LanguageTag } from "../../i18n/languages";
+import { copyFor } from "../../i18n/adminChrome";
+import { type LanguageTag } from "../../i18n/languages";
 export const CARD_FILENAME = "reponpc-card.gif";
 
 export function githubAccount(value: string): string | null {
@@ -73,7 +74,7 @@ export function verifiedPagesMarkdown(
     ) {
       return "";
     }
-    return `[![${chromeLocale(locale) === "zh-TW" ? "與我的 RepoNPC 對話" : "Chat with my RepoNPC"}](./${CARD_FILENAME})](<${url.href}>)`;
+    return `[![${copyFor(locale, "與我的 RepoNPC 對話", "Chat with my RepoNPC")}](./${CARD_FILENAME})](<${url.href}>)`;
   } catch {
     return "";
   }

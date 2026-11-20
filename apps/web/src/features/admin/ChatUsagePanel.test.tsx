@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -43,7 +44,7 @@ const view: ChatUsageView = {
 };
 
 function render(
-  locale: "zh-TW" | "en",
+  locale: "zh-TW" | "zh-CN" | "en",
   draft = draftFromSettings(view.settings),
   usageView = view,
 ) {
@@ -157,4 +158,8 @@ describe("chat usage settings", () => {
       }
     },
   );
+});
+
+it("sweeps Simplified, Traditional, and English admin chrome", () => {
+  expectAdminChrome(render);
 });

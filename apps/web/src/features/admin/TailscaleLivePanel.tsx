@@ -1,3 +1,4 @@
+import { adminTemplate, copyFor } from "../../i18n/adminChrome";
 import {
   cloneElement,
   useCallback,
@@ -141,16 +142,22 @@ export function TailscaleLivePanel({
   const guide = tailscaleGuide(status.state, locale);
   const instruction =
     status.state === "live" && !running
-      ? zh
-        ? "Funnel 已開啟，但訪客連線已停止。按「開啟即時聊天」重新啟動。"
-        : "Funnel is on, but the visitor connection is stopped. Select Turn on live chat to start it again."
+      ? copyFor(
+          locale,
+          "Funnel 已開啟，但訪客連線已停止。按「開啟即時聊天」重新啟動。",
+          "Funnel is on, but the visitor connection is stopped. Select Turn on live chat to start it again.",
+        )
       : guide.text;
   const needsPages = zh
-    ? `請先在${sectionRef(locale, "pages")}儲存 Pages 網址，再開啟即時聊天。`
+    ? adminTemplate(
+        locale,
+      )`請先在${sectionRef(locale, "pages")}儲存 Pages 網址，再開啟即時聊天。`
     : `Save your Pages URL in ${sectionRef(locale, "pages")} before you turn on live chat.`;
 
   const needsPrepared = zh
-    ? `請先在${sectionRef(locale, "prepare")}準備好 NPC，再開啟即時聊天。`
+    ? adminTemplate(
+        locale,
+      )`請先在${sectionRef(locale, "prepare")}準備好 NPC，再開啟即時聊天。`
     : `Prepare the NPC in ${sectionRef(locale, "prepare")} before you turn on live chat.`;
 
   return (
@@ -158,12 +165,8 @@ export function TailscaleLivePanel({
       <div className="px-panel px-panel--inset">
         <p role="status">
           {status.state === "live"
-            ? zh
-              ? "即時聊天：已開啟。"
-              : "Live chat: on."
-            : zh
-              ? "即時聊天：未開啟。"
-              : "Live chat: off."}
+            ? copyFor(locale, "即時聊天：已開啟。", "Live chat: on.")
+            : copyFor(locale, "即時聊天：未開啟。", "Live chat: off.")}
           {status.state === "live" &&
             status.funnel_url &&
             ` ${status.funnel_url}`}
@@ -211,7 +214,7 @@ export function TailscaleLivePanel({
               }
               onClick={() => void act("start")}
             >
-              {zh ? "開啟即時聊天" : "Turn on live chat"}
+              {copyFor(locale, "開啟即時聊天", "Turn on live chat")}
             </button>
           )}
           {canStop && (
@@ -222,7 +225,7 @@ export function TailscaleLivePanel({
               disabled={!gateway || pending}
               onClick={() => void act("stop")}
             >
-              {zh ? "關閉即時聊天" : "Turn off live chat"}
+              {copyFor(locale, "關閉即時聊天", "Turn off live chat")}
             </button>
           )}
           <button
@@ -236,7 +239,7 @@ export function TailscaleLivePanel({
               void refresh();
             }}
           >
-            {zh ? "重新檢查" : "Check again"}
+            {copyFor(locale, "重新檢查", "Check again")}
           </button>
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { chromeLocale } from "../../i18n/languages";
+import { adminCopy } from "../../i18n/adminChrome";
 import { useEffect, useState, type CSSProperties } from "react";
 
 import type { LanguageTag as Locale } from "../../i18n/languages";
@@ -47,7 +47,7 @@ export function OnboardingStepper({ copy, locale, state }: Props) {
     return () => media.removeEventListener("change", update);
   }, []);
   if (current < 0) return null;
-  const labels = COPY[chromeLocale(locale)];
+  const labels = adminCopy(locale, COPY);
   const routeLabel = state.route === "manual" ? labels.manual : labels.ai;
 
   return (

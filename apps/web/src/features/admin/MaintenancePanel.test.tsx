@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -338,4 +339,8 @@ describe("MaintenancePanel", () => {
     );
     expectAssociatedReferences(markup);
   });
+});
+
+it("sweeps Simplified, Traditional, and English admin chrome", () => {
+  expectAdminChrome((locale) => render({ locale }));
 });

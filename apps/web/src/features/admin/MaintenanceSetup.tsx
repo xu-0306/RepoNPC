@@ -1,4 +1,4 @@
-import { chromeLocale } from "../../i18n/languages";
+import { adminCopy } from "../../i18n/adminChrome";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LanguageTag as Locale } from "../../i18n/languages";
 import {
@@ -122,7 +122,7 @@ function errorCode(error: unknown): string {
 }
 
 function failureMessage(locale: Locale, error: unknown): string {
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   switch (errorCode(error)) {
     case "MAINTENANCE_BUSY":
     case "RESTORE_WORK_PENDING":
@@ -212,7 +212,7 @@ export function MaintenanceSetup({
   locale,
   sendRequest,
 }: MaintenanceSetupProps) {
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   const [status, setStatus] = useState<MaintenanceStatus | null>(null);
   const [restorePreview, setRestorePreview] =
     useState<MaintenanceRestorePreview | null>(null);
@@ -261,7 +261,7 @@ export function MaintenanceSetup({
           restorationAccepted.current = true;
           setRestorePreview(null);
           setStatus(null);
-          setError(COPY[chromeLocale(locale)].uncertain);
+          setError(adminCopy(locale, COPY).uncertain);
         } else {
           if (errorCode(caught) === "RESTORE_PREVIEW_EXPIRED")
             setRestorePreview(null);

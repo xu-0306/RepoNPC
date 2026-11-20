@@ -85,7 +85,11 @@ it.each(LANGUAGES)(
     const view = Router();
     expect(view.props.children.props.locale).toBe(tag);
     expect(renderToStaticMarkup(view.props.fallback)).toContain(
-      chromeLocale(tag) === "en" ? "Loading admin…" : "正在載入管理介面…",
+      chromeLocale(tag) === "en"
+        ? "Loading admin…"
+        : tag === "zh-CN"
+          ? "正在加载管理接口…"
+          : "正在載入管理介面…",
     );
   },
 );

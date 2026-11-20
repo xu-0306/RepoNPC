@@ -1,3 +1,4 @@
+import { adminTemplate, chromeText, copyFor } from "../../i18n/adminChrome";
 import { chromeLocale } from "../../i18n/languages";
 import { useEffect, useMemo, useState } from "react";
 
@@ -30,8 +31,8 @@ export type AnalysisSelectionView = {
 function analysisConfirmLabel(locale: Locale, returning = false) {
   return chromeLocale(locale) === "zh-TW"
     ? returning
-      ? "完成設定並返回準備 NPC"
-      : "確認並前往選擇專案"
+      ? chromeText(locale, "完成設定並返回準備 NPC")
+      : chromeText(locale, "確認並前往選擇專案")
     : returning
       ? "Finish setup and return to prepare NPC"
       : "Confirm and choose projects";
@@ -160,45 +161,59 @@ export function AnalysisSelectionPanel({
     return `${profile.model_id}${service ? ` · ${service}` : ""}${peers.length > 1 ? ` · ${profile.profile_id.slice(-6)}` : ""}`;
   }
   const unavailableReason = value?.reason.includes("REVISION_STALE")
-    ? chinese
-      ? "服務設定已變更。請編輯對應模型並儲存，再測試及重新確認選用。"
-      : "A service changed. Edit and save its model settings, test again, then confirm your selection."
+    ? copyFor(
+        locale,
+        "服務設定已變更。請編輯對應模型並儲存，再測試及重新確認選用。",
+        "A service changed. Edit and save its model settings, test again, then confirm your selection.",
+      )
     : value?.reason.includes("NOT_READY")
-      ? chinese
-        ? "有模型尚未通過測試，請先在模型卡片上測試。"
-        : "A model has not passed testing. Test it on its model card first."
+      ? copyFor(
+          locale,
+          "有模型尚未通過測試，請先在模型卡片上測試。",
+          "A model has not passed testing. Test it on its model card first.",
+        )
       : value?.reason === "MODEL_CONNECTION_UNAVAILABLE"
-        ? chinese
-          ? "模型使用的服務目前無法讀取。請檢查服務設定，或重新新增服務及模型。"
-          : "A model's service is unavailable. Check its settings, or add the service and model again."
+        ? copyFor(
+            locale,
+            "模型使用的服務目前無法讀取。請檢查服務設定，或重新新增服務及模型。",
+            "A model's service is unavailable. Check its settings, or add the service and model again.",
+          )
         : readyChat.length > 0 && readyEmbedding.length > 0
           ? chinese
-            ? `兩種模型都已可用，請分別選擇並按「${confirmLabel}」。`
+            ? adminTemplate(
+                locale,
+              )`兩種模型都已可用，請分別選擇並按「${confirmLabel}」。`
             : `Both model types are available. Select one of each, then choose “${confirmLabel}”.`
-          : chinese
-            ? "請先新增並測試兩種模型，再分別選擇並確認。"
-            : "Add and test both types of model, then select and confirm them.";
+          : copyFor(
+              locale,
+              "請先新增並測試兩種模型，再分別選擇並確認。",
+              "Add and test both types of model, then select and confirm them.",
+            );
   return (
     <section
       aria-labelledby="analysis-model-selection-heading"
       className="model-selection model-panel"
     >
       <h3 className="visually-hidden" id="analysis-model-selection-heading">
-        {chinese ? "選擇用於分析的模型" : "Choose models for analysis"}
+        {copyFor(locale, "選擇用於分析的模型", "Choose models for analysis")}
       </h3>
       <details className="model-selection__info px-info">
         <summary>
           <span aria-hidden="true">ⓘ</span>{" "}
-          {chinese ? "分析說明" : "About analysis"}
+          {copyFor(locale, "分析說明", "About analysis")}
         </summary>
         <p>
-          {chinese
-            ? "分析會使用兩個已測試的模型；不會變更網站目前使用的公開模型或索引。"
-            : "Analysis uses two tested models. This does not change the public website model or index."}
+          {copyFor(
+            locale,
+            "分析會使用兩個已測試的模型；不會變更網站目前使用的公開模型或索引。",
+            "Analysis uses two tested models. This does not change the public website model or index.",
+          )}
         </p>
       </details>
       <label htmlFor="analysis-chat-profile">
-        <span>{chinese ? "分析與回答模型" : "Analysis and answer model"}</span>
+        <span>
+          {copyFor(locale, "分析與回答模型", "Analysis and answer model")}
+        </span>
         <select
           disabled={pending}
           id="analysis-chat-profile"
@@ -208,8 +223,8 @@ export function AnalysisSelectionPanel({
           <option value="">
             {chinese
               ? readyChat.length
-                ? "選擇回答模型"
-                : "請先新增並測試回答模型"
+                ? chromeText(locale, "選擇回答模型")
+                : chromeText(locale, "請先新增並測試回答模型")
               : readyChat.length
                 ? "Select an answer model"
                 : "Add and test an answer model first"}
@@ -222,7 +237,7 @@ export function AnalysisSelectionPanel({
         </select>
       </label>
       <label htmlFor="analysis-embedding-profile">
-        <span>{chinese ? "資料查找模型" : "Content finder"}</span>
+        <span>{copyFor(locale, "資料查找模型", "Content finder")}</span>
         <select
           disabled={pending}
           id="analysis-embedding-profile"
@@ -232,8 +247,8 @@ export function AnalysisSelectionPanel({
           <option value="">
             {chinese
               ? readyEmbedding.length
-                ? "選擇資料查找模型"
-                : "請先新增並測試資料查找模型"
+                ? chromeText(locale, "選擇資料查找模型")
+                : chromeText(locale, "請先新增並測試資料查找模型")
               : readyEmbedding.length
                 ? "Select a content finder"
                 : "Add and test a content finder first"}
@@ -266,12 +281,16 @@ export function AnalysisSelectionPanel({
         {error ||
           (changed && (chatProfileId || embeddingProfileId)
             ? chinese
-              ? `選擇尚未確認。按「${confirmLabel}」後才會套用。`
+              ? adminTemplate(
+                  locale,
+                )`選擇尚未確認。按「${confirmLabel}」後才會套用。`
               : `Your selection is not confirmed. Changes apply only after you choose “${confirmLabel}”.`
             : value?.eligible && !changed && chatProfileId && embeddingProfileId
-              ? chinese
-                ? "兩個模型已選用，可開始分析。"
-                : "Both models are selected and ready for analysis."
+              ? copyFor(
+                  locale,
+                  "兩個模型已選用，可開始分析。",
+                  "Both models are selected and ready for analysis.",
+                )
               : unavailableReason)}
       </p>
     </section>

@@ -1754,3 +1754,32 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **When** a project hits `PROVIDER_TIMEOUT`, `MODEL_UNAVAILABLE`, `PROVIDER_OUTPUT_SCHEMA_INVALID`, a network failure without a response, or `PROVIDER_ERROR` without the output-limit or context-overflow reason,
 - **Then** the batch retries the same project after 2 seconds and, if eligible again, after 5 seconds, for at most three sequential attempts. Progress shows the retry number and no error alert while retrying. On the final failure or any non-retryable error the existing alert appears and the batch stops. Invalidation or abort stops the batch and cancels the wait. The single-project button retains one attempt.
 - **Verification:** fake-timer request integration and server-rendered progress tests.
+
+### AC-137 - Simplified Chinese admin interface
+
+**Maps to:** FR-022, FR-054, FR-055, NFR-009, ADR-103.
+
+- **Given** the Simplified Chinese admin language is active,
+- **Then** all built-in admin text and accessibility labels use Simplified Chinese derived from the Traditional copy. Server-rendered checks cover visible text, `aria-label`, `title`, `placeholder`, and `alt` and exercise the Traditional and English controls.
+
+### AC-138 - Browser converter parity
+
+**Maps to:** FR-054, FR-055, ADR-103.
+
+- **Then** the bundled converter matches Python `tw2sp` for every extracted admin literal and interpolation segment in the reproducible fixture. The dedicated visitor build excludes the converter.
+
+### AC-139 - Authored and sourced text stays intact
+
+**Maps to:** FR-054, FR-055, NFR-001, ADR-103.
+
+- **Then** switching admin chrome preserves owner and model text, repository metadata, form values, identifiers, URLs, and language endonyms, including when interpolated into a translated label. Tests use Traditional-only fixture characters to detect unwanted conversion.
+
+| Requirement | Acceptance criteria |
+| ----------- | ------------------- |
+| FR-022      | AC-137              |
+| FR-028      | AC-136              |
+| FR-054      | AC-137–AC-139       |
+| FR-055      | AC-137–AC-139       |
+| NFR-001     | AC-139              |
+| NFR-003     | AC-136              |
+| NFR-009     | AC-136, AC-137      |

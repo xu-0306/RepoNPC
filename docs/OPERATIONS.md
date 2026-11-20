@@ -771,6 +771,8 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 ## Site languages upgrade (0.5.0, ADR-079)
 
+- ADR-103 / 0.5.13: rebuild the web bundle to include the pinned browser converter and its dictionaries. Admin display conversion uses bundled data and needs no network at runtime.
+
 - The runtime database moves from migration 37 to 38 (the `faq_entries.locale` CHECK is removed; rows and `UNIQUE(locale, question_key)` are kept). Back up through the protected workflow first. The migration and the new bundle versions (`public/profile.json` schema 2, `index.sqlite` index schema 2) are forward-only: an older application rejects version 2 bundles, so downgrading after building one is unsupported. Existing version 1 bundles stay activatable and are never rewritten; the last known-good bundle rule is unchanged.
 - New pinned dependency `opencc-python-reimplemented==0.1.7` (in `uv.lock`; the Windows build includes its dictionary data and notice). Rebuild the environment or image after pulling; no network access is needed at run time.
 - The site language set is chosen in the owner flow (one to four registry languages). Changing it later regenerates profile text for added languages and asks before dropping text of removed ones; build and export again afterwards. The Spanish chat safety data is a draft awaiting review by a Spanish speaker (see `SECURITY.md` section 24).

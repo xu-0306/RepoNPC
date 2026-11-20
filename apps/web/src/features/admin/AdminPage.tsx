@@ -1,3 +1,4 @@
+import { adminCopy, adminTemplate, copyFor } from "../../i18n/adminChrome";
 import {
   requestContributionSuggestion,
   requestOnboardingDraft,
@@ -296,7 +297,7 @@ type ModelConnectionScope = "advanced" | "chat" | "embedding";
 
 interface ModelConnectionFeedback {
   scope: ModelConnectionScope;
-  message: string;
+  message: (locale: Locale) => string;
   code?: string;
 }
 
@@ -439,10 +440,6 @@ export function contributionSuggestionBody(
     identifiers.add(claim.id);
   }
   return value as unknown as ContributionSuggestionBody;
-}
-
-function copyFor(locale: Locale, chinese: string, english: string): string {
-  return chromeLocale(locale) === "zh-TW" ? chinese : english;
 }
 
 export function takeLocalLaunchGrant(
@@ -1298,20 +1295,26 @@ export function AdminPage({
   const [embeddingProfilesLoading, setEmbeddingProfilesLoading] =
     useState(false);
   const [modelConnectionsLoading, setModelConnectionsLoading] = useState(false);
-  const [chatProfilesNotice, setChatProfilesNotice] = useState("");
-  const [embeddingProfilesNotice, setEmbeddingProfilesNotice] = useState("");
+  const [chatProfilesNotice, setChatProfilesNotice] = useState<{
+    format: (locale: Locale) => string;
+  } | null>(null);
+  const [embeddingProfilesNotice, setEmbeddingProfilesNotice] = useState<{
+    format: (locale: Locale) => string;
+  } | null>(null);
   const [modelConnectionsNotice, setModelConnectionsNotice] =
     useState<ModelConnectionFeedback | null>(null);
   const [serviceSaveNotice, setServiceSaveNotice] = useState<{
     id: number;
-    message: string;
+    message: (locale: Locale) => string;
   } | null>(null);
   const serviceSaveSequence = useRef(0);
   const [chatProbeId, setChatProbeId] = useState<string | null>(null);
   const [embeddingProbeId, setEmbeddingProbeId] = useState<string | null>(null);
   const [embeddingProfilesPending, setEmbeddingProfilesPending] =
     useState(false);
-  const [embeddingProfilesError, setEmbeddingProfilesError] = useState("");
+  const [embeddingProfilesError, setEmbeddingProfilesError] = useState<{
+    format: (locale: Locale) => string;
+  } | null>(null);
   const [modelConnectionsPending, setModelConnectionsPending] = useState(false);
   const [modelConnectionsError, setModelConnectionsError] =
     useState<ModelConnectionFeedback | null>(null);
@@ -1320,12 +1323,16 @@ export function AdminPage({
     null,
   );
   const [chatProfilesPending, setChatProfilesPending] = useState(false);
-  const [chatProfilesError, setChatProfilesError] = useState("");
+  const [chatProfilesError, setChatProfilesError] = useState<{
+    format: (locale: Locale) => string;
+  } | null>(null);
   const [analysisSelection, setAnalysisSelection] =
     useState<AnalysisSelectionView | null>(null);
   const [analysisSelectionPending, setAnalysisSelectionPending] =
     useState(false);
-  const [analysisSelectionError, setAnalysisSelectionError] = useState("");
+  const [analysisSelectionError, setAnalysisSelectionError] = useState<{
+    format: (locale: Locale) => string;
+  } | null>(null);
   const [snippet, setSnippet] = useState<SnippetBody | null>(null);
   const [busy, setBusy] = useState(false);
   const [adminErrors, dispatchAdminError] = useReducer(
@@ -1725,7 +1732,7 @@ export function AdminPage({
 
   const refreshEmbeddingProfiles = useCallback(async () => {
     setEmbeddingProfilesLoading(true);
-    setEmbeddingProfilesNotice("");
+    setEmbeddingProfilesNotice(null);
     try {
       await modelRequests.current.embedding.read(
         async () => {
@@ -1745,17 +1752,18 @@ export function AdminPage({
         },
       );
     } catch {
-      setEmbeddingProfilesNotice(
-        copyFor(
-          locale,
-          "清單更新失敗，已完成的操作仍然保留。請按「重新整理」再讀取。",
-          "The list could not refresh, but RepoNPC keeps completed changes. Select Refresh to reload the list.",
-        ),
-      );
+      setEmbeddingProfilesNotice({
+        format: (locale) =>
+          copyFor(
+            locale,
+            "清單更新失敗，已完成的操作仍然保留。請按「重新整理」再讀取。",
+            "The list could not refresh, but RepoNPC keeps completed changes. Select Refresh to reload the list.",
+          ),
+      });
     } finally {
       setEmbeddingProfilesLoading(false);
     }
-  }, [locale, request]);
+  }, [request]);
 
   const refreshModelConnections = useCallback(
     async (scope: ModelConnectionScope = "chat") => {
@@ -1772,22 +1780,23 @@ export function AdminPage({
       } catch {
         setModelConnectionsNotice({
           scope,
-          message: copyFor(
-            locale,
-            "服務清單更新失敗，已完成的操作仍然保留。請按「重新整理」再讀取。",
-            "The service list could not refresh, but RepoNPC keeps completed changes. Select Refresh to reload the list.",
-          ),
+          message: (locale) =>
+            copyFor(
+              locale,
+              "服務清單更新失敗，已完成的操作仍然保留。請按「重新整理」再讀取。",
+              "The service list could not refresh, but RepoNPC keeps completed changes. Select Refresh to reload the list.",
+            ),
         });
       } finally {
         setModelConnectionsLoading(false);
       }
     },
-    [locale, request],
+    [request],
   );
 
   const refreshChatProfiles = useCallback(async () => {
     setChatProfilesLoading(true);
-    setChatProfilesNotice("");
+    setChatProfilesNotice(null);
     try {
       await modelRequests.current.chat.read(
         () =>
@@ -1795,17 +1804,18 @@ export function AdminPage({
         (value) => setChatProfiles(value.profiles),
       );
     } catch {
-      setChatProfilesNotice(
-        copyFor(
-          locale,
-          "清單更新失敗，已完成的操作仍然保留。請按「重新整理」再讀取。",
-          "The list could not refresh, but RepoNPC keeps completed changes. Select Refresh to reload the list.",
-        ),
-      );
+      setChatProfilesNotice({
+        format: (locale) =>
+          copyFor(
+            locale,
+            "清單更新失敗，已完成的操作仍然保留。請按「重新整理」再讀取。",
+            "The list could not refresh, but RepoNPC keeps completed changes. Select Refresh to reload the list.",
+          ),
+      });
     } finally {
       setChatProfilesLoading(false);
     }
-  }, [locale, request]);
+  }, [request]);
 
   async function loadInstalledModels(connectionId: string) {
     const connection = modelConnections.find(
@@ -1849,7 +1859,7 @@ export function AdminPage({
         () => request<AnalysisSelectionView>("/api/admin/analysis-selection"),
         (value) => {
           setAnalysisSelection(value);
-          setAnalysisSelectionError("");
+          setAnalysisSelectionError(null);
           setGuidedState((current) =>
             guidedOnboardingReducer(current, {
               type: "SET_MODELS_CONFIGURED",
@@ -1860,13 +1870,14 @@ export function AdminPage({
       );
     } catch {
       setAnalysisSelection(null);
-      setAnalysisSelectionError(
-        copyFor(
-          locale,
-          "無法讀取分析模型狀態。請再次檢查狀態後繼續。",
-          "RepoNPC could not load analysis model status. Check status again to continue.",
-        ),
-      );
+      setAnalysisSelectionError({
+        format: (locale) =>
+          copyFor(
+            locale,
+            "無法讀取分析模型狀態。請再次檢查狀態後繼續。",
+            "RepoNPC could not load analysis model status. Check status again to continue.",
+          ),
+      });
       setGuidedState((current) =>
         guidedOnboardingReducer(current, {
           type: "SET_MODELS_CONFIGURED",
@@ -1876,7 +1887,7 @@ export function AdminPage({
     } finally {
       setAnalysisSelectionPending(false);
     }
-  }, [locale, request]);
+  }, [request]);
 
   async function selectAnalysisModels(
     chatProfileId: string,
@@ -1884,7 +1895,7 @@ export function AdminPage({
     generation: number,
   ) {
     setAnalysisSelectionPending(true);
-    setAnalysisSelectionError("");
+    setAnalysisSelectionError(null);
     try {
       await modelRequests.current.selection.mutate(
         () =>
@@ -1909,19 +1920,20 @@ export function AdminPage({
       );
     } catch (error) {
       await refreshAnalysisSelection();
-      setAnalysisSelectionError(
-        error instanceof Error && error.message.includes("STALE")
-          ? copyFor(
-              locale,
-              "模型或服務設定已變更，請依目前狀態重新選擇並確認。",
-              "Model or service settings changed. Review the current status, then select and confirm again.",
-            )
-          : copyFor(
-              locale,
-              "未能確認操作回應，已嘗試重新讀取目前狀態。請查看模型卡片；若仍無法選用，請確認連線後重試。",
-              "The operation response could not be confirmed. We tried to reload the current status. Check the model cards and your connection before retrying.",
-            ),
-      );
+      setAnalysisSelectionError({
+        format: (locale) =>
+          error instanceof Error && error.message.includes("STALE")
+            ? copyFor(
+                locale,
+                "模型或服務設定已變更，請依目前狀態重新選擇並確認。",
+                "Model or service settings changed. Review the current status, then select and confirm again.",
+              )
+            : copyFor(
+                locale,
+                "未能確認操作回應，已嘗試重新讀取目前狀態。請查看模型卡片；若仍無法選用，請確認連線後重試。",
+                "The operation response could not be confirmed. We tried to reload the current status. Check the model cards and your connection before retrying.",
+              ),
+      });
     } finally {
       setAnalysisSelectionPending(false);
     }
@@ -2364,7 +2376,7 @@ export function AdminPage({
     profileId?: string,
   ) {
     setEmbeddingProfilesPending(true);
-    setEmbeddingProfilesError("");
+    setEmbeddingProfilesError(null);
     try {
       await modelRequests.current.embedding.mutate(
         () =>
@@ -2378,7 +2390,9 @@ export function AdminPage({
       await refreshEmbeddingProfiles();
       await refreshAnalysisSelection();
     } catch (error) {
-      setEmbeddingProfilesError(embeddingProfileErrorMessage(locale, error));
+      setEmbeddingProfilesError({
+        format: (locale) => embeddingProfileErrorMessage(locale, error),
+      });
     } finally {
       setEmbeddingProfilesPending(false);
     }
@@ -2410,9 +2424,10 @@ export function AdminPage({
       );
       setServiceSaveNotice({
         id: ++serviceSaveSequence.current,
-        message: connectionId
-          ? copyFor(locale, "服務已更新", "Service updated")
-          : copyFor(locale, "服務已儲存", "Service saved"),
+        message: (locale) =>
+          connectionId
+            ? copyFor(locale, "服務已更新", "Service updated")
+            : copyFor(locale, "服務已儲存", "Service saved"),
       });
       await refreshAfterModelConnectionSave(Boolean(connectionId), {
         connections: () => refreshModelConnections(scope),
@@ -2423,7 +2438,7 @@ export function AdminPage({
     } catch (error) {
       setModelConnectionsError({
         scope,
-        message: modelConnectionErrorMessage(locale, error),
+        message: (locale) => modelConnectionErrorMessage(locale, error),
         code: error instanceof Error ? error.message : "REQUEST_FAILED",
       });
     } finally {
@@ -2468,7 +2483,7 @@ export function AdminPage({
     } catch (error) {
       setModelConnectionsError({
         scope,
-        message: modelConnectionErrorMessage(locale, error),
+        message: (locale) => modelConnectionErrorMessage(locale, error),
         code: error instanceof Error ? error.message : "REQUEST_FAILED",
       });
     } finally {
@@ -2478,7 +2493,7 @@ export function AdminPage({
 
   async function saveChatProfile(draft: ChatProfileDraft, profileId?: string) {
     setChatProfilesPending(true);
-    setChatProfilesError("");
+    setChatProfilesError(null);
     try {
       await modelRequests.current.chat.mutate(
         () =>
@@ -2492,7 +2507,9 @@ export function AdminPage({
       await refreshChatProfiles();
       await refreshAnalysisSelection();
     } catch (error) {
-      setChatProfilesError(chatProfileErrorMessage(locale, error));
+      setChatProfilesError({
+        format: (locale) => chatProfileErrorMessage(locale, error),
+      });
     } finally {
       setChatProfilesPending(false);
     }
@@ -2509,7 +2526,7 @@ export function AdminPage({
     action: "probe" | "activate" | "delete",
   ) {
     setChatProfilesPending(true);
-    setChatProfilesError("");
+    setChatProfilesError(null);
     setChatProbeId(action === "probe" ? profileId : null);
     try {
       await modelRequests.current.chat.mutate(
@@ -2535,7 +2552,9 @@ export function AdminPage({
       await refreshChatProfiles();
       await refreshAnalysisSelection();
     } catch (error) {
-      setChatProfilesError(chatProfileErrorMessage(locale, error));
+      setChatProfilesError({
+        format: (locale) => chatProfileErrorMessage(locale, error),
+      });
     } finally {
       setChatProfilesPending(false);
       setChatProbeId(null);
@@ -2547,7 +2566,7 @@ export function AdminPage({
     action: "probe" | "activate" | "delete",
   ) {
     setEmbeddingProfilesPending(true);
-    setEmbeddingProfilesError("");
+    setEmbeddingProfilesError(null);
     setEmbeddingProbeId(action === "probe" ? profileId : null);
     try {
       await modelRequests.current.embedding.mutate(
@@ -2567,7 +2586,9 @@ export function AdminPage({
       await refreshEmbeddingProfiles();
       await refreshAnalysisSelection();
     } catch (error) {
-      setEmbeddingProfilesError(embeddingProfileErrorMessage(locale, error));
+      setEmbeddingProfilesError({
+        format: (locale) => embeddingProfileErrorMessage(locale, error),
+      });
     } finally {
       setEmbeddingProfilesPending(false);
       setEmbeddingProbeId(null);
@@ -2579,7 +2600,7 @@ export function AdminPage({
     action: "pull" | "delete",
   ) {
     setEmbeddingProfilesPending(true);
-    setEmbeddingProfilesError("");
+    setEmbeddingProfilesError(null);
     try {
       const profile = embeddingProfiles.find(
         (candidate) => candidate.profile_id === profileId,
@@ -2595,7 +2616,9 @@ export function AdminPage({
       });
       await refreshEmbeddingProfiles();
     } catch (error) {
-      setEmbeddingProfilesError(embeddingProfileErrorMessage(locale, error));
+      setEmbeddingProfilesError({
+        format: (locale) => embeddingProfileErrorMessage(locale, error),
+      });
     } finally {
       setEmbeddingProfilesPending(false);
     }
@@ -3007,18 +3030,18 @@ export function AdminPage({
       }
       const frozen = source.analysis_model_pair;
       const confirmed = await confirm({
-        title:
-          chromeLocale(locale) === "zh-TW"
-            ? "以目前模型重新分析？"
-            : "Reanalyze with the current models?",
+        title: copyFor(
+          locale,
+          "以目前模型重新分析？",
+          "Reanalyze with the current models?",
+        ),
         description: analysisModelConfirmationMessage(
           locale,
           item.commit_sha,
           frozen,
           analysisSelection.selection,
         ),
-        confirmLabel:
-          chromeLocale(locale) === "zh-TW" ? "重新分析" : "Reanalyze",
+        confirmLabel: copyFor(locale, "重新分析", "Reanalyze"),
       });
       if (!confirmed) {
         batchMutationPending.current = false;
@@ -3567,7 +3590,7 @@ export function AdminPage({
     setStatus(null);
     setAnalysisSelection(null);
     setAnalysisSelectionPending(false);
-    setAnalysisSelectionError("");
+    setAnalysisSelectionError(null);
     setSnippet(null);
     dispatchAdminError({ type: "CLEAR_ALL_ERRORS" });
     setBaseConfig(null);
@@ -3676,7 +3699,7 @@ export function AdminPage({
           )
         }
         connections={modelConnections}
-        error={scopedError?.message ?? ""}
+        error={scopedError?.message(locale) ?? ""}
         errorCode={scopedError?.code}
         locale={locale}
         managementActions={managementActions}
@@ -3692,7 +3715,7 @@ export function AdminPage({
           void updateModelConnection(connectionId, value, scope)
         }
         pending={modelConnectionsPending || modelConnectionsLoading}
-        notice={scopedNotice?.message}
+        notice={scopedNotice?.message(locale)}
         purpose={purpose}
       />
     );
@@ -3701,7 +3724,7 @@ export function AdminPage({
     <ChatProfilePanel
       catalogChoice={catalogChoice}
       connections={connectionsForPurpose("chat")}
-      error={chatProfilesError}
+      error={chatProfilesError?.format(locale) ?? ""}
       locale={locale}
       managementActions={managementActions}
       onActivate={(profileId) => void actOnChatProfile(profileId, "activate")}
@@ -3714,7 +3737,7 @@ export function AdminPage({
       onRefresh={() => void refreshChatProfiles()}
       pending={chatProfilesPending || chatProfilesLoading}
       pendingProfileId={chatProbeId}
-      notice={chatProfilesNotice}
+      notice={chatProfilesNotice?.format(locale) ?? ""}
       profiles={chatProfiles}
     />
   );
@@ -3722,7 +3745,7 @@ export function AdminPage({
     <EmbeddingProfilePanel
       catalog={embeddingModelCatalog}
       connections={connectionsForPurpose("embedding")}
-      error={embeddingProfilesError}
+      error={embeddingProfilesError?.format(locale) ?? ""}
       installedModels={[]}
       installedState={installedState}
       onLoadInstalled={(connectionId) => void loadInstalledModels(connectionId)}
@@ -3746,7 +3769,7 @@ export function AdminPage({
       onRefresh={() => void refreshEmbeddingProfiles()}
       pending={embeddingProfilesPending || embeddingProfilesLoading}
       pendingProfileId={embeddingProbeId}
-      notice={embeddingProfilesNotice}
+      notice={embeddingProfilesNotice?.format(locale) ?? ""}
       profiles={embeddingProfiles}
     />
   );
@@ -3830,7 +3853,9 @@ export function AdminPage({
       connection:
         displayedEmbedding?.provider === "builtin_onnx"
           ? chromeLocale(locale) === "zh-TW"
-            ? `這台主機（${displayedEmbedding.compute_device === "gpu" ? "GPU" : "CPU"}）`
+            ? adminTemplate(
+                locale,
+              )`這台主機（${displayedEmbedding.compute_device === "gpu" ? "GPU" : "CPU"}）`
             : `This host (${displayedEmbedding.compute_device === "gpu" ? "GPU" : "CPU"})`
           : connectionName(displayedEmbedding?.connection_reference),
       provider: displayedEmbedding?.provider ?? null,
@@ -3870,7 +3895,7 @@ export function AdminPage({
           connections={modelConnections}
           chatProfiles={chatProfiles}
           embeddingProfiles={embeddingProfiles}
-          error={analysisSelectionError}
+          error={analysisSelectionError?.format(locale) ?? ""}
           locale={locale}
           onSelect={(chatId, embeddingId, generation) =>
             void selectAnalysisModels(chatId, embeddingId, generation)
@@ -3903,7 +3928,7 @@ export function AdminPage({
         questRail={
           workspaceMode === "publish" ? null : (
             <OnboardingStepper
-              copy={GUIDED_PROGRESS_COPY[chromeLocale(locale)]}
+              copy={adminCopy(locale, GUIDED_PROGRESS_COPY)}
               locale={locale}
               state={guidedState}
             />
@@ -4197,7 +4222,7 @@ export function AdminPage({
       {serviceSaveNotice && (
         <TransientNotice
           key={serviceSaveNotice.id}
-          message={serviceSaveNotice.message}
+          message={serviceSaveNotice.message(locale)}
         />
       )}
       {confirmDialog}

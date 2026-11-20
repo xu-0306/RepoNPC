@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -64,6 +65,14 @@ describe("AdminWorkspace", () => {
     ({ tag }) => {
       const markup = renderToStaticMarkup(
         <AdminWorkspace {...props({ locale: tag, onLocaleChange: vi.fn() })} />,
+      );
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <AdminWorkspace
+            {...props({ locale: tag, onLocaleChange: vi.fn() })}
+            locale={chromeLocale}
+          />,
+        ),
       );
       const group = markup.match(
         /<div\b(?=[^>]*class="admin-workspace__locale")(?=[^>]*role="group")(?=[^>]*aria-label="[^"]+")[^>]*>(.*?)<\/div>/,

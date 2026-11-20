@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import {
   Children,
   isValidElement,
@@ -47,6 +48,11 @@ describe("Verified Pages README route", () => {
     (locale) => {
       const input = props(locale, null);
       const html = renderToStaticMarkup(<GitHubShareGuide {...input} />);
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <GitHubShareGuide {...input} locale={chromeLocale} />,
+        ),
+      );
       const preview = html.match(
         /<button[^>]*>[^<]*(?:預覽 README 內容|Preview README content)<\/button>/,
       )![0];

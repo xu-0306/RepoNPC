@@ -1,4 +1,4 @@
-import { chromeLocale } from "../../i18n/languages";
+import { adminCopy, copyFor } from "../../i18n/adminChrome";
 import type { AdminLocale } from "./AdminWorkspace";
 import {
   visitorGatewayErrorMessage,
@@ -88,12 +88,11 @@ const INSTRUCTIONS: Record<TailscaleState, { "zh-TW": string; en: string }> = {
 };
 
 export function tailscaleGuide(state: TailscaleState, locale: AdminLocale) {
-  const language = chromeLocale(locale);
   let link: { href: string; label: string } | null = null;
   if (state === "not_installed" || state === "unsupported_version") {
     link = {
       href: "https://tailscale.com/download",
-      label: language === "zh-TW" ? "下載 Tailscale" : "Download Tailscale",
+      label: copyFor(locale, "下載 Tailscale", "Download Tailscale"),
     };
   } else if (state === "https_disabled" || state === "funnel_not_allowed") {
     link = {
@@ -101,26 +100,29 @@ export function tailscaleGuide(state: TailscaleState, locale: AdminLocale) {
         state === "https_disabled"
           ? "https://tailscale.com/kb/1153/enabling-https"
           : "https://tailscale.com/docs/features/tailscale-funnel",
-      label: language === "zh-TW" ? "Tailscale 官方說明" : "Tailscale guide",
+      label: copyFor(locale, "Tailscale 官方說明", "Tailscale guide"),
     };
   }
-  return { text: INSTRUCTIONS[state][language], link };
+  return { text: adminCopy(locale, INSTRUCTIONS[state]), link };
 }
 
 export function tailscaleErrorMessage(
   code: unknown,
   locale: AdminLocale,
 ): string {
-  const zh = chromeLocale(locale) === "zh-TW";
   switch (code) {
     case "TAILSCALE_NOT_READY":
-      return zh
-        ? "現在還不能開啟即時聊天。請依上方說明處理後，按「重新檢查」。"
-        : "Live chat cannot be turned on yet. Follow the instruction above, then select Check again.";
+      return copyFor(
+        locale,
+        "現在還不能開啟即時聊天。請依上方說明處理後，按「重新檢查」。",
+        "Live chat cannot be turned on yet. Follow the instruction above, then select Check again.",
+      );
     case "TAILSCALE_FAILED":
-      return zh
-        ? "Tailscale 沒有完成這個操作。RepoNPC 沒有改動其他連線。請確認 Tailscale 正在執行後再試一次。"
-        : `Tailscale did not complete the operation. RepoNPC changed no other connection. Check that Tailscale is running, then try again.`;
+      return copyFor(
+        locale,
+        "Tailscale 沒有完成這個操作。RepoNPC 沒有改動其他連線。請確認 Tailscale 正在執行後再試一次。",
+        `Tailscale did not complete the operation. RepoNPC changed no other connection. Check that Tailscale is running, then try again.`,
+      );
     default:
       return visitorGatewayErrorMessage(code, locale);
   }

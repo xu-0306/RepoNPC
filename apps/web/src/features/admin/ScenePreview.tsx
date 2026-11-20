@@ -1,3 +1,4 @@
+import { adminCopy, adminTemplate, copyFor } from "../../i18n/adminChrome";
 import { chromeLocale, type LanguageTag } from "../../i18n/languages";
 import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
@@ -127,8 +128,8 @@ export function ScenePreview({
     : selectedScene.background_focus;
   const modeLabel = (mode: "light" | "dark") =>
     mode === "light"
-      ? messages[chromeLocale(locale)].modeLight
-      : messages[chromeLocale(locale)].modeDark;
+      ? adminCopy(locale, messages).modeLight
+      : adminCopy(locale, messages).modeDark;
 
   useEffect(() => {
     const measure = () => {
@@ -261,12 +262,14 @@ export function ScenePreview({
         aria-labelledby="scene-preview-schemes-title"
       >
         <legend id="scene-preview-schemes-title">
-          {zh ? "配色方案" : "Color schemes"}
+          {copyFor(locale, "配色方案", "Color schemes")}
         </legend>
         <p>
-          {zh
-            ? "選擇方案：左淺右深，範例預覽即時更新。"
-            : "Choose a scheme: light left, dark right, with live sample previews."}
+          {copyFor(
+            locale,
+            "選擇方案：左淺右深，範例預覽即時更新。",
+            "Choose a scheme: light left, dark right, with live sample previews.",
+          )}
         </p>
         <div className="scene-preview__scheme-list">
           {schemes.map((scheme) => {
@@ -289,7 +292,7 @@ export function ScenePreview({
                   <label
                     htmlFor={`${idPrefix}-scene-preview-scheme-${scheme.id}`}
                   >
-                    {scheme.labels[chromeLocale(locale)]}
+                    {adminCopy(locale, scheme.labels)}
                   </label>
                 </span>
                 <div
@@ -310,7 +313,9 @@ export function ScenePreview({
                           canAskSuggestion={() => false}
                           chatAvailable={chatAvailable}
                           characterState="idle"
-                          locale={chromeLocale(locale)}
+                          locale={
+                            locale === "zh-CN" ? locale : chromeLocale(locale)
+                          }
                           mode="preview"
                           onLocaleChange={() => undefined}
                           onQuestionChange={() => undefined}
@@ -347,24 +352,26 @@ export function ScenePreview({
       <div className="scene-preview__heading">
         <div>
           <h3 id="scene-preview-title">
-            {zh ? "訪客頁面預覽" : "Visitor page preview"}
+            {copyFor(locale, "訪客頁面預覽", "Visitor page preview")}
           </h3>
           <p>
-            {zh
-              ? "預覽使用目前已發布角色；範例對話不會呼叫模型，也不會儲存訪客偏好。"
-              : "Preview uses the currently published character. Example conversation does not call a model or store visitor preferences."}
+            {copyFor(
+              locale,
+              "預覽使用目前已發布角色；範例對話不會呼叫模型，也不會儲存訪客偏好。",
+              "Preview uses the currently published character. Example conversation does not call a model or store visitor preferences.",
+            )}
           </p>
         </div>
         <div className="scene-preview__controls">
           <fieldset>
-            <legend>{zh ? "畫面" : "Viewport"}</legend>
+            <legend>{copyFor(locale, "畫面", "Viewport")}</legend>
             <button
               className="px-button px-button--secondary"
               aria-pressed={viewport === "desktop"}
               onClick={() => setViewport("desktop")}
               type="button"
             >
-              {zh ? "桌面" : "Desktop"}
+              {copyFor(locale, "桌面", "Desktop")}
             </button>
             <button
               className="px-button px-button--secondary"
@@ -372,18 +379,18 @@ export function ScenePreview({
               onClick={() => setViewport("mobile")}
               type="button"
             >
-              {zh ? "手機" : "Mobile"}
+              {copyFor(locale, "手機", "Mobile")}
             </button>
           </fieldset>
           <fieldset>
-            <legend>{zh ? "套用狀態" : "Appearance"}</legend>
+            <legend>{copyFor(locale, "套用狀態", "Appearance")}</legend>
             <button
               className="px-button px-button--secondary"
               aria-pressed={!showProposal}
               onClick={() => setShowProposal(false)}
               type="button"
             >
-              {zh ? "目前" : "Applied"}
+              {copyFor(locale, "目前", "Applied")}
             </button>
             <button
               className="px-button px-button--secondary"
@@ -391,11 +398,11 @@ export function ScenePreview({
               onClick={() => setShowProposal(true)}
               type="button"
             >
-              {zh ? "提案" : "Proposed"}
+              {copyFor(locale, "提案", "Proposed")}
             </button>
           </fieldset>
           <fieldset>
-            <legend>{zh ? "色彩版本" : "Color variant"}</legend>
+            <legend>{copyFor(locale, "色彩版本", "Color variant")}</legend>
             <button
               className="px-button px-button--secondary"
               aria-pressed={variant === "light"}
@@ -414,7 +421,7 @@ export function ScenePreview({
             </button>
           </fieldset>
           <fieldset>
-            <legend>{zh ? "歡迎畫面" : "Conversation"}</legend>
+            <legend>{copyFor(locale, "歡迎畫面", "Conversation")}</legend>
             <label>
               <input
                 className="px-field"
@@ -423,7 +430,7 @@ export function ScenePreview({
                 onChange={() => setConversationMode("empty")}
                 type="radio"
               />
-              {zh ? "空白歡迎畫面" : "Empty welcome"}
+              {copyFor(locale, "空白歡迎畫面", "Empty welcome")}
             </label>
             <label>
               <input
@@ -433,11 +440,11 @@ export function ScenePreview({
                 onChange={() => setConversationMode("conversation")}
                 type="radio"
               />
-              {zh ? "對話中" : "In conversation"}
+              {copyFor(locale, "對話中", "In conversation")}
             </label>
           </fieldset>
           <fieldset>
-            <legend>{zh ? "聊天狀態" : "Chat availability"}</legend>
+            <legend>{copyFor(locale, "聊天狀態", "Chat availability")}</legend>
             <label>
               <input
                 className="px-field"
@@ -446,7 +453,7 @@ export function ScenePreview({
                 onChange={() => setChatAvailable(true)}
                 type="radio"
               />
-              {zh ? "可使用" : "Available"}
+              {copyFor(locale, "可使用", "Available")}
             </label>
             <label>
               <input
@@ -456,7 +463,7 @@ export function ScenePreview({
                 onChange={() => setChatAvailable(false)}
                 type="radio"
               />
-              {zh ? "休息中" : "Resting"}
+              {copyFor(locale, "休息中", "Resting")}
             </label>
           </fieldset>
         </div>
@@ -469,7 +476,7 @@ export function ScenePreview({
             onChange={(event) => setReducedMotion(event.target.checked)}
             type="checkbox"
           />
-          {zh ? "預覽減少動態" : "Preview reduced motion"}
+          {copyFor(locale, "預覽減少動態", "Preview reduced motion")}
         </label>
         <label>
           <input
@@ -479,7 +486,9 @@ export function ScenePreview({
             type="checkbox"
           />
           {zh
-            ? `顯示取景框（${selectedFocus.x}%, ${selectedFocus.y}%）`
+            ? adminTemplate(
+                locale,
+              )`顯示取景框（${selectedFocus.x}%, ${selectedFocus.y}%）`
             : `Display crop frame (${selectedFocus.x}%, ${selectedFocus.y}%)`}
         </label>
       </div>
@@ -510,7 +519,7 @@ export function ScenePreview({
               canAskSuggestion={() => false}
               chatAvailable={chatAvailable}
               characterState={characterState}
-              locale={chromeLocale(locale)}
+              locale={locale === "zh-CN" ? locale : chromeLocale(locale)}
               mode="preview"
               onLocaleChange={() => undefined}
               onQuestionChange={() => undefined}
@@ -633,7 +642,7 @@ export function ScenePreview({
         <div
           className="scene-preview__crop-legend"
           role="group"
-          aria-label={zh ? "裁切畫面比例" : "Crop viewport ratios"}
+          aria-label={copyFor(locale, "裁切畫面比例", "Crop viewport ratios")}
         >
           <span>
             <i
@@ -655,9 +664,11 @@ export function ScenePreview({
         <p className="scene-preview__focus-help">
           {protectedBackground
             ? focusLabel
-            : zh
-              ? "加入背景圖片後，即可在圖片上拖曳調整取景位置。仍可用滑桿設定位置。"
-              : "Add a background to drag the crop position across the image. You can still use the sliders."}
+            : copyFor(
+                locale,
+                "加入背景圖片後，即可在圖片上拖曳調整取景位置。仍可用滑桿設定位置。",
+                "Add a background to drag the crop position across the image. You can still use the sliders.",
+              )}
         </p>
         <p
           aria-live="polite"
@@ -669,7 +680,7 @@ export function ScenePreview({
         </p>
       </fieldset>
       <fieldset className="scene-preview__states">
-        <legend>{zh ? "角色狀態" : "Character state"}</legend>
+        <legend>{copyFor(locale, "角色狀態", "Character state")}</legend>
         {CHARACTER_STATES.map((state) => (
           <button
             className="px-button px-button--secondary"
@@ -679,7 +690,7 @@ export function ScenePreview({
             type="button"
           >
             {
-              messages[chromeLocale(locale)][
+              adminCopy(locale, messages)[
                 ("character" +
                   capitalize(state)) as keyof (typeof messages)["en"]
               ] as string
@@ -690,7 +701,7 @@ export function ScenePreview({
       <div
         className="scene-preview__sprites"
         role="group"
-        aria-label={zh ? "角色預覽" : "Character preview"}
+        aria-label={copyFor(locale, "角色預覽", "Character preview")}
       >
         {CHARACTER_STATES.map((state) => (
           <figure key={state}>
@@ -701,7 +712,7 @@ export function ScenePreview({
               reducedMotion={reducedMotion || state !== characterState}
               state={state}
               stateLabel={
-                messages[chromeLocale(locale)][
+                adminCopy(locale, messages)[
                   ("character" +
                     capitalize(state)) as keyof (typeof messages)["en"]
                 ] as string
@@ -709,7 +720,7 @@ export function ScenePreview({
             />
             <figcaption>
               {
-                messages[chromeLocale(locale)][
+                adminCopy(locale, messages)[
                   ("character" +
                     capitalize(state)) as keyof (typeof messages)["en"]
                 ] as string
@@ -727,7 +738,7 @@ export function ScenePreview({
             canAskSuggestion={() => false}
             chatAvailable={chatAvailable}
             characterState={characterState}
-            locale={chromeLocale(locale)}
+            locale={locale === "zh-CN" ? locale : chromeLocale(locale)}
             mode="preview"
             onLocaleChange={() => undefined}
             onQuestionChange={() => undefined}
@@ -758,7 +769,7 @@ export function ScenePreview({
             canAskSuggestion={() => false}
             chatAvailable={chatAvailable}
             characterState={characterState}
-            locale={chromeLocale(locale)}
+            locale={locale === "zh-CN" ? locale : chromeLocale(locale)}
             mode="preview"
             onLocaleChange={() => undefined}
             onQuestionChange={() => undefined}

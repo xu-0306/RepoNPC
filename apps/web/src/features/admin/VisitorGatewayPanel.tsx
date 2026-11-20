@@ -1,3 +1,9 @@
+import {
+  adminCopy,
+  adminTemplate,
+  chromeText,
+  copyFor,
+} from "../../i18n/adminChrome";
 import { chromeLocale } from "../../i18n/languages";
 import { InfoParagraphs } from "./InfoParagraphs";
 import "../../p4-w3.css";
@@ -124,7 +130,7 @@ export function visitorGatewayErrorMessage(
   code: unknown,
   locale: AdminLocale,
 ): string {
-  return ERROR_MESSAGES[gatewayErrorKind(code)][chromeLocale(locale)];
+  return adminCopy(locale, ERROR_MESSAGES[gatewayErrorKind(code)]);
 }
 
 function useVisitorGateway(request: Request, locale: AdminLocale) {
@@ -132,7 +138,7 @@ function useVisitorGateway(request: Request, locale: AdminLocale) {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ code: unknown } | null>(null);
   const pendingRef = useRef(false);
   const mounted = useRef(false);
   const requests = useRef(new ModelSetupRequests());
@@ -188,7 +194,7 @@ function useVisitorGateway(request: Request, locale: AdminLocale) {
       if (pendingRef.current) return null;
       pendingRef.current = true;
       setPending(true);
-      setNotice("");
+      setNotice(null);
       let refreshAfterMutation = false;
       try {
         return await requests.current.mutate(
@@ -206,7 +212,7 @@ function useVisitorGateway(request: Request, locale: AdminLocale) {
       } catch (error) {
         if (mounted.current) {
           const code = error instanceof Error ? error.message : error;
-          setNotice(visitorGatewayErrorMessage(code, locale));
+          setNotice({ code });
           refreshAfterMutation = true;
         }
         return null;
@@ -218,10 +224,18 @@ function useVisitorGateway(request: Request, locale: AdminLocale) {
         }
       }
     },
-    [locale, refresh, request],
+    [refresh, request],
   );
 
-  return { status, loading, loadFailed, pending, notice, refresh, mutate };
+  return {
+    status,
+    loading,
+    loadFailed,
+    pending,
+    refresh,
+    mutate,
+    notice: notice ? visitorGatewayErrorMessage(notice.code, locale) : "",
+  };
 }
 
 interface GatewayDraft {
@@ -453,11 +467,11 @@ export function VisitorGatewayPanel({
   const checklist = zh
     ? [
         cloudflare
-          ? "使用這台電腦網路之外的獨立外網檢查"
-          : "使用非 tailnet 的獨立外網檢查",
-        "開啟公開狀態頁與個人資料頁",
-        "實際使用聊天並檢查引用來源",
-        "確認管理、模型與未知路徑無法從公開入口存取",
+          ? chromeText(locale, "使用這台電腦網路之外的獨立外網檢查")
+          : chromeText(locale, "使用非 tailnet 的獨立外網檢查"),
+        chromeText(locale, "開啟公開狀態頁與個人資料頁"),
+        chromeText(locale, "實際使用聊天並檢查引用來源"),
+        chromeText(locale, "確認管理、模型與未知路徑無法從公開入口存取"),
       ]
     : [
         cloudflare
@@ -468,32 +482,42 @@ export function VisitorGatewayPanel({
         "Confirm admin, model, and unknown paths are unavailable publicly",
       ];
   const fact = (ready: boolean) =>
-    ready ? (zh ? "就緒" : "Ready") : zh ? "未就緒" : "Not ready";
+    ready
+      ? copyFor(locale, "就緒", "Ready")
+      : copyFor(locale, "未就緒", "Not ready");
 
   return (
     <section
       aria-labelledby="visitor-gateway-heading"
       className="visitor-gateway px-panel"
     >
-      <p className="publication-kicker px-meta">{zh ? "選填" : "Optional"}</p>
+      <p className="publication-kicker px-meta">
+        {copyFor(locale, "選填", "Optional")}
+      </p>
       <h2 id="visitor-gateway-heading">
         {sectionTitle(
           "liveChat",
-          zh ? "即時聊天（選填）" : "Live chat (optional)",
+          copyFor(locale, "即時聊天（選填）", "Live chat (optional)"),
         )}
       </h2>
       <p id="visitor-gateway-purpose">
         {worker
-          ? zh
-            ? "訪客可在你的電腦開機時得到即時回答。Cloudflare Workers 不需要自己的網域，請依下方步驟設定。"
-            : "Visitors can get live answers while this computer is on. Cloudflare Workers needs no domain; follow the steps below."
+          ? copyFor(
+              locale,
+              "訪客可在你的電腦開機時得到即時回答。Cloudflare Workers 不需要自己的網域，請依下方步驟設定。",
+              "Visitors can get live answers while this computer is on. Cloudflare Workers needs no domain; follow the steps below.",
+            )
           : cloudflare
-            ? zh
-              ? "不做這一段，訪客也能打開你的聊天頁，看到常見問答和「休息中」訊息。做了這一段，訪客可在你的電腦開機時得到即時回答。你選了 Cloudflare Tunnel：需要 Cloudflare 帳號和自己的網域，照下方步驟設定一次。"
-              : "Skip this section and visitors can still open your chat page. They see the FAQ and a resting message. Set it up and visitors get live answers while this computer is on. You chose Cloudflare Tunnel: it needs a Cloudflare account and your own domain, and you set it up once by following the steps below."
-            : zh
-              ? "不做這一段，訪客也能打開你的聊天頁，看到常見問答和「休息中」訊息。做了這一段，訪客可在你的電腦開機時得到即時回答。這一段需要 Tailscale，RepoNPC 會用一個按鈕幫你開啟。"
-              : `Skip this section and visitors can still open your chat page. They see the FAQ and a resting message. Set it up and visitors get live answers while this computer is on. This section needs Tailscale, and RepoNPC turns it on with one button.`}
+            ? copyFor(
+                locale,
+                "不做這一段，訪客也能打開你的聊天頁，看到常見問答和「休息中」訊息。做了這一段，訪客可在你的電腦開機時得到即時回答。你選了 Cloudflare Tunnel：需要 Cloudflare 帳號和自己的網域，照下方步驟設定一次。",
+                "Skip this section and visitors can still open your chat page. They see the FAQ and a resting message. Set it up and visitors get live answers while this computer is on. You chose Cloudflare Tunnel: it needs a Cloudflare account and your own domain, and you set it up once by following the steps below.",
+              )
+            : copyFor(
+                locale,
+                "不做這一段，訪客也能打開你的聊天頁，看到常見問答和「休息中」訊息。做了這一段，訪客可在你的電腦開機時得到即時回答。這一段需要 Tailscale，RepoNPC 會用一個按鈕幫你開啟。",
+                `Skip this section and visitors can still open your chat page. They see the FAQ and a resting message. Set it up and visitors get live answers while this computer is on. This section needs Tailscale, and RepoNPC turns it on with one button.`,
+              )}
       </p>
       {status && (
         <div
@@ -504,9 +528,11 @@ export function VisitorGatewayPanel({
         >
           <p id="visitor-gateway-provider-label">
             <strong>
-              {zh
-                ? "即時聊天用哪一種連線？"
-                : "How should live chat reach the internet?"}
+              {copyFor(
+                locale,
+                "即時聊天用哪一種連線？",
+                "How should live chat reach the internet?",
+              )}
             </strong>
           </p>
           {(["aggregate", "cloudflare", "cloudflare_worker"] as const).map(
@@ -522,27 +548,37 @@ export function VisitorGatewayPanel({
                 />
                 <span>
                   {choice === "aggregate"
-                    ? zh
-                      ? "Tailscale Funnel（預設，一個按鈕）"
-                      : "Tailscale Funnel (default, one button)"
+                    ? copyFor(
+                        locale,
+                        "Tailscale Funnel（預設，一個按鈕）",
+                        "Tailscale Funnel (default, one button)",
+                      )
                     : choice === "cloudflare"
-                      ? zh
-                        ? "Cloudflare Tunnel（需要自己的網域，可讓每位訪客各有每日上限）"
-                        : "Cloudflare Tunnel (needs your own domain, and gives each visitor their own daily limit)"
-                      : zh
-                        ? "Cloudflare Workers（不用自己的網域，免費 workers.dev 網址，測試版）"
-                        : "Cloudflare Workers (no own domain, free workers.dev address, beta)"}
+                      ? copyFor(
+                          locale,
+                          "Cloudflare Tunnel（需要自己的網域，可讓每位訪客各有每日上限）",
+                          "Cloudflare Tunnel (needs your own domain, and gives each visitor their own daily limit)",
+                        )
+                      : copyFor(
+                          locale,
+                          "Cloudflare Workers（不用自己的網域，免費 workers.dev 網址，測試版）",
+                          "Cloudflare Workers (no own domain, free workers.dev address, beta)",
+                        )}
                 </span>
               </label>
             ),
           )}
           <p id="visitor-gateway-provider-help">
             {localListenerActive
-              ? zh
-                ? "即時聊天執行中，請先停止再切換。"
-                : "Live chat is running. Stop it before you switch."
+              ? copyFor(
+                  locale,
+                  "即時聊天執行中，請先停止再切換。",
+                  "Live chat is running. Stop it before you switch.",
+                )
               : zh
-                ? `切換會清除已儲存的即時聊天網址；${sectionRef("zh-TW", "pages")}的 Pages 網址不受影響。`
+                ? adminTemplate(
+                    locale,
+                  )`切換會清除已儲存的即時聊天網址；${sectionRef("zh-TW", "pages")}的 Pages 網址不受影響。`
                 : `Switching clears the saved live chat address. The Pages URL in ${sectionRef("en", "pages")} is not affected.`}
           </p>
         </div>
@@ -564,24 +600,34 @@ export function VisitorGatewayPanel({
         >
           <summary>
             {cloudflare
-              ? zh
-                ? "Cloudflare 連線設定"
-                : "Cloudflare connection settings"
-              : zh
-                ? "進階：手動設定 Funnel URL"
-                : "Advanced: set the Funnel URL by hand"}
+              ? copyFor(
+                  locale,
+                  "Cloudflare 連線設定",
+                  "Cloudflare connection settings",
+                )
+              : copyFor(
+                  locale,
+                  "進階：手動設定 Funnel URL",
+                  "Advanced: set the Funnel URL by hand",
+                )}
           </summary>
 
           {gateway.loading && !status && (
             <p role="status">
-              {zh ? "正在載入即時聊天狀態…" : "Loading live chat status…"}
+              {copyFor(
+                locale,
+                "正在載入即時聊天狀態…",
+                "Loading live chat status…",
+              )}
             </p>
           )}
           {gateway.loadFailed && (
             <p role="alert">
-              {zh
-                ? "無法讀取即時聊天狀態，請確認登入狀態後重新整理。"
-                : "RepoNPC could not read the live chat status. Check your sign-in status and refresh."}
+              {copyFor(
+                locale,
+                "無法讀取即時聊天狀態，請確認登入狀態後重新整理。",
+                "RepoNPC could not read the live chat status. Check your sign-in status and refresh.",
+              )}
             </p>
           )}
           {gateway.notice && <p role="alert">{gateway.notice}</p>}
@@ -590,31 +636,29 @@ export function VisitorGatewayPanel({
             <>
               <dl className="visitor-gateway__facts">
                 <div>
-                  <dt>{zh ? "NPC" : "NPC"}</dt>
+                  <dt>{copyFor(locale, "NPC", "NPC")}</dt>
                   <dd>{fact(status.local_ready)}</dd>
                 </div>
                 <div>
-                  <dt>{zh ? "網址" : "URL"}</dt>
+                  <dt>{copyFor(locale, "網址", "URL")}</dt>
                   <dd>{fact(status.entry_configured)}</dd>
                 </div>
                 <div>
-                  <dt>{zh ? "外網檢查" : "External check"}</dt>
+                  <dt>{copyFor(locale, "外網檢查", "External check")}</dt>
                   <dd>{fact(status.external_verified)}</dd>
                 </div>
                 <div>
-                  <dt>{zh ? "即時聊天" : "Live chat"}</dt>
+                  <dt>{copyFor(locale, "即時聊天", "Live chat")}</dt>
                   <dd>
                     {status.listener_ready
-                      ? zh
-                        ? "執行中"
-                        : "Running"
+                      ? copyFor(locale, "執行中", "Running")
                       : status.enabled
-                        ? zh
-                          ? "已要求啟動，但尚未就緒"
-                          : "Start requested, but not ready"
-                        : zh
-                          ? "已停止"
-                          : "Stopped"}
+                        ? copyFor(
+                            locale,
+                            "已要求啟動，但尚未就緒",
+                            "Start requested, but not ready",
+                          )
+                        : copyFor(locale, "已停止", "Stopped")}
                   </dd>
                 </div>
               </dl>
@@ -630,9 +674,11 @@ export function VisitorGatewayPanel({
           {(!status || gateway.pending) && (
             <p className="visitor-gateway__lock px-badge">
               <span aria-hidden="true">▣ </span>
-              {zh
-                ? "已鎖定：請等候狀態更新後再編輯"
-                : "Locked: wait for the status update before editing"}
+              {copyFor(
+                locale,
+                "已鎖定：請等候狀態更新後再編輯",
+                "Locked: wait for the status update before editing",
+              )}
             </p>
           )}
           <fieldset
@@ -640,16 +686,20 @@ export function VisitorGatewayPanel({
             className="visitor-gateway__origins"
             disabled={!status || gateway.pending}
           >
-            <legend>{zh ? "連線" : "Connection"}</legend>
+            <legend>{copyFor(locale, "連線", "Connection")}</legend>
             <label htmlFor="visitor-gateway-origin">
               {worker
-                ? zh
-                  ? "Cloudflare Workers 網址"
-                  : "Cloudflare Workers URL"
+                ? copyFor(
+                    locale,
+                    "Cloudflare Workers 網址",
+                    "Cloudflare Workers URL",
+                  )
                 : cloudflare
-                  ? zh
-                    ? "Cloudflare 公開網址"
-                    : "Cloudflare public URL"
+                  ? copyFor(
+                      locale,
+                      "Cloudflare 公開網址",
+                      "Cloudflare public URL",
+                    )
                   : "Funnel URL"}
               <input
                 className="px-field"
@@ -672,7 +722,7 @@ export function VisitorGatewayPanel({
             </label>
             {!cloudflare && (
               <label htmlFor="visitor-funnel-port">
-                {zh ? "公開連接埠" : "Public port"}
+                {copyFor(locale, "公開連接埠", "Public port")}
                 <select
                   className="px-field"
                   id="visitor-funnel-port"
@@ -694,7 +744,7 @@ export function VisitorGatewayPanel({
               </label>
             )}
             <label htmlFor="visitor-local-port">
-              {zh ? "本機連接埠" : "Local port"}
+              {copyFor(locale, "本機連接埠", "Local port")}
               <input
                 className="px-field"
                 id="visitor-local-port"
@@ -711,19 +761,21 @@ export function VisitorGatewayPanel({
             {status?.visitor_port_source === "environment" && (
               <InfoParagraphs
                 locale={locale}
-                text={zh ? "目前使用預設值" : "Using the default"}
+                text={copyFor(locale, "目前使用預設值", "Using the default")}
               />
             )}
           </fieldset>
           <details className="publication-info px-info">
-            <summary>ⓘ {zh ? "連線說明" : "Connection details"}</summary>
+            <summary>
+              ⓘ {copyFor(locale, "連線說明", "Connection details")}
+            </summary>
             <InfoParagraphs
               locale={locale}
-              text={
-                zh
-                  ? "這裡只設定 RepoNPC 的訪客入口。主機與已選回答模型必須保持可用。停止分享不影響本機預覽、準備內容、FAQ 審核或一般編輯。"
-                  : "Configure only the RepoNPC visitor entry here. The host and selected answer model must stay available. Stopping sharing does not affect local preview, preparation, FAQ review, or ordinary editing."
-              }
+              text={copyFor(
+                locale,
+                "這裡只設定 RepoNPC 的訪客入口。主機與已選回答模型必須保持可用。停止分享不影響本機預覽、準備內容、FAQ 審核或一般編輯。",
+                "Configure only the RepoNPC visitor entry here. The host and selected answer model must stay available. Stopping sharing does not affect local preview, preparation, FAQ review, or ordinary editing.",
+              )}
             />
 
             {status && (
@@ -731,30 +783,38 @@ export function VisitorGatewayPanel({
                 {status.local_ready === false && (
                   <InfoParagraphs
                     locale={locale}
-                    text={
-                      zh
-                        ? "先在本機準備可用版本，並確認已選回答模型可用，再啟動訪客入口。"
-                        : "Prepare a local version and make sure the selected answer model is available before starting the visitor entry."
-                    }
+                    text={copyFor(
+                      locale,
+                      "先在本機準備可用版本，並確認已選回答模型可用，再啟動訪客入口。",
+                      "Prepare a local version and make sure the selected answer model is available before starting the visitor entry.",
+                    )}
                   />
                 )}
 
                 <p>
                   {status.client_identity_mode === "aggregate"
-                    ? zh
-                      ? "訪客保護模式：共用每日額度與同時工作上限；不採用轉送的訪客身分。"
-                      : "Visitor protection: shared daily and concurrency limits; forwarded visitor identity is ignored."
+                    ? copyFor(
+                        locale,
+                        "訪客保護模式：共用每日額度與同時工作上限；不採用轉送的訪客身分。",
+                        "Visitor protection: shared daily and concurrency limits; forwarded visitor identity is ignored.",
+                      )
                     : status.client_identity_mode === "cloudflare_worker"
-                      ? zh
-                        ? "訪客保護模式：Cloudflare Workers 使用訪客位址，讓每位訪客各有每日上限，另有全站上限。只有 Worker 是此連接埠唯一的公開入口時才可靠；未完成外網確認前請勿依賴個別訪客保護。"
-                        : "Visitor protection: Cloudflare Workers uses each visitor's address, so each visitor has their own daily limit, plus the overall limit. It is reliable only while the Worker is the only public way to this port; do not rely on per-visitor protection until externally confirmed."
+                      ? copyFor(
+                          locale,
+                          "訪客保護模式：Cloudflare Workers 使用訪客位址，讓每位訪客各有每日上限，另有全站上限。只有 Worker 是此連接埠唯一的公開入口時才可靠；未完成外網確認前請勿依賴個別訪客保護。",
+                          "Visitor protection: Cloudflare Workers uses each visitor's address, so each visitor has their own daily limit, plus the overall limit. It is reliable only while the Worker is the only public way to this port; do not rely on per-visitor protection until externally confirmed.",
+                        )
                       : status.client_identity_mode === "cloudflare"
-                        ? zh
-                          ? "訪客保護模式：採用 Cloudflare 隧道附上的訪客位址，每位訪客各有每日上限，另有全站上限。只有 Cloudflare 隧道是這個連接埠唯一的對外入口時才可靠；未完成外網確認前請勿依賴個別訪客保護。"
-                          : "Visitor protection: uses the visitor address that the Cloudflare tunnel adds, so each visitor has their own daily limit, plus the overall limit. It is reliable only while the Cloudflare tunnel is the only public way to this port; do not rely on per-visitor protection until externally confirmed."
-                        : zh
-                          ? "訪客保護模式：使用已設定的 loopback proxy 身分限制。依賴該 proxy 的來源位址覆寫行為；未完成外網確認前請勿依賴個別 IP 保護。"
-                          : "Visitor protection: configured loopback-proxy identity limits. These depend on the proxy's source-address overwrite behavior; do not rely on per-IP protection until externally confirmed."}
+                        ? copyFor(
+                            locale,
+                            "訪客保護模式：採用 Cloudflare 隧道附上的訪客位址，每位訪客各有每日上限，另有全站上限。只有 Cloudflare 隧道是這個連接埠唯一的對外入口時才可靠；未完成外網確認前請勿依賴個別訪客保護。",
+                            "Visitor protection: uses the visitor address that the Cloudflare tunnel adds, so each visitor has their own daily limit, plus the overall limit. It is reliable only while the Cloudflare tunnel is the only public way to this port; do not rely on per-visitor protection until externally confirmed.",
+                          )
+                        : copyFor(
+                            locale,
+                            "訪客保護模式：使用已設定的 loopback proxy 身分限制。依賴該 proxy 的來源位址覆寫行為；未完成外網確認前請勿依賴個別 IP 保護。",
+                            "Visitor protection: configured loopback-proxy identity limits. These depend on the proxy's source-address overwrite behavior; do not rely on per-IP protection until externally confirmed.",
+                          )}
                 </p>
               </>
             )}
@@ -763,14 +823,20 @@ export function VisitorGatewayPanel({
               text={
                 worker
                   ? zh
-                    ? `填入 Cloudflare Workers 網址。Pages 位址取自${sectionRef("zh-TW", "pages")}已儲存的 Pages 網址。儲存後啟動本機訪客服務，並保持隧道執行。`
+                    ? adminTemplate(
+                        locale,
+                      )`填入 Cloudflare Workers 網址。Pages 位址取自${sectionRef("zh-TW", "pages")}已儲存的 Pages 網址。儲存後啟動本機訪客服務，並保持隧道執行。`
                     : `Enter the Cloudflare Workers URL. The Pages address comes from the Pages URL saved in ${sectionRef("en", "pages")}. After saving, start the local visitor service and keep the tunnel running.`
                   : cloudflare
                     ? zh
-                      ? `只需填 Cloudflare 公開網址。Pages 位址取自${sectionRef("zh-TW", "pages")}已儲存的 Pages 網址，不必在這裡再填。儲存後啟動本機訪客服務，並確認 Cloudflare 隧道正在執行。`
+                      ? adminTemplate(
+                          locale,
+                        )`只需填 Cloudflare 公開網址。Pages 位址取自${sectionRef("zh-TW", "pages")}已儲存的 Pages 網址，不必在這裡再填。儲存後啟動本機訪客服務，並確認 Cloudflare 隧道正在執行。`
                       : `Enter only the Cloudflare public URL. The Pages address comes from the Pages URL you saved in ${sectionRef("en", "pages")}, so you do not enter it here. After saving, start the local visitor service and check that the Cloudflare tunnel is running.`
                     : zh
-                      ? `只需填 Funnel URL。Pages 位址取自${sectionRef("zh-TW", "pages")}已儲存的 Pages 網址，不必在這裡再填。儲存後啟動本機訪客服務，並依下方說明在 Tailscale 啟用 Funnel。`
+                      ? adminTemplate(
+                          locale,
+                        )`只需填 Funnel URL。Pages 位址取自${sectionRef("zh-TW", "pages")}已儲存的 Pages 網址，不必在這裡再填。儲存後啟動本機訪客服務，並依下方說明在 Tailscale 啟用 Funnel。`
                       : `Enter only the Funnel URL. The Pages address comes from the Pages URL you saved in ${sectionRef("en", "pages")}, so you do not enter it here. After saving, start the local visitor service and enable Funnel in Tailscale using the instructions below.`
               }
             />
@@ -778,37 +844,47 @@ export function VisitorGatewayPanel({
               locale={locale}
               text={
                 zh
-                  ? `開啟即時聊天前，先在${sectionRef("zh-TW", "pages")}儲存 Pages 網址。儲存不會驗證 Pages 託管狀態、GitHub 卡片或外網連線。即時聊天執行中時，須先停止才能變更網址。開啟或變更後，要重新下載網站、重新上傳並再核對一次。`
+                  ? adminTemplate(
+                      locale,
+                    )`開啟即時聊天前，先在${sectionRef("zh-TW", "pages")}儲存 Pages 網址。儲存不會驗證 Pages 託管狀態、GitHub 卡片或外網連線。即時聊天執行中時，須先停止才能變更網址。開啟或變更後，要重新下載網站、重新上傳並再核對一次。`
                   : `Save the Pages URL in ${sectionRef("en", "pages")} before you turn on live chat. Saving does not check Pages hosting, GitHub cards, or external reachability. Stop live chat before changing the URL while it is running. After you turn it on or change it, download the site again, upload it again and check it again.`
               }
             />
           </details>
           {changed && status?.external_verified && (
             <p role="status">
-              {zh
-                ? "外網檢查狀態只適用於已儲存的網址；目前未儲存的編輯尚未檢查。"
-                : "The external-check status applies only to the saved URLs. These unsaved edits have not been checked."}
+              {copyFor(
+                locale,
+                "外網檢查狀態只適用於已儲存的網址；目前未儲存的編輯尚未檢查。",
+                "The external-check status applies only to the saved URLs. These unsaved edits have not been checked.",
+              )}
             </p>
           )}
           {changed && !hasBothOrNeither && (
             <p role="alert">
               {zh
-                ? `請先在${sectionRef("zh-TW", "pages")}儲存 Pages 網址，再儲存${cloudflare ? " Cloudflare 公開網址" : " Funnel URL"}。`
+                ? adminTemplate(
+                    locale,
+                  )`請先在${sectionRef("zh-TW", "pages")}儲存 Pages 網址，再儲存${cloudflare ? chromeText(locale, " Cloudflare 公開網址") : " Funnel URL"}。`
                 : `Save your Pages URL in ${sectionRef("en", "pages")} before you save the ${cloudflare ? "Cloudflare public URL" : "Funnel URL"}.`}
             </p>
           )}
           {!portValid && (
             <p role="alert">
-              {zh
-                ? "連接埠必須是 1024 到 65535 之間的整數。"
-                : "The port must be a whole number from 1024 to 65535."}
+              {copyFor(
+                locale,
+                "連接埠必須是 1024 到 65535 之間的整數。",
+                "The port must be a whole number from 1024 to 65535.",
+              )}
             </p>
           )}
           {changed && status?.enabled && (
             <p role="status">
-              {zh
-                ? "請先停止即時聊天，再儲存網址變更。"
-                : "Stop live chat before saving URL changes."}
+              {copyFor(
+                locale,
+                "請先停止即時聊天，再儲存網址變更。",
+                "Stop live chat before saving URL changes.",
+              )}
             </p>
           )}
 
@@ -826,7 +902,7 @@ export function VisitorGatewayPanel({
               onClick={() => void save()}
               type="button"
             >
-              {zh ? "儲存" : "Save"}
+              {copyFor(locale, "儲存", "Save")}
             </button>
             {changed && (
               <button
@@ -838,9 +914,11 @@ export function VisitorGatewayPanel({
                 }}
                 type="button"
               >
-                {zh
-                  ? "捨棄變更並載入最新設定"
-                  : "Discard changes and load latest settings"}
+                {copyFor(
+                  locale,
+                  "捨棄變更並載入最新設定",
+                  "Discard changes and load latest settings",
+                )}
               </button>
             )}
             <button
@@ -850,12 +928,12 @@ export function VisitorGatewayPanel({
               type="button"
             >
               {status?.enabled
-                ? zh
-                  ? "重試啟動訪客連線"
-                  : "Retry starting visitor access"
-                : zh
-                  ? "啟動"
-                  : "Start"}
+                ? copyFor(
+                    locale,
+                    "重試啟動訪客連線",
+                    "Retry starting visitor access",
+                  )
+                : copyFor(locale, "啟動", "Start")}
             </button>
             <button
               className="px-button px-button--secondary"
@@ -863,7 +941,7 @@ export function VisitorGatewayPanel({
               onClick={() => void stop()}
               type="button"
             >
-              {zh ? "停止" : "Stop"}
+              {copyFor(locale, "停止", "Stop")}
             </button>
             <button
               className="px-button px-button--secondary"
@@ -871,7 +949,7 @@ export function VisitorGatewayPanel({
               onClick={() => void gateway.refresh()}
               type="button"
             >
-              {zh ? "重新整理" : "Refresh"}
+              {copyFor(locale, "重新整理", "Refresh")}
             </button>
           </div>
 
@@ -879,29 +957,37 @@ export function VisitorGatewayPanel({
             <details className="visitor-gateway__verification">
               <summary>
                 <h3 id="visitor-gateway-verification-heading">
-                  {zh
-                    ? "由擁有者確認外網連線"
-                    : "Owner-confirmed external checks"}
+                  {copyFor(
+                    locale,
+                    "由擁有者確認外網連線",
+                    "Owner-confirmed external checks",
+                  )}
                 </h3>
               </summary>
               <p>
                 {status.external_verified &&
                 status.verification_method === "owner_reported"
                   ? zh
-                    ? `目前訪客服務啟動期間已由擁有者回報檢查完成；時間：${status.verified_at ?? "未知"}。這是當時的觀察，不是持續連線監控。`
+                    ? adminTemplate(
+                        locale,
+                      )`目前訪客服務啟動期間已由擁有者回報檢查完成；時間：${status.verified_at ?? chromeText(locale, "未知")}。這是當時的觀察，不是持續連線監控。`
                     : `The owner reported completing the checks during this visitor service start at ${status.verified_at ?? "an unknown time"}. This is a dated observation, not ongoing uptime monitoring.`
                   : status.verified_at &&
                       status.verification_method === "owner_reported"
                     ? zh
-                      ? `上次擁有者回報檢查時間：${status.verified_at}。目前檢查已失效，請重新完成清單。`
+                      ? adminTemplate(
+                          locale,
+                        )`上次擁有者回報檢查時間：${status.verified_at}。目前檢查已失效，請重新完成清單。`
                       : `Last owner-reported check: ${status.verified_at}. It is no longer current; complete the checklist again.`
-                    : zh
-                      ? "尚無擁有者回報的外網檢查。"
-                      : "No owner-reported external check is recorded."}
+                    : copyFor(
+                        locale,
+                        "尚無擁有者回報的外網檢查。",
+                        "No owner-reported external check is recorded.",
+                      )}
               </p>
               {status.active_bundle_id && (
                 <p>
-                  {zh ? "目前版本：" : "Active bundle: "}
+                  {copyFor(locale, "目前版本：", "Active bundle: ")}
                   <code>{status.active_bundle_id}</code>
                 </p>
               )}
@@ -910,9 +996,11 @@ export function VisitorGatewayPanel({
                 disabled={gateway.pending}
               >
                 <legend>
-                  {zh
-                    ? "只有完成所有獨立外網檢查後才勾選"
-                    : "Check each item only after completing the independent external test"}
+                  {copyFor(
+                    locale,
+                    "只有完成所有獨立外網檢查後才勾選",
+                    "Check each item only after completing the independent external test",
+                  )}
                 </legend>
                 {checklist.map((item, index) => (
                   <label key={item}>
@@ -940,15 +1028,19 @@ export function VisitorGatewayPanel({
                 onClick={() => void verify()}
                 type="button"
               >
-                {zh ? "記錄擁有者回報檢查" : "Record owner-reported check"}
+                {copyFor(
+                  locale,
+                  "記錄擁有者回報檢查",
+                  "Record owner-reported check",
+                )}
               </button>
               <InfoParagraphs
                 locale={locale}
-                text={
-                  zh
-                    ? "重新啟動、停止或來源變更會清除檢查；版本與本機就緒變更不會清除這筆當時的觀察；Funnel 或網際網路的未觀察中斷不會被偵測。這不會驗證 GitHub Pages 或卡片。"
-                    : "Restart, stop or origin changes clear the check. Bundle and local readiness changes do not clear this dated observation. Unobserved Funnel or internet outages are not detected. This does not verify GitHub Pages or cards."
-                }
+                text={copyFor(
+                  locale,
+                  "重新啟動、停止或來源變更會清除檢查；版本與本機就緒變更不會清除這筆當時的觀察；Funnel 或網際網路的未觀察中斷不會被偵測。這不會驗證 GitHub Pages 或卡片。",
+                  "Restart, stop or origin changes clear the check. Bundle and local readiness changes do not clear this dated observation. Unobserved Funnel or internet outages are not detected. This does not verify GitHub Pages or cards.",
+                )}
               />
             </details>
           )}
@@ -964,27 +1056,35 @@ export function VisitorGatewayPanel({
           )}
           {!cloudflare && (
             <details className="visitor-gateway__commands">
-              <summary>{zh ? "Tailscale Funnel" : "Tailscale Funnel"}</summary>
+              <summary>
+                {copyFor(locale, "Tailscale Funnel", "Tailscale Funnel")}
+              </summary>
               <InfoParagraphs
                 locale={locale}
-                text={
-                  zh
-                    ? "請自行在 Tailscale 官方流程安裝、登入、授權並執行指令。RepoNPC 不會執行命令或管理 Tailscale。"
-                    : "Install, sign in, authorize, and run these commands yourself through Tailscale's official flow. RepoNPC does not run commands or manage Tailscale."
-                }
+                text={copyFor(
+                  locale,
+                  "請自行在 Tailscale 官方流程安裝、登入、授權並執行指令。RepoNPC 不會執行命令或管理 Tailscale。",
+                  "Install, sign in, authorize, and run these commands yourself through Tailscale's official flow. RepoNPC does not run commands or manage Tailscale.",
+                )}
               />
               <p>
                 {status && funnelPort
-                  ? zh
-                    ? "指令中的連接埠已依上方設定填入。"
-                    : "The ports in these commands come from the settings above."
+                  ? copyFor(
+                      locale,
+                      "指令中的連接埠已依上方設定填入。",
+                      "The ports in these commands come from the settings above.",
+                    )
                   : status
-                    ? zh
-                      ? "請將 <https-port> 替換為 Funnel URL 的連接埠（443、8443 或 10000）。"
-                      : "Replace <https-port> with the port of the Funnel URL (443, 8443, or 10000)."
-                    : zh
-                      ? "請將 <https-port> 替換為訪客網址的連接埠（443、8443 或 10000），<visitor-port> 替換為 REPONPC_VISITOR_GATEWAY_PORT（預設 8001）。"
-                      : "Replace <https-port> with the visitor origin's port (443, 8443, or 10000) and <visitor-port> with REPONPC_VISITOR_GATEWAY_PORT (default 8001)."}
+                    ? copyFor(
+                        locale,
+                        "請將 <https-port> 替換為 Funnel URL 的連接埠（443、8443 或 10000）。",
+                        "Replace <https-port> with the port of the Funnel URL (443, 8443, or 10000).",
+                      )
+                    : copyFor(
+                        locale,
+                        "請將 <https-port> 替換為訪客網址的連接埠（443、8443 或 10000），<visitor-port> 替換為 REPONPC_VISITOR_GATEWAY_PORT（預設 8001）。",
+                        "Replace <https-port> with the visitor origin's port (443, 8443, or 10000) and <visitor-port> with REPONPC_VISITOR_GATEWAY_PORT (default 8001).",
+                      )}
               </p>
               <pre>
                 <code>
@@ -993,22 +1093,22 @@ export function VisitorGatewayPanel({
               </pre>
               <InfoParagraphs
                 locale={locale}
-                text={
-                  zh
-                    ? "停用 Funnel 的官方指令："
-                    : "Official command to turn Funnel off:"
-                }
+                text={copyFor(
+                  locale,
+                  "停用 Funnel 的官方指令：",
+                  "Official command to turn Funnel off:",
+                )}
               />
               <pre>
                 <code>{`tailscale funnel --https=${funnelPortText} off`}</code>
               </pre>
               <InfoParagraphs
                 locale={locale}
-                text={
-                  zh
-                    ? "停止本機即時聊天不代表 Funnel 已停用。Funnel 可能在測試階段，或有使用限制與方案資格條件。啟用前請確認 Tailscale 官方最新說明與你的方案。"
-                    : "Stopping the local visitor service does not turn Funnel off. Funnel may have beta status, usage limits, or plan eligibility requirements. Check Tailscale's current official guidance and your plan before enabling it."
-                }
+                text={copyFor(
+                  locale,
+                  "停止本機即時聊天不代表 Funnel 已停用。Funnel 可能在測試階段，或有使用限制與方案資格條件。啟用前請確認 Tailscale 官方最新說明與你的方案。",
+                  "Stopping the local visitor service does not turn Funnel off. Funnel may have beta status, usage limits, or plan eligibility requirements. Check Tailscale's current official guidance and your plan before enabling it.",
+                )}
               />
             </details>
           )}

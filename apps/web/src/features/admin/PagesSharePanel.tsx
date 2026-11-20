@@ -1,3 +1,4 @@
+import { chromeText, copyFor } from "../../i18n/adminChrome";
 import { chromeLocale, type LanguageTag } from "../../i18n/languages";
 import { pagesShareErrorMessage } from "./pagesShareError";
 import { githubPagesRepository } from "./sharing";
@@ -161,9 +162,11 @@ export function PagesSharePanel({
     urlDirty.current = false;
     publishState(value);
     setNotice(
-      zh
-        ? "Pages 網址已儲存。上傳網站後，按「核對 Pages 網站」。"
-        : "Pages URL saved. After uploading the site, select Check Pages site.",
+      copyFor(
+        locale,
+        "Pages 網址已儲存。上傳網站後，按「核對 Pages 網站」。",
+        "Pages URL saved. After uploading the site, select Check Pages site.",
+      ),
     );
   }
 
@@ -180,12 +183,16 @@ export function PagesSharePanel({
     publishState(value);
     setNotice(
       value.verified
-        ? zh
-          ? "Pages 網站與這台電腦上的內容相符。"
-          : "Your Pages site matches the content on this computer."
-        : zh
-          ? "尚未核對 Pages 網站。"
-          : "The Pages site has not been verified.",
+        ? copyFor(
+            locale,
+            "Pages 網站與這台電腦上的內容相符。",
+            "Your Pages site matches the content on this computer.",
+          )
+        : copyFor(
+            locale,
+            "尚未核對 Pages 網站。",
+            "The Pages site has not been verified.",
+          ),
     );
   }
 
@@ -194,27 +201,40 @@ export function PagesSharePanel({
   const copy = zh
     ? {
         title: sectionTitle("pages", "GitHub Pages"),
-        intro:
+        intro: chromeText(
+          locale,
           "GitHub Pages 用來顯示你的網站。只需填入一個完整網站網址。下載網站後，開啟上方的 GitHub 網站上傳頁連結。這一段不需要 Funnel 或 Tailscale。",
-        url: "Pages 網址",
-        urlHelp:
+        ),
+        url: chromeText(locale, "Pages 網址"),
+        urlHelp: chromeText(
+          locale,
           "填入完整網站網址，例如 https://account.github.io/project/。首頁網站可填 https://account.github.io/。其他網址不必另外填。",
-        save: "儲存",
-        export: "下載網站",
-        verify: "核對 Pages 網站",
-        refresh: "重新整理",
-        downloadReady: "下載網站 ZIP 檔",
-        uploadTitle: "上傳說明",
+        ),
+        save: chromeText(locale, "儲存"),
+        export: chromeText(locale, "下載網站"),
+        verify: chromeText(locale, "核對 Pages 網站"),
+        refresh: chromeText(locale, "重新整理"),
+        downloadReady: chromeText(locale, "下載網站 ZIP 檔"),
+        uploadTitle: chromeText(locale, "上傳說明"),
         uploadSteps: [
-          "按「下載網站」。解壓縮下載的 ZIP 檔。開啟上方的 GitHub 網站上傳頁連結。上傳所有檔案和資料夾。",
-          "將 .nojekyll、index.html 和 export-manifest.json 放在專案最外層。這些檔案用來顯示和核對網站。",
-          "開啟上方的 GitHub Pages 設定連結。選擇剛上傳的網站作為發布來源。等候 Pages 更新。回來按「核對 Pages 網站」。",
+          chromeText(
+            locale,
+            "按「下載網站」。解壓縮下載的 ZIP 檔。開啟上方的 GitHub 網站上傳頁連結。上傳所有檔案和資料夾。",
+          ),
+          chromeText(
+            locale,
+            "將 .nojekyll、index.html 和 export-manifest.json 放在專案最外層。這些檔案用來顯示和核對網站。",
+          ),
+          chromeText(
+            locale,
+            "開啟上方的 GitHub Pages 設定連結。選擇剛上傳的網站作為發布來源。等候 Pages 更新。回來按「核對 Pages 網站」。",
+          ),
         ],
-        configured: "已儲存",
-        missing: "未設定",
-        verified: "已核對",
-        unverified: "未核對",
-        digest: "網站核對編號",
+        configured: chromeText(locale, "已儲存"),
+        missing: chromeText(locale, "未設定"),
+        verified: chromeText(locale, "已核對"),
+        unverified: chromeText(locale, "未核對"),
+        digest: chromeText(locale, "網站核對編號"),
       }
     : {
         title: sectionTitle("pages", "GitHub Pages"),
@@ -243,7 +263,12 @@ export function PagesSharePanel({
 
   const currentStep = !state?.configured || urlChanged ? 0 : setupStep;
   const stepLabels = zh
-    ? ["建立網站", "上傳", "開啟 Pages", "核對"]
+    ? [
+        chromeText(locale, "建立網站"),
+        chromeText(locale, "上傳"),
+        chromeText(locale, "開啟 Pages"),
+        chromeText(locale, "核對"),
+      ]
     : ["Create website", "Upload", "Enable Pages", "Verify"];
   const canContinue = Boolean(state?.configured && !urlChanged);
   return (
@@ -258,7 +283,11 @@ export function PagesSharePanel({
       <h2 id="pages-share-panel-heading">{copy.title}</h2>
       <div
         className="pages-share__progress"
-        aria-label={zh ? "網站上線進度" : "Website publishing progress"}
+        aria-label={copyFor(
+          locale,
+          "網站上線進度",
+          "Website publishing progress",
+        )}
       >
         <ol className="pages-share__steps">
           {stepLabels.map((label, index) => (
@@ -282,9 +311,11 @@ export function PagesSharePanel({
               target="_blank"
               rel="noopener noreferrer"
             >
-              {zh
-                ? "在 GitHub 建立網站專案"
-                : "Create a website repository on GitHub"}
+              {copyFor(
+                locale,
+                "在 GitHub 建立網站專案",
+                "Create a website repository on GitHub",
+              )}
             </a>
           </div>
           <label htmlFor="pages-share-url">
@@ -316,17 +347,21 @@ export function PagesSharePanel({
           </button>
           {!repositoryUrl && (
             <p id="pages-create-first">
-              {zh
-                ? "先建立網站專案，再填入上方 Pages 網址。"
-                : "Create a website repository first, then enter its Pages URL above."}
+              {copyFor(
+                locale,
+                "先建立網站專案，再填入上方 Pages 網址。",
+                "Create a website repository first, then enter its Pages URL above.",
+              )}
             </p>
           )}
         </div>
         <div hidden={currentStep !== 1}>
           <p>
-            {zh
-              ? "下載網站並解壓縮，再上傳所有檔案。"
-              : "Download and extract the site. Upload every file."}
+            {copyFor(
+              locale,
+              "下載網站並解壓縮，再上傳所有檔案。",
+              "Download and extract the site. Upload every file.",
+            )}
           </p>
           <p>{copy.uploadSteps[1]}</p>
           <div className="publication-actions">
@@ -350,9 +385,11 @@ export function PagesSharePanel({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                {zh
-                  ? "開啟 GitHub 網站上傳頁"
-                  : "Open the GitHub website upload page"}
+                {copyFor(
+                  locale,
+                  "開啟 GitHub 網站上傳頁",
+                  "Open the GitHub website upload page",
+                )}
               </a>
             ) : (
               <button
@@ -360,9 +397,11 @@ export function PagesSharePanel({
                 type="button"
                 aria-describedby="pages-create-first"
               >
-                {zh
-                  ? "開啟 GitHub 網站上傳頁"
-                  : "Open the GitHub website upload page"}
+                {copyFor(
+                  locale,
+                  "開啟 GitHub 網站上傳頁",
+                  "Open the GitHub website upload page",
+                )}
               </button>
             )}
             <button
@@ -371,15 +410,17 @@ export function PagesSharePanel({
               onClick={() => setSetupStep(2)}
               type="button"
             >
-              {zh ? "已上傳，下一步" : "Uploaded, next step"}
+              {copyFor(locale, "已上傳，下一步", "Uploaded, next step")}
             </button>
           </div>
         </div>
         <div hidden={currentStep !== 2}>
           <p>
-            {zh
-              ? "在 GitHub 的 Settings → Pages 選擇網站的發布來源。儲存後等候網站更新。"
-              : "In GitHub Settings → Pages, choose the publishing source. Save and wait for the website to update."}
+            {copyFor(
+              locale,
+              "在 GitHub 的 Settings → Pages 選擇網站的發布來源。儲存後等候網站更新。",
+              "In GitHub Settings → Pages, choose the publishing source. Save and wait for the website to update.",
+            )}
           </p>
           <div className="publication-actions">
             {repositoryUrl ? (
@@ -388,7 +429,11 @@ export function PagesSharePanel({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                {zh ? "開啟 GitHub Pages 設定" : "Open GitHub Pages settings"}
+                {copyFor(
+                  locale,
+                  "開啟 GitHub Pages 設定",
+                  "Open GitHub Pages settings",
+                )}
               </a>
             ) : (
               <button
@@ -396,7 +441,11 @@ export function PagesSharePanel({
                 type="button"
                 aria-describedby="pages-create-first"
               >
-                {zh ? "開啟 GitHub Pages 設定" : "Open GitHub Pages settings"}
+                {copyFor(
+                  locale,
+                  "開啟 GitHub Pages 設定",
+                  "Open GitHub Pages settings",
+                )}
               </button>
             )}
             <button
@@ -405,15 +454,21 @@ export function PagesSharePanel({
               onClick={() => setSetupStep(3)}
               type="button"
             >
-              {zh ? "已開啟 Pages，下一步" : "Pages enabled, next step"}
+              {copyFor(
+                locale,
+                "已開啟 Pages，下一步",
+                "Pages enabled, next step",
+              )}
             </button>
           </div>
         </div>
         <div hidden={currentStep !== 3}>
           <p>
-            {zh
-              ? "核對通過後，就能下載 README 並分享正式名片。"
-              : "Once verification passes, download the README and share your card."}
+            {copyFor(
+              locale,
+              "核對通過後，就能下載 README 並分享正式名片。",
+              "Once verification passes, download the README and share your card.",
+            )}
           </p>
           <button
             className="px-button px-button--primary"
@@ -437,9 +492,11 @@ export function PagesSharePanel({
         <summary>ⓘ {copy.uploadTitle}</summary>
         <div className="publication-link">
           <a href={sharingGuideUrl} download="PAGES_SHARING_GUIDE.md">
-            {zh
-              ? "下載完整雙語分享指南"
-              : "Download the full bilingual sharing guide"}
+            {copyFor(
+              locale,
+              "下載完整雙語分享指南",
+              "Download the full bilingual sharing guide",
+            )}
           </a>
         </div>
         <dl>

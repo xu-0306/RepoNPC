@@ -1,4 +1,4 @@
-import { chromeLocale } from "../../i18n/languages";
+import { copyFor } from "../../i18n/adminChrome";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { LanguageTag as Locale } from "../../i18n/languages";
@@ -40,10 +40,11 @@ export function LocalModelSetup({
   const trackedIsGpu = tracked !== null && tracked === gpuOperation;
   const operationId = tracked?.operation_id;
   const active = tracked !== null;
-  const failure =
-    chromeLocale(locale) === "zh-TW"
-      ? "模型設定暫時無法完成。請重新整理或重試；手動編輯仍可使用。"
-      : "Model setup could not finish. Refresh or retry; manual editing remains available.";
+  const failure = copyFor(
+    locale,
+    "模型設定暫時無法完成。請重新整理或重試；手動編輯仍可使用。",
+    "Model setup could not finish. Refresh or retry; manual editing remains available.",
+  );
 
   const refresh = useCallback(async () => {
     const generation = lifetime.current;

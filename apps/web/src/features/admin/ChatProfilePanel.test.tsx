@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -42,6 +43,46 @@ describe("ChatProfilePanel", () => {
           },
         ]}
       />,
+    );
+    expectAdminChrome((chromeLocale) =>
+      renderToStaticMarkup(
+        <ChatProfilePanel
+          connections={[
+            {
+              connection_id: "chat-gateway",
+              display_name: "Private chat gateway",
+              provider: "openai_compatible",
+              source: "managed",
+              revision: 2,
+              endpoint_configured: true,
+              key_configured: true,
+              status: "configured",
+            },
+          ]}
+          error=""
+          locale={chromeLocale}
+          onActivate={vi.fn()}
+          onCreate={vi.fn()}
+          onDelete={vi.fn()}
+          onProbe={vi.fn()}
+          onRefresh={vi.fn()}
+          onUpdate={vi.fn()}
+          pending={false}
+          profiles={[
+            {
+              profile_id: "chat-profile",
+              connection_id: "chat-gateway",
+              connection_revision: 2,
+              model_id: "chat-model",
+              status: "ready",
+              active: false,
+              observed_model_id: "chat-model",
+              last_error_code: null,
+              last_probed_at: "2026-09-10T00:00:00Z",
+            },
+          ]}
+        />,
+      ),
     );
 
     expect(markup).toContain("Analysis and answer models");

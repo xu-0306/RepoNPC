@@ -1,4 +1,4 @@
-import { chromeLocale } from "../../i18n/languages";
+import { adminCopy, copyFor } from "../../i18n/adminChrome";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
@@ -116,9 +116,11 @@ function connectionLabel(
   );
   if (!connection) return connectionId;
   if (connection.source === "host-managed") {
-    return chromeLocale(locale) === "zh-TW"
-      ? "環境預設連線（回答）"
-      : "Environment connection (answers)";
+    return copyFor(
+      locale,
+      "環境預設連線（回答）",
+      "Environment connection (answers)",
+    );
   }
   return connection.display_name;
 }
@@ -140,7 +142,7 @@ export function ChatProfilePanel({
   managementActions = true,
   catalogChoice,
 }: Props) {
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   const editorRef = useRef<HTMLDetailsElement>(null);
   const [connectionId, setConnectionId] = useState("");
   const [modelId, setModelId] = useState("");
@@ -213,12 +215,14 @@ export function ChatProfilePanel({
       {notice && <p role="status">{notice}</p>}
       {catalogChoice && (
         <p role="status">
-          {chromeLocale(locale) === "zh-TW" ? "清單選擇" : "Catalog choice"}:{" "}
+          {copyFor(locale, "清單選擇", "Catalog choice")}:{" "}
           {catalogChoice.model_id} · {catalogChoice.envelope_evidence.provider}{" "}
           · {catalogChoice.quantization_id}.{" "}
-          {chromeLocale(locale) === "zh-TW"
-            ? "請確認服務提供相同模型與版本。現有設定與尚未儲存的輸入會保留；仍需新增、測試及選用。"
-            : "Confirm that your service provides the same model and revision. Existing settings and unsaved input are preserved; adding, testing and selection are still required."}
+          {copyFor(
+            locale,
+            "請確認服務提供相同模型與版本。現有設定與尚未儲存的輸入會保留；仍需新增、測試及選用。",
+            "Confirm that your service provides the same model and revision. Existing settings and unsaved input are preserved; adding, testing and selection are still required.",
+          )}
         </p>
       )}
       {profiles.length === 0 ? (
@@ -240,16 +244,10 @@ export function ChatProfilePanel({
                 <strong>{profile.model_id}</strong>
                 <span className="model-card__provider">
                   {profile.last_error_code
-                    ? chromeLocale(locale) === "zh-TW"
-                      ? "測試失敗"
-                      : "Test failed"
+                    ? copyFor(locale, "測試失敗", "Test failed")
                     : profile.status === "ready"
-                      ? chromeLocale(locale) === "zh-TW"
-                        ? "測試通過"
-                        : "Test passed"
-                      : chromeLocale(locale) === "zh-TW"
-                        ? "待測試"
-                        : "Needs test"}
+                      ? copyFor(locale, "測試通過", "Test passed")
+                      : copyFor(locale, "待測試", "Needs test")}
                 </span>
               </div>
               <dl>
@@ -290,9 +288,7 @@ export function ChatProfilePanel({
                 type="button"
               >
                 {pending && pendingProfileId === profile.profile_id
-                  ? chromeLocale(locale) === "zh-TW"
-                    ? "正在測試…"
-                    : "Testing…"
+                  ? copyFor(locale, "正在測試…", "Testing…")
                   : copy.probe}
               </button>
               {managementActions && !profile.active && (
@@ -313,9 +309,11 @@ export function ChatProfilePanel({
                 pending={pending}
                 blockedReason={
                   profile.active
-                    ? chromeLocale(locale) === "zh-TW"
-                      ? "公開網站正在使用此模型，請先到進階設定切換模型後再刪除。"
-                      : "The public site uses this model. Switch to another model in advanced settings before deleting it."
+                    ? copyFor(
+                        locale,
+                        "公開網站正在使用此模型，請先到進階設定切換模型後再刪除。",
+                        "The public site uses this model. Switch to another model in advanced settings before deleting it.",
+                      )
                     : undefined
                 }
                 onDelete={() => onDelete(profile.profile_id)}
@@ -370,16 +368,20 @@ export function ChatProfilePanel({
                       ?.focus();
                   }}
                 >
-                  {chromeLocale(locale) === "zh-TW"
-                    ? "填入所選模型名稱"
-                    : "Fill selected model name"}
+                  {copyFor(
+                    locale,
+                    "填入所選模型名稱",
+                    "Fill selected model name",
+                  )}
                   : {catalogChoice.model_id}
                 </button>
                 {editingId && (
                   <p>
-                    {chromeLocale(locale) === "zh-TW"
-                      ? "請先完成或取消目前的編輯，再新增清單模型。"
-                      : "Finish or cancel the current edit before adding a catalog model."}
+                    {copyFor(
+                      locale,
+                      "請先完成或取消目前的編輯，再新增清單模型。",
+                      "Finish or cancel the current edit before adding a catalog model.",
+                    )}
                   </p>
                 )}
               </>
@@ -423,9 +425,11 @@ export function ChatProfilePanel({
               {editingId ? copy.update : copy.create}
             </button>
             <p>
-              {chromeLocale(locale) === "zh-TW"
-                ? "模型名稱請從服務商複製。新增只會儲存設定；按「測試模型」才會連線，服務商可能計費。"
-                : "Copy the model name from your provider. Adding only saves the settings; testing connects to the service and may incur provider charges."}
+              {copyFor(
+                locale,
+                "模型名稱請從服務商複製。新增只會儲存設定；按「測試模型」才會連線，服務商可能計費。",
+                "Copy the model name from your provider. Adding only saves the settings; testing connects to the service and may incur provider charges.",
+              )}
             </p>
           </form>
         </ModelEditor>

@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -36,6 +37,15 @@ describe("admin workspace navigation and status", () => {
     };
     const welcome = renderToStaticMarkup(
       <AdminStatusCards locale="en" state={intro} status={status} />,
+    );
+    expectAdminChrome((chromeLocale) =>
+      renderToStaticMarkup(
+        <AdminStatusCards
+          locale={chromeLocale}
+          state={intro}
+          status={status}
+        />,
+      ),
     );
     const firstStep = renderToStaticMarkup(
       <AdminStatusCards

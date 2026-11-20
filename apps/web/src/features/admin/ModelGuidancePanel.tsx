@@ -1,3 +1,4 @@
+import { adminCopy } from "../../i18n/adminChrome";
 import { chromeLocale } from "../../i18n/languages";
 import { useEffect, useId, useRef, useState } from "react";
 import type { LanguageTag as Locale } from "../../i18n/languages";
@@ -225,7 +226,7 @@ export function ModelGuidancePanel({
   models,
   onChoose,
 }: ModelGuidancePanelProps) {
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   const id = useId();
   const formatMemory = (bytes: number | null | undefined) =>
     bytes != null && Number.isSafeInteger(bytes) && bytes >= 0
@@ -317,7 +318,7 @@ export function ModelGuidancePanel({
                   <ul>
                     {estimate.reason_codes.map((reason) => (
                       <li key={reason}>
-                        {REASONS[reason]?.[chromeLocale(locale)] ??
+                        {adminCopy(locale, REASONS[reason]) ??
                           copy.unknownGrade}
                       </li>
                     ))}

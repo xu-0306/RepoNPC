@@ -1,4 +1,3 @@
-/** Prevent an older list response from replacing a newly saved/tested setting. */
 export class ModelSetupRequests {
   private generation = 0;
 

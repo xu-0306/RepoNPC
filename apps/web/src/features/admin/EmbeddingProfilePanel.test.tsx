@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -44,6 +45,29 @@ describe("EmbeddingProfilePanel", () => {
             pending={false}
             profiles={[]}
           />,
+        );
+        expectAdminChrome((chromeLocale) =>
+          renderToStaticMarkup(
+            <EmbeddingProfilePanel
+              catalog={[]}
+              connections={[]}
+              error={embeddingProfileErrorMessage(
+                chromeLocale,
+                new Error(code),
+              )}
+              installedModels={[]}
+              locale={chromeLocale}
+              onActivate={vi.fn()}
+              onCreate={vi.fn()}
+              onDelete={vi.fn()}
+              onOllamaDelete={vi.fn()}
+              onOllamaPull={vi.fn()}
+              onProbe={vi.fn()}
+              onRefresh={vi.fn()}
+              pending={false}
+              profiles={[]}
+            />,
+          ),
         );
         expect(markup).toContain('role="alert"');
         expect(markup).toContain(message);

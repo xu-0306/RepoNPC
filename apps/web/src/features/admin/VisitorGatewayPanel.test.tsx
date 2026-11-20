@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -24,6 +25,15 @@ describe("visitor gateway panel", () => {
           request={request}
           pagesOrigin={null}
         />,
+      );
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <VisitorGatewayPanel
+            locale={chromeLocale}
+            request={request}
+            pagesOrigin={null}
+          />,
+        ),
       );
 
       expect(markup).toContain('aria-labelledby="visitor-gateway-heading"');

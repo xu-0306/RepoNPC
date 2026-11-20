@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -10,7 +11,7 @@ import {
 const settings = { chunk_count: 20, tools_enabled: true };
 
 function render(
-  locale: "zh-TW" | "en",
+  locale: "zh-TW" | "zh-CN" | "en",
   draft = draftFromAnswerSettings(settings),
 ) {
   return renderToStaticMarkup(
@@ -70,4 +71,8 @@ describe("chat answer settings", () => {
     const markup = render("en", { chunkCount: "8", toolsEnabled: false });
     expect(markup).not.toMatch(/<input[^>]*checked/);
   });
+});
+
+it("sweeps Simplified, Traditional, and English admin chrome", () => {
+  expectAdminChrome(render);
 });

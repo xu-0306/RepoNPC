@@ -1,3 +1,4 @@
+import { adminCopy, copyFor } from "../../i18n/adminChrome";
 import { chromeLocale, type LanguageTag } from "../../i18n/languages";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
@@ -59,7 +60,7 @@ export function AppearancePanel({
   onStateChange: (state: SceneAppearanceState) => void;
   applyDisabled?: boolean;
 }) {
-  const copy = appearanceCopy[chromeLocale(locale)];
+  const copy = adminCopy(locale, appearanceCopy);
   const [state, setState] = useState(initialState);
   const [settings, setSettings] = useState<ScenePreviewSettings>(
     initialState.settings ?? initialState.defaults,
@@ -439,9 +440,11 @@ export function AppearancePanel({
       {profileUnavailable && <p role="alert">{copy.profileUnavailable}</p>}
       {!matchingProfile && !profileUnavailable && (
         <p role="status">
-          {chromeLocale(locale) === "zh-TW"
-            ? "正在讀取與場景版本相符的作品集…"
-            : "Loading the portfolio for this scene revision…"}
+          {copyFor(
+            locale,
+            "正在讀取與場景版本相符的作品集…",
+            "Loading the portfolio for this scene revision…",
+          )}
         </p>
       )}
 
@@ -477,7 +480,7 @@ export function AppearancePanel({
                     onChange={() => update({ color_scheme: scheme.id })}
                     type="radio"
                   />
-                  {scheme.labels[chromeLocale(locale)]}
+                  {adminCopy(locale, scheme.labels)}
                 </label>
               ))}
             </div>
@@ -529,20 +532,14 @@ export function AppearancePanel({
             {copy.schemeChoice}
             <span className="px-badge" role="status">
               {settings.visitor_scheme_choice
-                ? chromeLocale(locale) === "zh-TW"
-                  ? "開啟"
-                  : "On"
-                : chromeLocale(locale) === "zh-TW"
-                  ? "關閉"
-                  : "Off"}
+                ? copyFor(locale, "開啟", "On")
+                : copyFor(locale, "關閉", "Off")}
             </span>
           </label>
         </div>
         <details className="scene-appearance__advanced">
           <summary>
-            {chromeLocale(locale) === "zh-TW"
-              ? "進階：強調色"
-              : "Advanced: accent color"}
+            {copyFor(locale, "進階：強調色", "Advanced: accent color")}
           </summary>
           <label>
             {copy.accent}
@@ -891,7 +888,7 @@ export function localizedPreviewNotice(
   locale: LanguageTag,
   item: PreviewNotice,
 ): { adjustedLabel: string | null; reason: string } {
-  const copy = appearanceCopy[chromeLocale(locale)];
+  const copy = adminCopy(locale, appearanceCopy);
   const adjustedValue = adjustedValueCopy(copy, item);
   return {
     adjustedLabel: adjustedValue ? `${copy.adjustedTo} ${adjustedValue}` : null,

@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import {
   Children,
   isValidElement,
@@ -7,6 +8,7 @@ import {
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { LANGUAGES } from "../../i18n/languages";
+import { chromeText } from "../../i18n/adminChrome";
 
 import {
   BatchAnalysisPanel,
@@ -122,6 +124,11 @@ describe("BatchAnalysisPanel", () => {
       const html = renderToStaticMarkup(
         <BatchAnalysisPanel {...props({ locale })} />,
       );
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <BatchAnalysisPanel {...props({ locale })} locale={chromeLocale} />,
+        ),
+      );
       expect(html).toContain(
         locale === "zh-TW"
           ? "重試所有可重試的專案"
@@ -235,17 +242,23 @@ describe("BatchAnalysisPanel", () => {
   it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
     "announces a pending cancellation and disables duplicate submission in %s",
     (locale) => {
+      const [cancel, pending] = {
+        "zh-TW": ["取消批次", "正在取消批次。"],
+        "zh-CN": ["取消批量", "正在取消批量。"],
+        en: ["Cancel batch", "Batch cancellation is in progress[.]"],
+        es: ["Cancel batch", "Batch cancellation is in progress[.]"],
+      }[locale];
       const markup = renderToStaticMarkup(
         <BatchAnalysisPanel
           {...props({ locale, actions: { pending: "cancel", error: null } })}
         />,
       );
       expect(markup).toMatch(
-        /<button[^>]*aria-busy="true"[^>]*disabled[^>]*>(Cancel batch|取消批次)<\/button>/,
+        new RegExp(
+          `<button[^>]*aria-busy="true"[^>]*disabled[^>]*>${cancel}</button>`,
+        ),
       );
-      expect(markup).toMatch(
-        /<p[^>]*role="status">(Batch cancellation is in progress\.|正在取消批次。)<\/p>/,
-      );
+      expect(markup).toMatch(new RegExp(`<p[^>]*role="status">${pending}</p>`));
     },
   );
 
@@ -834,15 +847,15 @@ describe("BatchAnalysisPanel", () => {
         expect(markup).toContain(
           unknown
             ? chrome === "zh-TW"
-              ? "伺服器可能已接受操作，但目前無法確認結果。"
+              ? chromeText(tag, "伺服器可能已接受操作，但目前無法確認結果。")
               : "The server may have accepted the operation, but its result is not confirmed yet."
             : chrome === "zh-TW"
-              ? "正在處理分析，請稍候。"
+              ? chromeText(tag, "正在處理分析，請稍候。")
               : "Updating analysis; please wait.",
         );
         expect(markup).not.toContain(
           chrome === "zh-TW"
-            ? "這一批沒有可重試的專案。"
+            ? chromeText(tag, "這一批沒有可重試的專案。")
             : "This batch has no projects that can be retried.",
         );
       }

@@ -1,3 +1,4 @@
+import { adminTemplate } from "../../i18n/adminChrome";
 import { chromeLocale } from "../../i18n/languages";
 
 /**
@@ -27,6 +28,6 @@ export function sectionTitle(section: SharingSection, title: string): string {
 export function sectionRef(locale: string, section: SharingSection): string {
   const number = sectionNumber(section);
   return chromeLocale(locale) === "zh-TW"
-    ? `第 ${number} 段`
+    ? adminTemplate(locale)`第 ${number} 段`
     : `section ${number}`;
 }

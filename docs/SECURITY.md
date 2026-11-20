@@ -480,6 +480,8 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 ## 24. Site languages and chat trust data (0.5.0, ADR-079)
 
+- **Admin display conversion (ADR-103).** `opencc-js` 1.0.5 (MIT) uses bundled dictionaries and needs no network at runtime. It runs only on built-in admin chrome. Author text, model output, repository data, and user input stay outside the conversion boundary.
+
 - **One rule for every language.** A registry language is served for chat only when its trust data is present and valid: `person_reference.<tag>.yml` with non-empty `references`, a non-empty list for the tag in every group of `inflation_terms.yml`, and fixed visitor messages (the English ones when the tag has none). A missing or invalid file is a startup error that names the language; it is never skipped silently. The person-reference check covers the visitor's language, English and every other site language, and the inflation registry is the union of all languages' terms.
 - **Generated Simplified Chinese data.** The `zh-CN` person-reference, inflation and visitor-message data is produced from the `zh-TW` data by `scripts/generate_zh_cn_policy.py` through `reponpc.i18n.convert`. A drift test fails when a generated entry differs from a fresh conversion; generated entries are never edited by hand.
 - **Spanish data is a draft.** The `es` files were written by the implementation and have **not** been reviewed by a Spanish speaker (status on 2026-11-03: not reviewed). Each `es` file starts with a `DRAFT` comment and a test fails if it is removed. Record the review date and reviewer role here, then remove the notices together. Until then an owner who enables `es` accepts that the person-claim and inflation checks for Spanish text are unreviewed.

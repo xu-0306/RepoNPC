@@ -1,4 +1,5 @@
-import { chromeLocale, type LanguageTag } from "../../i18n/languages";
+import { copyFor } from "../../i18n/adminChrome";
+import { type LanguageTag } from "../../i18n/languages";
 import type { ReactNode } from "react";
 import "../../p4-w4.css";
 
@@ -24,9 +25,7 @@ export function AdminAccessLayout({
       >
         <header className="admin-auth__header">
           <p className="admin-auth__eyebrow">
-            {chromeLocale(locale) === "zh-TW"
-              ? "本機管理主控台"
-              : "Local admin console"}
+            {copyFor(locale, "本機管理主控台", "Local admin console")}
           </p>
           <h1 className="admin-auth__title" id={headingId} tabIndex={-1}>
             {title}

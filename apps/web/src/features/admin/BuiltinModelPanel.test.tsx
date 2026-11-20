@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -309,6 +310,11 @@ describe("BuiltinModelPanel", () => {
   it("offers three choices without starting downloads or other actions on render", () => {
     const initial = props();
     const markup = renderToStaticMarkup(<BuiltinModelPanel {...initial} />);
+    expectAdminChrome((chromeLocale) =>
+      renderToStaticMarkup(
+        <BuiltinModelPanel {...initial} locale={chromeLocale} />,
+      ),
+    );
     expect(markup).toContain("<summary>Download the built-in model</summary>");
     expect(markup).toContain("Use an external model service");
     expect(markup).toContain("Set up later and continue manual editing");

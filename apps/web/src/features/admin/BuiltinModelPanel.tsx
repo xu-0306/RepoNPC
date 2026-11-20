@@ -1,4 +1,4 @@
-import { chromeLocale } from "../../i18n/languages";
+import { adminCopy } from "../../i18n/adminChrome";
 import { useId, useState } from "react";
 import type { LanguageTag as Locale } from "../../i18n/languages";
 import { CheckboxField } from "./CheckboxField";
@@ -191,7 +191,7 @@ export function BuiltinModelPanel({
   onExternal,
   onLater,
 }: BuiltinModelPanelProps) {
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   const id = useId();
   const [consentedModelId, setConsentedModelId] = useState<string | null>(null);
   const [deferred, setDeferred] = useState(false);

@@ -1,6 +1,6 @@
+import { adminCopy } from "../../i18n/adminChrome";
 import { useId, useState } from "react";
 
-import { chromeLocale } from "../../i18n/languages";
 import type { LanguageTag as Locale } from "../../i18n/languages";
 import type {
   BuiltinModelOperation,
@@ -133,7 +133,7 @@ export function GpuRuntimeSupport({
   onInstall,
   onCancel,
 }: GpuRuntimeSupportProps) {
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   const id = useId();
   const [consented, setConsented] = useState(false);
   const status = operation?.status;

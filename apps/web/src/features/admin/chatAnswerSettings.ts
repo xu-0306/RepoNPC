@@ -1,5 +1,3 @@
-// Pure helpers for the chat answer settings (ADR-102).
-
 export interface ChatAnswerSettings {
   chunk_count: number;
   tools_enabled: boolean;

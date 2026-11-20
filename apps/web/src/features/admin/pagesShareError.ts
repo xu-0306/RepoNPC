@@ -1,4 +1,4 @@
-import { chromeLocale } from "../../i18n/languages";
+import { copyFor } from "../../i18n/adminChrome";
 import type { LanguageTag as Locale } from "../../i18n/languages";
 import { sectionRef } from "./sharingSections";
 
@@ -38,5 +38,5 @@ const FALLBACK: Message = [
 export function pagesShareErrorMessage(locale: Locale, error: unknown): string {
   const code = error instanceof Error ? error.message : "REQUEST_FAILED";
   const message = Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : FALLBACK;
-  return message[chromeLocale(locale) === "zh-TW" ? 0 : 1];
+  return copyFor(locale, message[0], message[1]);
 }

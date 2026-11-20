@@ -1,3 +1,4 @@
+import { adminCopy, copyFor } from "../../i18n/adminChrome";
 import { chromeLocale, type LanguageTag } from "../../i18n/languages";
 import { InfoParagraphs } from "./InfoParagraphs";
 import "../../p4-w3.css";
@@ -392,7 +393,7 @@ export function GitHubShareGuide({
   localPreviewLabel,
   onCopy,
 }: GitHubShareGuideProps) {
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   const accountIsEmpty = account.trim().length === 0;
   const normalizedAccount = githubAccount(account);
   const uploadUrl = normalizedAccount
@@ -448,10 +449,7 @@ export function GitHubShareGuide({
       <p className="publication-kicker px-meta">GitHub</p>
       <h2 id="github-share-guide-heading">{copy.title}</h2>
       <details className="publication-info px-info">
-        <summary>
-          ⓘ{" "}
-          {chromeLocale(locale) === "zh-TW" ? "分享方式" : "How sharing works"}
-        </summary>
+        <summary>ⓘ {copyFor(locale, "分享方式", "How sharing works")}</summary>
         <InfoParagraphs locale={locale} text={copy.subtitle} />
         <InfoParagraphs
           locale={locale}
@@ -469,9 +467,7 @@ export function GitHubShareGuide({
 
       <div className="github-share__stage">
         <details className="publication-info px-info">
-          <summary>
-            ⓘ {chromeLocale(locale) === "zh-TW" ? "檔案內容" : "File contents"}
-          </summary>
+          <summary>ⓘ {copyFor(locale, "檔案內容", "File contents")}</summary>
           <InfoParagraphs locale={locale} text={copy.readmeContents} />
           <InfoParagraphs
             locale={locale}
@@ -491,11 +487,11 @@ export function GitHubShareGuide({
               />
               <ExternalLink
                 href={uploadUrl}
-                label={
-                  chromeLocale(locale) === "zh-TW"
-                    ? "開啟 GitHub README 上傳頁"
-                    : "Open the GitHub README upload page"
-                }
+                label={copyFor(
+                  locale,
+                  "開啟 GitHub README 上傳頁",
+                  "Open the GitHub README upload page",
+                )}
               />
             </>
           )}
@@ -527,9 +523,11 @@ export function GitHubShareGuide({
         {!pagesReady && (
           <p className="publication-preview-label" role="status">
             {localPreviewLabel ?? previewLabel(locale)}.{" "}
-            {chromeLocale(locale) === "zh-TW"
-              ? "先看內容。核對 Pages 後才能下載與分享。"
-              : "Review the content here. Verify Pages before downloading or sharing."}
+            {copyFor(
+              locale,
+              "先看內容。核對 Pages 後才能下載與分享。",
+              "Review the content here. Verify Pages before downloading or sharing.",
+            )}
           </p>
         )}
         <p id="github-share-readme-download-status" role="status">
@@ -552,11 +550,11 @@ export function GitHubShareGuide({
                 height={180}
                 pngBase64={localPreviewCard}
                 label={localPreviewLabel ?? previewLabel(locale)}
-                failureText={
-                  chromeLocale(locale) === "zh-TW"
-                    ? "名片預覽失敗"
-                    : "Card preview failed"
-                }
+                failureText={copyFor(
+                  locale,
+                  "名片預覽失敗",
+                  "Card preview failed",
+                )}
               />
             )}
             <label htmlFor="github-share-readme-preview">
@@ -578,9 +576,7 @@ export function GitHubShareGuide({
       </div>
 
       <details className="github-share__alternative">
-        <summary>
-          {chromeLocale(locale) === "zh-TW" ? "卡片 → README" : "Card → README"}
-        </summary>
+        <summary>{copyFor(locale, "卡片 → README", "Card → README")}</summary>
         <section
           aria-labelledby="github-share-profile-heading"
           className="github-share__stage"
@@ -807,11 +803,11 @@ export function GitHubShareGuide({
             <InfoParagraphs locale={locale} text={copy.protectedBranch} />
             <ExternalLink
               href={uploadUrl}
-              label={
-                chromeLocale(locale) === "zh-TW"
-                  ? "開啟 GitHub 卡片上傳頁"
-                  : "Open the GitHub card upload page"
-              }
+              label={copyFor(
+                locale,
+                "開啟 GitHub 卡片上傳頁",
+                "Open the GitHub card upload page",
+              )}
             />
           </details>
         </section>

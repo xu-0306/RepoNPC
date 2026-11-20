@@ -1,3 +1,4 @@
+import { copyFor } from "../../i18n/adminChrome";
 import { chromeLocale } from "../../i18n/languages";
 import type { LanguageTag as Locale } from "../../i18n/languages";
 
@@ -84,15 +85,17 @@ export function modelConnectionFailureMessage(
     ? chromeLocale(locale) === "zh-TW"
       ? message[0]
       : message[1]
-    : chromeLocale(locale) === "zh-TW"
-      ? "服務設定沒有更新，原設定仍保留。請確認網路與登入狀態後重試；若剛輸入過金鑰，請重新填入。"
-      : "The service setting was not updated and the existing setting is preserved. Check your network and sign-in, then retry. Re-enter any key you just submitted.";
+    : copyFor(
+        locale,
+        "服務設定沒有更新，原設定仍保留。請確認網路與登入狀態後重試；若剛輸入過金鑰，請重新填入。",
+        "The service setting was not updated and the existing setting is preserved. Check your network and sign-in, then retry. Re-enter any key you just submitted.",
+      );
   const requestId =
     failure.requestId &&
     /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(failure.requestId)
       ? failure.requestId
       : undefined;
   if (!requestId) return base;
-  const label = chromeLocale(locale) === "zh-TW" ? "診斷代碼" : "Diagnostic ID";
+  const label = copyFor(locale, "診斷代碼", "Diagnostic ID");
   return `${base} ${label}: ${requestId}`;
 }

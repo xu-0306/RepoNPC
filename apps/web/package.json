@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@lobehub/icons-static-svg": "1.91.0",
+    "opencc-js": "1.0.5",
     "react": "19.1.1",
     "react-aria-components": "1.21.1",
     "react-dom": "19.1.1"

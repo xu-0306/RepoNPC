@@ -1,4 +1,5 @@
-import { chromeLocale, type LanguageTag } from "../../i18n/languages";
+import { adminCopy, copyFor } from "../../i18n/adminChrome";
+import type { LanguageTag } from "../../i18n/languages";
 import "../../p4-w3.css";
 import { useEffect, useRef, useState } from "react";
 import type { ClaimKind } from "./ClaimEditor";
@@ -86,7 +87,6 @@ export function CoverageFaqPanel({
   draftChanged: boolean;
   onAddClaim: (repository: string, kind: ClaimKind) => void;
 }) {
-  const zh = chromeLocale(locale) === "zh-TW";
   const mounted = useRef(true);
   const currentLocale = useRef(contentLocale);
   const generation = useRef(0);
@@ -138,23 +138,29 @@ export function CoverageFaqPanel({
     };
   }, [request, contentLocale, bundleId]);
   const statusNames = {
-    unchecked: zh ? "尚未檢查" : "Not checked",
-    answered: zh ? "已回答" : "Answered",
-    partially_answered: zh ? "部分回答" : "Partially answered",
-    no_relevant_content: zh ? "沒有相關內容" : "No relevant content",
+    unchecked: copyFor(locale, "尚未檢查", "Not checked"),
+    answered: copyFor(locale, "已回答", "Answered"),
+    partially_answered: copyFor(locale, "部分回答", "Partially answered"),
+    no_relevant_content: copyFor(locale, "沒有相關內容", "No relevant content"),
   };
   function errorText(code: string) {
     if (code === "FAQ_VARIANTS_INVALID")
-      return zh
-        ? "替代問法最多八個，每個不超過二百字，且必須彼此不同並與主問題不同。"
-        : "Use at most eight alternatives of up to 200 characters each. They must be unique and differ from the main question.";
+      return copyFor(
+        locale,
+        "替代問法最多八個，每個不超過二百字，且必須彼此不同並與主問題不同。",
+        "Use at most eight alternatives of up to 200 characters each. They must be unique and differ from the main question.",
+      );
     if (code.includes("CONFLICT") || code.includes("STALE"))
-      return zh
-        ? "內容版本已變更，請重新檢查後操作。"
-        : "The content version changed. Refresh and review again.";
-    return zh
-      ? "操作未完成。請檢查模型與本機準備狀態後重試。"
-      : "Could not complete. Check models and local preparation, then retry.";
+      return copyFor(
+        locale,
+        "內容版本已變更，請重新檢查後操作。",
+        "The content version changed. Refresh and review again.",
+      );
+    return copyFor(
+      locale,
+      "操作未完成。請檢查模型與本機準備狀態後重試。",
+      "Could not complete. Check models and local preparation, then retry.",
+    );
   }
   async function run(operation: () => Promise<void>) {
     if (busyRef.current) return;
@@ -197,7 +203,7 @@ export function CoverageFaqPanel({
     for (const entry of queue.entries.filter((entry) => entry.topic !== null)) {
       if (!active()) return;
       setNotice(
-        `${zh ? "使用模型檢查" : "Checking with models"}: ${entry.question}`,
+        `${copyFor(locale, "使用模型檢查", "Checking with models")}: ${entry.question}`,
       );
       await generate(entry);
       if (!active()) return;
@@ -205,36 +211,44 @@ export function CoverageFaqPanel({
     }
     if (!active()) return;
     setNotice(
-      zh
-        ? "涵蓋檢查已完成；建議 FAQ 可逐題生成與審核。"
-        : "Coverage checked. Generate and review suggested FAQ entries individually.",
+      copyFor(
+        locale,
+        "涵蓋檢查已完成；建議 FAQ 可逐題生成與審核。",
+        "Coverage checked. Generate and review suggested FAQ entries individually.",
+      ),
     );
   }
   return (
     <section className="coverage-faq px-panel" aria-labelledby="faq-heading">
       <h2 id="faq-heading">
-        {zh ? "涵蓋檢查與 FAQ 審核" : "Coverage and FAQ review"}
+        {copyFor(locale, "涵蓋檢查與 FAQ 審核", "Coverage and FAQ review")}
       </h2>
       <details className="publication-info px-info">
         <summary>
-          ⓘ {zh ? "模型使用與審核說明" : "Model use and review"}
+          ⓘ {copyFor(locale, "模型使用與審核說明", "Model use and review")}
         </summary>
         <p>
-          {zh
-            ? "檢查目前已準備的本機版本，會使用已選模型。缺口不會阻擋發布。FAQ 只有核准後才提供給訪客。"
-            : "Check the prepared local version using your selected models. Gaps never block publication. Visitors receive only approved FAQ answers."}
+          {copyFor(
+            locale,
+            "檢查目前已準備的本機版本，會使用已選模型。缺口不會阻擋發布。FAQ 只有核准後才提供給訪客。",
+            "Check the prepared local version using your selected models. Gaps never block publication. Visitors receive only approved FAQ answers.",
+          )}
         </p>
         <p>
-          {zh
-            ? "改寫會開啟貢獻編輯器。儲存陳述並更新 NPC 後，請重新生成及審核 FAQ。新回答不保證引用這段陳述。"
-            : "Rewrite opens the contribution editor. Save the statement and update the NPC. Then regenerate and review the FAQ. The new answer may not cite this statement."}
+          {copyFor(
+            locale,
+            "改寫會開啟貢獻編輯器。儲存陳述並更新 NPC 後，請重新生成及審核 FAQ。新回答不保證引用這段陳述。",
+            "Rewrite opens the contribution editor. Save the statement and update the NPC. Then regenerate and review the FAQ. The new answer may not cite this statement.",
+          )}
         </p>
       </details>
       {draftChanged && (
         <p>
-          {zh
-            ? "草稿已變更。檢查結果仍對應目前版本；更新 NPC 後再檢查新內容。"
-            : "The draft changed. Results refer to the current version; update the NPC to check the new content."}
+          {copyFor(
+            locale,
+            "草稿已變更。檢查結果仍對應目前版本；更新 NPC 後再檢查新內容。",
+            "The draft changed. Results refer to the current version; update the NPC to check the new content.",
+          )}
         </p>
       )}
       <button
@@ -243,9 +257,11 @@ export function CoverageFaqPanel({
         disabled={busy || !bundleId}
         onClick={() => void run(check)}
       >
-        {zh
-          ? "使用模型檢查六個標準問題"
-          : "Check six standard questions with models"}
+        {copyFor(
+          locale,
+          "使用模型檢查六個標準問題",
+          "Check six standard questions with models",
+        )}
       </button>
       <button
         className="px-button px-button--secondary"
@@ -253,7 +269,7 @@ export function CoverageFaqPanel({
         disabled={busy}
         onClick={() => void run(refresh)}
       >
-        {zh ? "重新整理審核佇列" : "Refresh review queue"}
+        {copyFor(locale, "重新整理審核佇列", "Refresh review queue")}
       </button>
       <button
         className="px-button px-button--secondary"
@@ -277,10 +293,10 @@ export function CoverageFaqPanel({
           })
         }
       >
-        {zh ? "下載已核准 FAQ JSON" : "Download approved FAQ JSON"}
+        {copyFor(locale, "下載已核准 FAQ JSON", "Download approved FAQ JSON")}
       </button>
       <label htmlFor="faq-repository">
-        {zh ? "補充陳述的專案" : "Project for the new statement"}
+        {copyFor(locale, "補充陳述的專案", "Project for the new statement")}
       </label>
       <select
         className="px-field"
@@ -309,8 +325,12 @@ export function CoverageFaqPanel({
           <h3>{entry.question}</h3>
           {entry.variants.length > 0 && (
             <p>
-              {zh ? "核准的替代問法：" : "Approved alternate questions: "}
-              {entry.variants.join(zh ? "、" : " · ")}
+              {copyFor(
+                locale,
+                "核准的替代問法：",
+                "Approved alternate questions: ",
+              )}
+              {entry.variants.join(copyFor(locale, "、", " · "))}
             </p>
           )}
           <p>
@@ -318,29 +338,25 @@ export function CoverageFaqPanel({
             {entry.no_match_reason && (
               <span>
                 {" "}
-                · {noMatchLabels[entry.no_match_reason][chromeLocale(locale)]}
+                · {adminCopy(locale, noMatchLabels[entry.no_match_reason])}
               </span>
             )}
           </p>
           {entry.needs_reconfirmation && (
             <p>
-              {zh
-                ? "版本已變更，需要重新生成與確認；目前不提供給訪客。"
-                : "The version changed. Regenerate and reconfirm; visitors cannot receive this answer."}
+              {copyFor(
+                locale,
+                "版本已變更，需要重新生成與確認；目前不提供給訪客。",
+                "The version changed. Regenerate and reconfirm; visitors cannot receive this answer.",
+              )}
             </p>
           )}
           <p>
             {entry.review_state === "approved"
-              ? zh
-                ? "已核准"
-                : "Approved"
+              ? copyFor(locale, "已核准", "Approved")
               : entry.review_state === "rejected"
-                ? zh
-                  ? "已拒絕"
-                  : "Rejected"
-                : zh
-                  ? "待審核"
-                  : "Pending review"}
+                ? copyFor(locale, "已拒絕", "Rejected")
+                : copyFor(locale, "待審核", "Pending review")}
           </p>
           {entry.answer_markdown && (
             <p className="coverage-faq__answer">{entry.answer_markdown}</p>
@@ -357,9 +373,11 @@ export function CoverageFaqPanel({
           {entry.dropped_segments.length > 0 && (
             <details>
               <summary>
-                {zh
-                  ? "僅作者可見的略過段落原因"
-                  : "Owner-only dropped segment reasons"}
+                {copyFor(
+                  locale,
+                  "僅作者可見的略過段落原因",
+                  "Owner-only dropped segment reasons",
+                )}
               </summary>
               <ul>
                 {entry.dropped_segments.map((segment) => (
@@ -398,7 +416,7 @@ export function CoverageFaqPanel({
               })
             }
           >
-            {zh ? "核准" : "Approve"}
+            {copyFor(locale, "核准", "Approve")}
           </button>
           <button
             className="px-button px-button--secondary"
@@ -419,7 +437,7 @@ export function CoverageFaqPanel({
               })
             }
           >
-            {zh ? "拒絕" : "Reject"}
+            {copyFor(locale, "拒絕", "Reject")}
           </button>
           <button
             className="px-button px-button--secondary"
@@ -431,7 +449,7 @@ export function CoverageFaqPanel({
               })
             }
           >
-            {zh ? "使用模型重新生成" : "Regenerate with models"}
+            {copyFor(locale, "使用模型重新生成", "Regenerate with models")}
           </button>
           <button
             className="px-button px-button--secondary"
@@ -442,14 +460,16 @@ export function CoverageFaqPanel({
               setVariantsText(entry.variants.join("\n"));
             }}
           >
-            {zh ? "編輯替代問法" : "Edit alternate questions"}
+            {copyFor(locale, "編輯替代問法", "Edit alternate questions")}
           </button>
           {variantsEntryId === entry.entry_id && (
             <div>
               <label htmlFor={`faq-variants-${entry.entry_id}`}>
-                {zh
-                  ? "每行輸入一個替代問法（最多八個，每個 200 字）"
-                  : "Enter one alternate question per line (up to eight, 200 characters each)"}
+                {copyFor(
+                  locale,
+                  "每行輸入一個替代問法（最多八個，每個 200 字）",
+                  "Enter one alternate question per line (up to eight, 200 characters each)",
+                )}
               </label>
               <textarea
                 className="px-field"
@@ -460,9 +480,11 @@ export function CoverageFaqPanel({
                 value={variantsText}
               />
               <p>
-                {zh
-                  ? "儲存後這題會回到待審核；答案不會被修改。"
-                  : "Saving returns this item to pending review; its answer is not changed."}
+                {copyFor(
+                  locale,
+                  "儲存後這題會回到待審核；答案不會被修改。",
+                  "Saving returns this item to pending review; its answer is not changed.",
+                )}
               </p>
               <button
                 className="px-button px-button--secondary"
@@ -489,7 +511,7 @@ export function CoverageFaqPanel({
                   })
                 }
               >
-                {zh ? "儲存替代問法" : "Save alternate questions"}
+                {copyFor(locale, "儲存替代問法", "Save alternate questions")}
               </button>
               <button
                 className="px-button px-button--secondary"
@@ -500,7 +522,7 @@ export function CoverageFaqPanel({
                   setVariantsText("");
                 }}
               >
-                {zh ? "取消" : "Cancel"}
+                {copyFor(locale, "取消", "Cancel")}
               </button>
             </div>
           )}
@@ -512,7 +534,7 @@ export function CoverageFaqPanel({
               onAddClaim(repository || repositories[0], entry.claim_kind)
             }
           >
-            {zh ? "改寫為我的自述" : "Rewrite as my statement"}
+            {copyFor(locale, "改寫為我的自述", "Rewrite as my statement")}
           </button>
           {entry.coverage_status !== "answered" && entry.topic && (
             <button
@@ -523,7 +545,7 @@ export function CoverageFaqPanel({
                 onAddClaim(repository || repositories[0], entry.claim_kind)
               }
             >
-              {zh ? "補一段自述" : "Add my statement to fill gap"}
+              {copyFor(locale, "補一段自述", "Add my statement to fill gap")}
             </button>
           )}
         </article>

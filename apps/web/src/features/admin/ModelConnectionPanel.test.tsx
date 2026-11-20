@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -30,6 +31,32 @@ describe("ModelConnectionPanel", () => {
           onUpdate={vi.fn()}
           onDelete={vi.fn()}
         />,
+      );
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <ModelConnectionPanel
+            locale={chromeLocale}
+            pending={false}
+            error=""
+            connections={[
+              {
+                connection_id: "api",
+                display_name: "Selected service",
+                provider: "openai_compatible",
+                source: "managed",
+                revision: 2,
+                endpoint_configured: true,
+                key_configured: true,
+                status: "configured",
+                chat_api: "responses",
+              },
+            ]}
+            onRefresh={vi.fn()}
+            onCreate={vi.fn()}
+            onUpdate={vi.fn()}
+            onDelete={vi.fn()}
+          />,
+        ),
       );
       expect(markup).toContain("<dd>Responses</dd>");
       expect(markup).toContain(

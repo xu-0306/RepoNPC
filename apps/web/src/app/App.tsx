@@ -1,3 +1,4 @@
+import { adminCopy } from "../i18n/adminChrome";
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import { AdminAccessLayout } from "../features/admin/AdminAccessLayout";
@@ -48,7 +49,7 @@ function AdminRouter() {
           mode="loading"
         >
           <p className="admin-auth__status" role="status">
-            {ADMIN_LOADING_COPY[chromeLocale(locale)]}
+            {adminCopy(locale, ADMIN_LOADING_COPY)}
           </p>
         </AdminAccessLayout>
       }

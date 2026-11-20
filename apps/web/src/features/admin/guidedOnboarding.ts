@@ -1,3 +1,4 @@
+import { adminCopy, adminTemplate, copyFor } from "../../i18n/adminChrome";
 import type { ReactNode } from "react";
 
 import {
@@ -1152,12 +1153,16 @@ export function guidedErrorMessage(
       .map((repository) => repository.metadata.slug);
     if (duplicates.length) {
       return chromeLocale(locale) === "zh-TW"
-        ? `這些專案有重複的貢獻項目：${duplicates.join("、")}。請刪除重複項目後再試。你的輸入已保留。`
+        ? adminTemplate(
+            locale,
+          )`這些專案有重複的貢獻項目：${duplicates.join("、")}。請刪除重複項目後再試。你的輸入已保留。`
         : `These projects have duplicate contribution items: ${duplicates.join(", ")}. Remove the duplicates and try again. Your input is kept.`;
     }
-    return chromeLocale(locale) === "zh-TW"
-      ? "草稿內容未通過驗證，目前輸入仍保留。請返回檢查必填欄位、所有網站語言的內容，以及專案、貢獻和基本資料的確認狀態，再重試建立草稿。"
-      : "The draft did not pass validation. Your input is kept. Go back and check required fields, all site languages, and project, contribution and profile confirmations, then retry creating the draft.";
+    return copyFor(
+      locale,
+      "草稿內容未通過驗證，目前輸入仍保留。請返回檢查必填欄位、所有網站語言的內容，以及專案、貢獻和基本資料的確認狀態，再重試建立草稿。",
+      "The draft did not pass validation. Your input is kept. Go back and check required fields, all site languages, and project, contribution and profile confirmations, then retry creating the draft.",
+    );
   }
   const messages: Record<
     string,
@@ -1289,10 +1294,12 @@ export function guidedErrorMessage(
     },
   };
   return (
-    messages[code]?.[chromeLocale(locale)] ??
-    (chromeLocale(locale) === "zh-TW"
-      ? "操作未完成，目前無法確認原因，但輸入仍保留。請確認本機服務狀態後重試；若持續失敗，先保留未儲存內容，再到「維護」查看服務狀態。"
-      : "The operation did not complete and the cause is unknown. Your input is kept. Check the local service and retry; if it still fails, keep a copy of unsaved content and open Maintenance to check service status.")
+    adminCopy(locale, messages[code]) ??
+    copyFor(
+      locale,
+      "操作未完成，目前無法確認原因，但輸入仍保留。請確認本機服務狀態後重試；若持續失敗，先保留未儲存內容，再到「維護」查看服務狀態。",
+      "The operation did not complete and the cause is unknown. Your input is kept. Check the local service and retry; if it still fails, keep a copy of unsaved content and open Maintenance to check service status.",
+    )
   );
 }
 

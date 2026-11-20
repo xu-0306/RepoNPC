@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -65,6 +66,11 @@ describe("ModelGuidancePanel", () => {
   it("offers an explicitly requested device check without running it on render", () => {
     const initial = props();
     const markup = renderToStaticMarkup(<ModelGuidancePanel {...initial} />);
+    expectAdminChrome((chromeLocale) =>
+      renderToStaticMarkup(
+        <ModelGuidancePanel {...initial} locale={chromeLocale} />,
+      ),
+    );
     expect(initial.onCheck).not.toHaveBeenCalled();
     expect(markup).toContain("Check this host");
     expect(markup).toContain(

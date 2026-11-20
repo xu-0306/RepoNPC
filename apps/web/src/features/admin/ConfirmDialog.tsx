@@ -1,4 +1,4 @@
-import { chromeLocale } from "../../i18n/languages";
+import { copyFor } from "../../i18n/adminChrome";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import {
@@ -58,7 +58,7 @@ export function ConfirmDialogView({
               autoFocus
               onPress={() => onClose(false)}
             >
-              {chromeLocale(locale) === "zh-TW" ? "取消" : "Cancel"}
+              {copyFor(locale, "取消", "Cancel")}
             </Button>
             <Button
               className={

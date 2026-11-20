@@ -1,3 +1,4 @@
+import { chromeText } from "../../i18n/adminChrome";
 import { chromeLocale } from "../../i18n/languages";
 import type { LanguageTag as Locale } from "../../i18n/languages";
 
@@ -63,18 +64,21 @@ export function modelProbeError(
     const message = providerMessage?.trim()
       ? providerMessage
       : [
-          "未提供可顯示的錯誤文字。",
+          chromeText(locale, "未提供可顯示的錯誤文字。"),
           "No displayable error message was provided.",
         ][index];
     return `HTTP ${http[1]}: ${message}`;
   }
   if (code === "PROVIDER_INVALID_RESPONSE" && providerMessage?.trim()) {
-    return `${ERRORS[code][index]} ${providerMessage}`;
+    return `${chromeText(locale, ERRORS[code][index])} ${providerMessage}`;
   }
   return Object.hasOwn(ERRORS, code)
-    ? ERRORS[code][index]
+    ? chromeText(locale, ERRORS[code][index])
     : [
-        "測試未通過，沒有可用的詳細原因；請重新測試以取得最新結果。",
+        chromeText(
+          locale,
+          "測試未通過，沒有可用的詳細原因；請重新測試以取得最新結果。",
+        ),
         "The test failed without a detailed reason. Test again to get the latest result.",
       ][index];
 }

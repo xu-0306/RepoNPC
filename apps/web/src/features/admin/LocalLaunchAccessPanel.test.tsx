@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LocalLaunchAccessPanel } from "./LocalLaunchAccessPanel";
@@ -8,6 +9,11 @@ describe("local access presentation", () => {
       it(`${locale} ${state} has a themed landmark without unauthorized actions`, () => {
         const markup = renderToStaticMarkup(
           <LocalLaunchAccessPanel locale={locale} state={state} />,
+        );
+        expectAdminChrome((chromeLocale) =>
+          renderToStaticMarkup(
+            <LocalLaunchAccessPanel locale={chromeLocale} state={state} />,
+          ),
         );
         expect(markup).toContain(`class="admin-auth-shell" lang="${locale}"`);
         expect(markup).toContain(

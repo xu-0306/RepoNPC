@@ -1,4 +1,4 @@
-import { chromeLocale } from "../../i18n/languages";
+import { adminCopy } from "../../i18n/adminChrome";
 import { useEffect, useId, useRef, useState } from "react";
 import type { LanguageTag as Locale } from "../../i18n/languages";
 import { CheckboxField } from "./CheckboxField";
@@ -228,7 +228,7 @@ function MaintenanceContent({
   onPinPrevious,
   onStopGateway,
 }: MaintenancePanelProps) {
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   const id = useId();
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");

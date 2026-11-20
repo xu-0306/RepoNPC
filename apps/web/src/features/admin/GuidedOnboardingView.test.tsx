@@ -7,6 +7,8 @@ import {
 } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { messages } from "../../i18n/messages";
+import { chromeText } from "../../i18n/adminChrome";
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { LANGUAGES, deriveConverter, endonym } from "../../i18n/languages";
 import { ADMIN_CHROMES, siteState } from "./__fixtures__/siteLanguages";
 const initialLanguages = LANGUAGES.filter(({ tag }) =>
@@ -934,6 +936,61 @@ function recoveredBatch(overrides: Partial<BatchAnalysisPanelProps> = {}) {
   );
 }
 
+it("sweeps admin chrome in every guided step and preserves sourced text", () => {
+  const owner = "擁有者體驗";
+  const model = "模型資料庫";
+  const name = "開源專案";
+  const repo = repository({
+    metadata: { ...metadata, name, description: name },
+    ownerStatement: owner,
+    proposal: {
+      role: { "zh-TW": model, "zh-CN": model, en: model, es: model },
+      summary: { "zh-TW": model, "zh-CN": model, en: model, es: model },
+      claims: [],
+    },
+    analysis: {
+      ...analysis,
+      inferences: analysis.inferences.map((item) => ({
+        ...item,
+        title: { "zh-TW": model, en: model },
+        statement: { "zh-TW": model, en: model },
+      })),
+    },
+  });
+  expectAdminChrome(
+    (locale) =>
+      [
+        "intro",
+        "models",
+        "repositories",
+        "analysis",
+        "contributions",
+        "profile",
+        "review",
+        "draft",
+      ]
+        .map((step) =>
+          renderToStaticMarkup(
+            <GuidedOnboardingView
+              {...props({
+                locale,
+                state: state({
+                  step: step as GuidedOnboardingState["step"],
+                  repositories: [repo],
+                  profile: {
+                    ...initialGuidedOnboardingState().profile,
+                    greeting: { "zh-TW": owner, en: owner } as LocalizedText,
+                  },
+                }),
+              })}
+            />,
+          ),
+        )
+        .join(""),
+    [owner, model, name],
+  );
+});
+
 describe.each(LANGUAGES)("AC-108 batch recovery in $tag", ({ tag, chrome }) => {
   it.each([
     "intro",
@@ -945,7 +1002,8 @@ describe.each(LANGUAGES)("AC-108 batch recovery in $tag", ({ tag, chrome }) => {
     "review",
     "draft",
   ] as const)("keeps one usable batch panel at the %s step", (step) => {
-    const cancel = chrome === "en" ? "Cancel batch" : "取消批次";
+    const cancel =
+      chrome === "en" ? "Cancel batch" : chromeText(tag, "取消批次");
     for (const status of [
       "queued",
       "running",
@@ -981,7 +1039,9 @@ describe.each(LANGUAGES)("AC-108 batch recovery in $tag", ({ tag, chrome }) => {
           /<button[^>]*disabled[^>]*>(Back|返回)<\/button>/,
         );
         expect(markup).toMatch(
-          /<button[^>]*disabled[^>]*>(Start over|重新開始)<\/button>/,
+          new RegExp(
+            `<button[^>]*disabled[^>]*>(Start over|${chromeText(tag, "重新開始")})</button>`,
+          ),
         );
         expect(
           markup.indexOf('id="guided-navigation-batch-reason"'),
@@ -1053,11 +1113,13 @@ describe.each(LANGUAGES)("AC-108 batch recovery in $tag", ({ tag, chrome }) => {
     expect(markup).toContain(
       chrome === "en"
         ? "Check the current status and try again."
-        : "請確認目前狀態後再試。",
+        : chromeText(tag, "請確認目前狀態後再試。"),
     );
     expect(markup).not.toContain("PRIVATE_ERROR_CANARY");
     expect(markup).not.toMatch(
-      /<button[^>]*disabled[^>]*>(Cancel batch|取消批次)<\/button>/,
+      new RegExp(
+        `<button[^>]*disabled[^>]*>(Cancel batch|${chromeText(tag, "取消批次")})</button>`,
+      ),
     );
     expect(markup).toMatch(/<button[^>]*disabled[^>]*>(Back|返回)<\/button>/);
   });
@@ -2269,7 +2331,7 @@ describe("GuidedOnboardingView", () => {
       );
       const label =
         chrome === "zh-TW"
-          ? "重新檢查以開始下一批"
+          ? chromeText(tag, "重新檢查以開始下一批")
           : "Check again for a new batch";
       expect(markup).toMatch(new RegExp(`<button[^>]*>${label}</button>`));
       expect(markup).not.toMatch(
@@ -2280,7 +2342,7 @@ describe("GuidedOnboardingView", () => {
       );
       expect(markup).not.toContain(
         chrome === "zh-TW"
-          ? "請先完成可用的分析前檢查。"
+          ? chromeText(tag, "請先完成可用的分析前檢查。")
           : "Complete an available preflight before starting.",
       );
     },
@@ -2346,7 +2408,7 @@ describe("GuidedOnboardingView", () => {
         expect(markup).toMatch(
           /<button[^>]*aria-describedby="guided-batch-create-reason"[^>]*disabled/,
         );
-        expect(markup).toContain(reason);
+        expect(markup).toContain(chromeText(tag, reason));
       }
     },
   );
@@ -2813,7 +2875,7 @@ it.each([
   ],
   [
     "zh-CN",
-    "選擇公開的 GitHub 專案，確認系統找到的資訊，再補上你自己的貢獻。完成後會得到一張放在 README 的名片，訪客點開就能聊你的作品。",
+    "选择公开的 GitHub 项目，确认系统找到的信息，再补上你自己的贡献。完成后会得到一张放在 README 的名片，访客点开就能聊你的作品。",
   ],
   [
     "en",

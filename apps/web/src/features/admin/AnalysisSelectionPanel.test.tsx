@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { AnalysisSelectionPanel } from "./AnalysisSelectionPanel";
@@ -85,6 +86,19 @@ describe("AnalysisSelectionPanel", () => {
           error=""
           onSelect={vi.fn()}
         />,
+      );
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <AnalysisSelectionPanel
+            locale={chromeLocale}
+            chatProfiles={[]}
+            embeddingProfiles={[]}
+            value={null}
+            pending={false}
+            error=""
+            onSelect={vi.fn()}
+          />,
+        ),
       );
       const buttonLabel = selection.match(
         /<button\b[^>]*>([^<]+)<\/button>/,

@@ -1,3 +1,4 @@
+import { adminCopy, copyFor } from "../../i18n/adminChrome";
 import { chromeLocale } from "../../i18n/languages";
 import { useEffect, useState } from "react";
 
@@ -646,7 +647,7 @@ export function BatchAnalysisPanel({
   onReconcile,
   onRetryPreflight,
 }: BatchAnalysisPanelProps) {
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   const availability = batchActionAvailability(job, actions);
   const activeJob = job !== null && !isTerminalJob(job.status);
 
@@ -664,9 +665,7 @@ export function BatchAnalysisPanel({
         </h2>
         <details className="p4-w1-batch-info">
           <summary>
-            {chromeLocale(locale) === "zh-TW"
-              ? "分析與隱私說明"
-              : "Analysis and privacy details"}
+            {copyFor(locale, "分析與隱私說明", "Analysis and privacy details")}
           </summary>
           <p>{copy.description}</p>
         </details>
@@ -852,7 +851,7 @@ function PreflightSummary({
           <ul>
             {preflight.blockers.map((blocker, index) => (
               <li key={`${blocker.kind}:${blocker.slug}:${index}`}>
-                {copy.blocker(blocker)}
+                {blockerMessage(copy, blocker)}
                 {blocker.kind === "rate_limited" &&
                 preflight.retryAfterSeconds !== undefined
                   ? ` ${copy.retryAfter(preflight.retryAfterSeconds)}`
@@ -1039,9 +1038,11 @@ function ProgressSummary({
       <p>{copy.progressSummary(progress)}</p>
       {progress.overdue && (
         <p role="status">
-          {chromeLocale(locale) === "zh-TW"
-            ? "比預期久。下方顯示目前階段，可繼續等候或暫停。"
-            : "Taking longer than expected. The current stage is shown below. You can wait or pause."}
+          {copyFor(
+            locale,
+            "比預期久。下方顯示目前階段，可繼續等候或暫停。",
+            "Taking longer than expected. The current stage is shown below. You can wait or pause.",
+          )}
         </p>
       )}
       <div
@@ -1414,7 +1415,7 @@ function repositoryErrorMessage(
         "The chat model returned an unconfirmed personal attribution, so the safety policy rejected the result.",
     },
   };
-  if (reason) return reasonMessages[chromeLocale(locale)][reason];
+  if (reason) return adminCopy(locale, reasonMessages)[reason];
 
   const code = safeRepositoryErrorCode(error.code);
   const codeMessages: Record<
@@ -1486,9 +1487,19 @@ function repositoryErrorMessage(
     },
   };
   return (
-    codeMessages[chromeLocale(locale)][code] ??
-    codeMessages[chromeLocale(locale)].ANALYSIS_FAILED
+    adminCopy(locale, codeMessages)[code] ??
+    adminCopy(locale, codeMessages).ANALYSIS_FAILED
   );
+}
+
+function blockerMessage(
+  copy: Copy,
+  blocker: Parameters<Copy["blocker"]>[0],
+): string {
+  const message = copy.blocker({ ...blocker, slug: "" });
+  return ["selection_changed", "archived", "not_found"].includes(blocker.kind)
+    ? blocker.slug + message
+    : message;
 }
 
 function operationErrorMessage(error: BatchOperationError, copy: Copy): string {
@@ -1556,7 +1567,7 @@ function batchStatusLabel(status: BatchJobStatus, locale: Locale): string {
       failed: "Failed",
     },
   };
-  return labels[chromeLocale(locale)][status];
+  return adminCopy(locale, labels)[status];
 }
 
 function repositoryStageLabel(
@@ -1594,7 +1605,7 @@ function repositoryStageLabel(
       complete: "Complete",
     },
   };
-  return labels[chromeLocale(locale)][stage];
+  return adminCopy(locale, labels)[stage];
 }
 
 function repositoryStateLabel(
@@ -1625,7 +1636,7 @@ function repositoryStateLabel(
       complete: "Complete",
     },
   };
-  return labels[chromeLocale(locale)][item.state];
+  return adminCopy(locale, labels)[item.state];
 }
 
 function formatDurationRange(

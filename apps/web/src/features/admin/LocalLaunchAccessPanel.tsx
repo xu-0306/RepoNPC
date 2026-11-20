@@ -1,4 +1,5 @@
-import { chromeLocale, type LanguageTag } from "../../i18n/languages";
+import { adminCopy } from "../../i18n/adminChrome";
+import { type LanguageTag } from "../../i18n/languages";
 import { AdminAccessLayout } from "./AdminAccessLayout";
 
 type LocalLaunchAccessPanelProps = {
@@ -25,7 +26,7 @@ export function LocalLaunchAccessPanel({
   locale,
   state,
 }: LocalLaunchAccessPanelProps) {
-  const text = copy[chromeLocale(locale)];
+  const text = adminCopy(locale, copy);
 
   return (
     <AdminAccessLayout

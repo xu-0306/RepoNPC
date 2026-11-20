@@ -1,9 +1,5 @@
-import {
-  LANGUAGES,
-  chromeLocale,
-  endonym,
-  type LanguageTag,
-} from "../../i18n/languages";
+import { adminCopy } from "../../i18n/adminChrome";
+import { LANGUAGES, endonym, type LanguageTag } from "../../i18n/languages";
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
@@ -303,7 +299,7 @@ export function AdminWorkspace({
   workspaceMode = guidedView ? "guided" : "advanced",
   onWorkspaceModeChange,
 }: AdminWorkspaceProps) {
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   const [uiScale, setUiScale] = useState<AdminUiScale>(readAdminUiScale);
   const previousMode = useRef(workspaceMode);
   useEffect(() => {
@@ -807,7 +803,7 @@ export function DraftValidation({
   validation: AdminValidation | null;
 }) {
   if (!validation) return null;
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   const errors = validation.errors ?? [];
   const warnings = validation.warnings ?? [];
   return (

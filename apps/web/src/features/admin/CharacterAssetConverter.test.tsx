@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -22,6 +23,15 @@ describe("CharacterAssetConverter", () => {
         onConvert={vi.fn()}
         onValidate={vi.fn()}
       />,
+    );
+    expectAdminChrome((chromeLocale) =>
+      renderToStaticMarkup(
+        <CharacterAssetConverter
+          locale={chromeLocale}
+          onConvert={vi.fn()}
+          onValidate={vi.fn()}
+        />,
+      ),
     );
     const en = renderToStaticMarkup(
       <CharacterAssetConverter

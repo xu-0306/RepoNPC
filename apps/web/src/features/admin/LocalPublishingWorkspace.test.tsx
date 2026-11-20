@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { LocalPublishingWorkspace } from "./LocalPublishingWorkspace";
@@ -21,6 +22,24 @@ describe("publication setup guidance", () => {
           repositories={[]}
           onAddClaim={vi.fn()}
         />,
+      );
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <LocalPublishingWorkspace
+            locale={chromeLocale}
+            content="schema_version: 1"
+            spriteBase64={null}
+            revision={null}
+            initialAccount="fixture"
+            selection={null}
+            request={async <T,>() => ({}) as T}
+            onStored={vi.fn()}
+            onCreateDraft={vi.fn()}
+            onConfigureModels={vi.fn()}
+            repositories={[]}
+            onAddClaim={vi.fn()}
+          />,
+        ),
       );
       expect(markup).toContain(
         locale === "zh-TW"

@@ -24,6 +24,14 @@
     "sha256": "add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a"
   },
   {
+    "ecosystem": "web",
+    "name": "opencc-js",
+    "version": "1.0.5",
+    "source": "https://registry.npmjs.org/opencc-js/-/opencc-js-1.0.5.tgz",
+    "file": "opencc-js-1.0.5-LICENSE.txt",
+    "sha256": "960f7fc16d8baa126802316a7df9078a383af4fb6bc60033adb28e85c08d5e5e"
+  },
+  {
     "ecosystem": "python",
     "name": "tqdm",
     "version": "4.70.0",

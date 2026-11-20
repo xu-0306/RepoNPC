@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { PagesSharePanel, type PagesSharingState } from "./PagesSharePanel";
@@ -35,6 +36,18 @@ describe("PagesSharePanel", () => {
           onStateChange={vi.fn()}
           onOperationPendingChange={vi.fn()}
         />,
+      );
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <PagesSharePanel
+            locale={chromeLocale}
+            account="fixture"
+            request={vi.fn()}
+            observedState={observedState}
+            onStateChange={vi.fn()}
+            onOperationPendingChange={vi.fn()}
+          />,
+        ),
       );
       expect(html.match(/aria-current="step"/g)).toHaveLength(1);
       expect(html.match(/<div hidden="">/g)).toHaveLength(3);

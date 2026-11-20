@@ -1,11 +1,7 @@
+import { adminCopy } from "../../i18n/adminChrome";
 import { useEffect, useId, useRef } from "react";
 
-import {
-  LANGUAGES,
-  chromeLocale,
-  endonym,
-  type LanguageTag,
-} from "../../i18n/languages";
+import { LANGUAGES, endonym, type LanguageTag } from "../../i18n/languages";
 import { CheckboxField } from "./CheckboxField";
 import { useConfirmDialog } from "./ConfirmDialog";
 import type { GuidedOnboardingState, SiteLocales } from "./guidedOnboarding";
@@ -44,7 +40,7 @@ export function SiteLanguages({
   disabled: boolean;
   onChange: (locales: SiteLocales) => void;
 }) {
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   const id = useId();
   const [dialog, confirm] = useConfirmDialog(locale);
   const pendingFocus = useRef<string | null>(null);

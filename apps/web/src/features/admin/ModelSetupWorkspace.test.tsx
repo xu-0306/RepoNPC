@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -17,6 +18,19 @@ describe("ModelSetupWorkspace", () => {
         locale="zh-TW"
         selectionView={<p>MODEL SELECTION</p>}
       />,
+    );
+    expectAdminChrome((chromeLocale) =>
+      renderToStaticMarkup(
+        <ModelSetupWorkspace
+          guidanceView={<p>DEVICE CHECK AND MODEL GUIDANCE</p>}
+          chatConnectionView={<p>CHAT SERVICE FORM</p>}
+          chatView={<p>CHAT MODEL FORM</p>}
+          embeddingConnectionView={<p>FINDER SERVICE FORM</p>}
+          embeddingView={<p>FINDER MODEL FORM</p>}
+          locale={chromeLocale}
+          selectionView={<p>MODEL SELECTION</p>}
+        />,
+      ),
     );
 
     expect(markup).toContain("使用這組模型分析");

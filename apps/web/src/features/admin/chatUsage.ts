@@ -1,5 +1,3 @@
-// Pure helpers for the visitor question limit and usage panel.
-
 export interface ChatUsageSettings {
   visitor_daily_limit: number;
   global_daily_ceiling: number | null;

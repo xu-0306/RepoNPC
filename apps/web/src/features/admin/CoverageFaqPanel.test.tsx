@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoverageFaqPanel } from "./CoverageFaqPanel";
@@ -52,6 +53,19 @@ it.each(
         draftChanged={false}
         onAddClaim={vi.fn()}
       />,
+    );
+    expectAdminChrome((chromeLocale) =>
+      renderToStaticMarkup(
+        <CoverageFaqPanel
+          locale={chromeLocale}
+          contentLocale={tag}
+          request={request}
+          repositories={[]}
+          bundleId="site-bundle"
+          draftChanged={false}
+          onAddClaim={vi.fn()}
+        />,
+      ),
     );
     for (const effect of queue.effects) effect();
     await Promise.resolve();

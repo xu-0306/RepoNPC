@@ -1,3 +1,4 @@
+import { adminCopy, chromeText, copyFor } from "../../i18n/adminChrome";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
 
@@ -951,9 +952,11 @@ export function AnalysisHighlight({
               {firstSource.path.split("/").pop()}{" "}
               <span aria-hidden="true">↗</span>
               <span className="visually-hidden">
-                {chromeLocale(locale) === "zh-TW"
-                  ? "（在新分頁開啟 GitHub）"
-                  : " (opens GitHub in a new tab)"}
+                {copyFor(
+                  locale,
+                  "（在新分頁開啟 GitHub）",
+                  " (opens GitHub in a new tab)",
+                )}
               </span>
             </a>
             {facts.length > 1 && (
@@ -972,9 +975,11 @@ export function AnalysisHighlight({
               <a href={fact.url} target="_blank" rel="noopener noreferrer">
                 {sourceLocation(fact)} <span aria-hidden="true">↗</span>
                 <span className="visually-hidden">
-                  {chromeLocale(locale) === "zh-TW"
-                    ? "（在新分頁開啟 GitHub）"
-                    : " (opens GitHub in a new tab)"}
+                  {copyFor(
+                    locale,
+                    "（在新分頁開啟 GitHub）",
+                    " (opens GitHub in a new tab)",
+                  )}
                 </span>
               </a>
             </li>
@@ -982,9 +987,11 @@ export function AnalysisHighlight({
         </ul>
         {missingSources && (
           <p className="guided-analysis__missing">
-            {chromeLocale(locale) === "zh-TW"
-              ? "部分出處不在這次結果中，請勿視為已核對。"
-              : "Some sources are not in this result; do not treat them as verified."}
+            {copyFor(
+              locale,
+              "部分出處不在這次結果中，請勿視為已核對。",
+              "Some sources are not in this result; do not treat them as verified.",
+            )}
           </p>
         )}
       </div>
@@ -1113,9 +1120,7 @@ function BatchAnalysisResults({
                       onClick={() => onAnalyze(repository.metadata.slug)}
                       type="button"
                     >
-                      {chromeLocale(locale) === "zh-TW"
-                        ? "重試這個專案"
-                        : "Retry this project"}
+                      {copyFor(locale, "重試這個專案", "Retry this project")}
                     </button>
                   </>
                 ) : (
@@ -1328,9 +1333,11 @@ function ContributionEditor({
   const suggestDisabled =
     busy || Boolean(contributionPendingSlug) || statementMissing;
   const suggestReason = contributionPendingSlug
-    ? chromeLocale(locale) === "zh-TW"
-      ? "請等候這個專案的建議完成。一次只能產生一個專案的建議。"
-      : "Wait for this project’s suggestion to finish. Generate one project suggestion at a time."
+    ? copyFor(
+        locale,
+        "請等候這個專案的建議完成。一次只能產生一個專案的建議。",
+        "Wait for this project’s suggestion to finish. Generate one project suggestion at a time.",
+      )
     : busy
       ? copy.disabledBusy
       : statementMissing
@@ -1423,9 +1430,11 @@ function ContributionEditor({
             {contributionPendingSlug === repository.metadata.slug
               ? copy.suggesting
               : repository.newAnalysisAvailable
-                ? chromeLocale(locale) === "zh-TW"
-                  ? "更新建議並重新確認"
-                  : "Update suggestion and review again"
+                ? copyFor(
+                    locale,
+                    "更新建議並重新確認",
+                    "Update suggestion and review again",
+                  )
                 : copy.suggest}
           </button>
           {disabledReason(suggestReason, `guided-suggest-reason-${slugId}`)}
@@ -1433,9 +1442,11 @@ function ContributionEditor({
 
         {repository.newAnalysisAvailable && (
           <p role="status">
-            {chromeLocale(locale) === "zh-TW"
-              ? "有新的分析可用。已確認文字會保留，按更新後再確認。"
-              : "New analysis is available. Your confirmed text is kept. Review and confirm after updating."}
+            {copyFor(
+              locale,
+              "有新的分析可用。已確認文字會保留，按更新後再確認。",
+              "New analysis is available. Your confirmed text is kept. Review and confirm after updating.",
+            )}
           </p>
         )}
         {!proposal && !repository.confirmedContribution && (
@@ -1636,7 +1647,7 @@ function ContributionEditor({
                   >
                     {chromeLocale(locale) === "en"
                       ? "Add my statement"
-                      : "新增自述"}
+                      : chromeText(locale, "新增自述")}
                   </button>
                 </div>
                 {proposal.claims.map((claim, index) => (
@@ -1662,7 +1673,7 @@ function ContributionEditor({
                       >
                         {chromeLocale(locale) === "en"
                           ? "Remove my statement"
-                          : "移除自述"}{" "}
+                          : chromeText(locale, "移除自述")}{" "}
                         {index + 1}
                       </button>
                     </header>
@@ -2306,9 +2317,11 @@ function AnalysisStep({
           {batchAnalysisTerminal ? (
             <details className="p4-w1-diagnostics">
               <summary>
-                {chromeLocale(locale) === "zh-TW"
-                  ? "分析診斷與批次詳情"
-                  : "Analysis diagnostics and batch details"}
+                {copyFor(
+                  locale,
+                  "分析診斷與批次詳情",
+                  "Analysis diagnostics and batch details",
+                )}
               </summary>
               {batchDetails}
             </details>
@@ -2630,9 +2643,7 @@ function ContributionsStep({
             {repository.confirmedContribution && (
               <span>
                 {repository.newAnalysisAvailable
-                  ? chromeLocale(locale) === "zh-TW"
-                    ? "有新的分析可用"
-                    : "New analysis available"
+                  ? copyFor(locale, "有新的分析可用", "New analysis available")
                   : copy.editConfirmed}
               </span>
             )}
@@ -3088,7 +3099,6 @@ function DraftStep({
   const [copyStatus, setCopyStatus] = useState<
     "idle" | "pending" | "done" | "failed"
   >("idle");
-  const chinese = chromeLocale(locale) === "zh-TW";
   const card =
     cardPreview?.cards?.[
       `light-${state.locales.supported.includes(locale) ? locale : state.locales.default}`
@@ -3109,9 +3119,11 @@ function DraftStep({
           </summary>
           <p>{copy.draftDescription}</p>
           <p>
-            {chinese
-              ? "草稿已完成。按「預覽與分享」。預覽內容。準備 NPC。再取得 GitHub 卡片。下方設定檔可供備份或搬移。這份設定檔不是已上線網站。"
-              : "Your draft is ready. Select Preview & share. Preview the content. Prepare your NPC. Then get your GitHub card. Use the settings file below for backup or transfer. This file is not a deployed website."}
+            {copyFor(
+              locale,
+              "草稿已完成。按「預覽與分享」。預覽內容。準備 NPC。再取得 GitHub 卡片。下方設定檔可供備份或搬移。這份設定檔不是已上線網站。",
+              "Your draft is ready. Select Preview & share. Preview the content. Prepare your NPC. Then get your GitHub card. Use the settings file below for backup or transfer. This file is not a deployed website.",
+            )}
           </p>
           <p className="px-badge" role="status">
             {copy.draftReady}
@@ -3129,13 +3141,15 @@ function DraftStep({
             pngBase64={card.png_base64}
             pngUrl={card.png_url}
             label={localPreviewLabel(locale)}
-            failureText={chinese ? "名片預覽失敗" : "Card preview failed"}
+            failureText={copyFor(locale, "名片預覽失敗", "Card preview failed")}
           />
         ) : (
           <p>
-            {chinese
-              ? "名片預覽尚未產生。可按下一步重新預覽。"
-              : "The card preview is not available yet. Retry the preview in the next step."}
+            {copyFor(
+              locale,
+              "名片預覽尚未產生。可按下一步重新預覽。",
+              "The card preview is not available yet. Retry the preview in the next step.",
+            )}
           </p>
         )}
       </div>
@@ -3146,7 +3160,7 @@ function DraftStep({
           onClick={onOpenPublication}
           type="button"
         >
-          {chinese ? "下一步：預覽與分享" : "Next: preview and share"}
+          {copyFor(locale, "下一步：預覽與分享", "Next: preview and share")}
         </button>
         <details className="p4-w2__info px-info">
           <summary>
@@ -3154,17 +3168,21 @@ function DraftStep({
               ⋯
             </span>
             <span className="p4-w2__actions-text">
-              {chinese
-                ? "進階：查看與備份設定檔"
-                : "Advanced: view and back up settings"}
+              {copyFor(
+                locale,
+                "進階：查看與備份設定檔",
+                "Advanced: view and back up settings",
+              )}
             </span>
           </summary>
           <pre
             className="p7-draft-yaml px-field"
             role="region"
-            aria-label={
-              chinese ? "設定草稿（YAML）" : "Configuration draft (YAML)"
-            }
+            aria-label={copyFor(
+              locale,
+              "設定草稿（YAML）",
+              "Configuration draft (YAML)",
+            )}
             tabIndex={0}
           >
             {draft}
@@ -3185,9 +3203,7 @@ function DraftStep({
               type="button"
             >
               {copyStatus === "done"
-                ? chinese
-                  ? "已複製"
-                  : "Copied"
+                ? copyFor(locale, "已複製", "Copied")
                 : copy.copyDraft}
             </button>
             <button
@@ -3218,16 +3234,20 @@ function DraftStep({
         </details>
         {copyStatus === "done" && (
           <p role="status">
-            {chinese
-              ? "設定草稿已複製到剪貼簿。"
-              : "Configuration copied to clipboard."}
+            {copyFor(
+              locale,
+              "設定草稿已複製到剪貼簿。",
+              "Configuration copied to clipboard.",
+            )}
           </p>
         )}
         {copyStatus === "failed" && (
           <p role="alert">
-            {chinese
-              ? "無法使用剪貼簿，請改用備份設定（YAML）。"
-              : "Clipboard unavailable. Download the YAML instead."}
+            {copyFor(
+              locale,
+              "無法使用剪貼簿，請改用備份設定（YAML）。",
+              "Clipboard unavailable. Download the YAML instead.",
+            )}
           </p>
         )}
         {state.rawYamlHasUnmappedChanges && (
@@ -3312,7 +3332,7 @@ export function GuidedOnboardingView({
       element.scrollIntoView({ block: "center" });
     } else errorRef.current?.focus();
   }, [errorCode, errorFields, errorTargetId]);
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   const translationModelReason = analysisSelectionPending
     ? copy.checkingProvider
     : !analysisSelection?.selection.chat_profile_id || !onTranslateProfile
@@ -3441,9 +3461,11 @@ export function GuidedOnboardingView({
         >
           <strong>{copy.errorHeading}</strong>{" "}
           {errorFields.length
-            ? chromeLocale(locale) === "zh-TW"
-              ? "請修正下方欄位後再試。"
-              : "Correct the fields below and try again."
+            ? copyFor(
+                locale,
+                "請修正下方欄位後再試。",
+                "Correct the fields below and try again.",
+              )
             : error}
           {errorFields.map((field) => (
             <span key={field.path}>

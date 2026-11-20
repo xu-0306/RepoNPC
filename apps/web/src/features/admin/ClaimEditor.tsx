@@ -1,6 +1,7 @@
+import { copyFor } from "../../i18n/adminChrome";
 import "../../p4-w2.css";
 
-import { chromeLocale, endonym, type LanguageTag } from "../../i18n/languages";
+import { endonym, type LanguageTag } from "../../i18n/languages";
 import {
   localizedTags,
   type SuggestedClaim,
@@ -25,17 +26,18 @@ export function ClaimEditor({
   disabled?: boolean;
   onChange: (kind: ClaimKind, statement: LocalizedText) => void;
 }) {
-  const zh = chromeLocale(locale) === "zh-TW";
   const kinds: Record<ClaimKind, string> = {
-    role: zh ? "角色" : "Role",
-    responsibility: zh ? "負責事項" : "Responsibility",
-    achievement: zh ? "成果" : "Outcome",
-    context: zh ? "背景與期間" : "Context and duration",
+    role: copyFor(locale, "角色", "Role"),
+    responsibility: copyFor(locale, "負責事項", "Responsibility"),
+    achievement: copyFor(locale, "成果", "Outcome"),
+    context: copyFor(locale, "背景與期間", "Context and duration"),
   };
   return (
     <fieldset className="p4-w2-claim p4-w2__fields" disabled={disabled}>
-      <legend>{zh ? "作者陳述" : "Owner statement"}</legend>
-      <label htmlFor={`${id}-kind`}>{zh ? "陳述種類" : "Statement kind"}</label>
+      <legend>{copyFor(locale, "作者陳述", "Owner statement")}</legend>
+      <label htmlFor={`${id}-kind`}>
+        {copyFor(locale, "陳述種類", "Statement kind")}
+      </label>
       <select
         className="px-field"
         id={`${id}-kind`}
@@ -52,7 +54,7 @@ export function ClaimEditor({
       </select>
       {supported.map((language) => (
         <label key={language} htmlFor={`${id}-${language}`}>
-          {zh ? "作者陳述" : "Owner statement"} ({endonym(language)})
+          {copyFor(locale, "作者陳述", "Owner statement")} ({endonym(language)})
           <textarea
             className="px-field"
             id={`${id}-${language}`}

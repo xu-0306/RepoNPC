@@ -1,4 +1,4 @@
-import { chromeLocale } from "../../i18n/languages";
+import { copyFor } from "../../i18n/adminChrome";
 import type { LanguageTag as Locale } from "../../i18n/languages";
 import { modelProbeError } from "./modelProbeError";
 
@@ -151,5 +151,5 @@ export function embeddingProfileErrorMessage(
     return modelProbeError(locale, code);
   }
   const message = Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : FALLBACK;
-  return message[chromeLocale(locale) === "zh-TW" ? 0 : 1];
+  return copyFor(locale, message[0], message[1]);
 }

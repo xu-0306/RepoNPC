@@ -1,3 +1,4 @@
+import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -310,6 +311,33 @@ describe("owner scene preview", () => {
         schemes={schemes}
         settings={settings}
       />,
+    );
+    expectAdminChrome(
+      (chromeLocale) =>
+        renderToStaticMarkup(
+          <ScenePreview
+            appliedScene={scene}
+            desktopFrameLabel="Desktop crop"
+            focusCoordinatesLabel="Current focus"
+            focusLabel="Focus position"
+            focusTitle="Background focus"
+            locale={chromeLocale}
+            onFocusChange={() => undefined}
+            onSchemeChange={() => undefined}
+            phoneFrameLabel="Phone crop"
+            profile={profile}
+            proposalPending
+            proposedScene={scene}
+            schemes={schemes}
+            settings={settings}
+          />,
+        ),
+      [],
+      [
+        "這個作品解決什麼問題？",
+        "我可以依照已發布的資料，帶你了解作品的重點。",
+        "作品摘要會顯示在這裡。",
+      ],
     );
 
     expect(markup.match(/class="visitor-page px-body"/g)).toHaveLength(13);

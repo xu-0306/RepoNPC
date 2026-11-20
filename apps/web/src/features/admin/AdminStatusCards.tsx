@@ -1,3 +1,4 @@
+import { adminCopy } from "../../i18n/adminChrome";
 import { chromeLocale } from "../../i18n/languages";
 import type { CSSProperties } from "react";
 import "../../p4-w4.css";
@@ -96,7 +97,7 @@ const COPY = {
 } as const;
 
 export function AdminStatusCards({ locale, state, status }: Props) {
-  const copy = COPY[chromeLocale(locale)];
+  const copy = adminCopy(locale, COPY);
   const progress = onboardingProgress(state);
   const selected = state.repositories.filter(
     (repository) => repository.selected,
@@ -195,7 +196,9 @@ function ModelStatusCard({
         provider={summary.provider}
       />
       <StatusCopy
-        detail={summary.connection ? copy.connection(summary.connection) : ""}
+        detail={
+          summary.connection ? copy.connection("") + summary.connection : ""
+        }
         label={label}
         value={summary.model ?? copy.modelStates[summary.state]}
       />
