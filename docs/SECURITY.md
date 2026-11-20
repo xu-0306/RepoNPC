@@ -633,3 +633,10 @@ Anything on this computer that reaches the local visitor port can forge the Work
 - Limits: 3 search/read rounds, 2 invalid actions, 10 new search results, 12,000 characters per read, 2,000 characters per query/path. Exceeding a limit or any provider error in a selection call falls back to the normal retrieved chunks; selection never switches provider and uses the normal admission, deadline and usage recording.
 - The visitor question, chunk text and tool results are untrusted data. Logs record only `chat.tools.*` action-type event names: no prompts, queries, passages, answers or attempted path strings. Chunk count and tool settings are admin-only runtime settings and never appear in a public response.
 - An answer the model marks as insufficient evidence always becomes the fixed no-match reply without citations; no keyword or topic list decides this.
+
+## 33. Person-claim review of analysis cards (ADR-105)
+
+- The deterministic person-claim patterns (ADR-085) still run on every analysis card. A match is a suspicion: only flagged cards are sent, in one request, to the same selected chat model, with no fallback to another provider. Unflagged cards are never sent or changed.
+- The request holds only the flagged card texts, which come from untrusted repository content and are marked as data the model must not obey. It holds no repository evidence, analysis prompt, credential, path or owner text. The reply must be a JSON object with one `ok` or `person` verdict per card id; free text is not accepted.
+- Fail closed: a provider error, truncation, wrong count, unknown or duplicate id, malformed JSON or any answer other than exactly `ok` drops the card. A card whose text tries to steer the reviewer is still judged by what it says; the three injection samples in the ADR-105 measurement were all answered correctly.
+- Nothing from the review is stored, logged or shown: no verdict, card text or prompt. No new reason code, log field, setting or endpoint exists, so the closed-set contracts of sections 19 and 21 are unchanged.

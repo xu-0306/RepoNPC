@@ -1793,15 +1793,27 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **UI:** A current-step card shows the project, timestamped step in plain words, file paths, elapsed time, batch or embedding progress when available, and the latest model-written description. A labelled, keyboard-scrollable `role="log"` shows up to five preceding steps in time order, with native disclosures for earlier steps and individual samples. The panel is open with a first-publish waiting note while preparing and collapsed afterwards, when the card is titled as the last preparation. Names, paths and model text render as escaped plain text, unchanged in Simplified Chinese. Every registered language has the same keys.
 - **Verification:** generator event, publication feed sanitization/bounds/restart, server-rendered feed in every language, and the Simplified Chinese copy parity test.
 
+### AC-142 - A flagged analysis card is reviewed, not fatal to the whole project
+
+**Maps to:** FR-025/027, NFR-003/014, ADR-105; supplements AC-039/040.
+
+- **Given** an analysis whose cards include some that the person-claim patterns flag,
+- **When** the result is validated,
+- **Then** only the flagged cards are sent, as one request to the same selected chat model, and a card stays only when its verdict is exactly `ok`. A provider error, truncated answer, wrong card count, unknown or duplicate id, malformed JSON or a `person` verdict drops that card. Unflagged cards are untouched and are never sent. The item succeeds when at least one card remains and fails with `PROVIDER_PERSONAL_INFERENCE_REJECTED` when none does. The analysis call is not retried. With no flagged card there is no extra model call.
+- **Verification:** `tests/unit/test_guided_onboarding.py` covers keep/drop by verdict, each failure shape, review skipped without flagged cards, only flagged text sent, and the unchanged pattern rejection tests; the real-model measurement is recorded in ADR-105.
+
 | Requirement | Acceptance criteria |
 | ----------- | ------------------- |
 | FR-018      | AC-140, AC-141      |
 | FR-022      | AC-137, AC-140, AC-141 |
+| FR-025      | AC-142              |
+| FR-027      | AC-142              |
 | FR-028      | AC-136              |
 | FR-035      | AC-140              |
 | FR-042      | AC-140              |
 | FR-054      | AC-137–AC-139       |
 | FR-055      | AC-137–AC-139       |
 | NFR-001     | AC-139              |
-| NFR-003     | AC-136, AC-140, AC-141 |
+| NFR-003     | AC-136, AC-140, AC-141, AC-142 |
 | NFR-009     | AC-136, AC-137, AC-141 |
+| NFR-014     | AC-142              |

@@ -1164,12 +1164,37 @@ def test_analysis_service_accepts_technical_responsibility_without_retry(
     assert chat.calls == 1
 
 
-def test_analysis_service_rejects_person_attribution_without_retry(tmp_path: Path) -> None:
+_AUTHOR_CARD = ("作者主導架構", "The author led the architecture work.")
+# A product-feature sentence the person-claim patterns flag although it describes software.
+_FEATURE_CARD = (
+    "每位貢獻者的貢獻確認後才會記錄",
+    "It records each contributor's contribution only after the owner confirms it.",
+)
+_CLEAN_CARD = ("此儲存庫包含架構說明", "The repository contains an architecture overview")
+
+
+def _verdicts(*verdicts: str) -> ProviderResult:
+    return ProviderResult(
+        {"verdicts": [{"id": f"c{n}", "verdict": v} for n, v in enumerate(verdicts, start=1)]},
+        "stop",
+        None,
+        None,
+        1.0,
+    )
+
+
+def _service_with_review(tmp_path: Path, cards, review):
+    """Analysis returns `cards`; the second (review) model call returns `review(messages)`."""
+
     chat = FakeChat()
     service, _database, _resolver, _chat = _service(tmp_path, chat=chat)
     original_generate = chat.generate
 
     def generate(messages, response_schema, max_output_tokens, timeout):
+        if "[CARDS]" in messages[-1].content:
+            chat.calls += 1
+            chat.messages.append(messages)
+            return review(messages)
         result = original_generate(messages, response_schema, max_output_tokens, timeout)
         evidence_ids = re.findall(r"\[UNTRUSTED DATA (S\d+) ", messages[-1].content)
         return ProviderResult(
@@ -1177,12 +1202,10 @@ def test_analysis_service_rejects_person_attribution_without_retry(tmp_path: Pat
                 "inferences": [
                     {
                         "title": {"zh-TW": "架構重點", "en": "Architecture highlight"},
-                        "statement": {
-                            "zh-TW": "作者主導架構",
-                            "en": "The author led the architecture work.",
-                        },
+                        "statement": {"zh-TW": zh_tw, "en": en},
                         "supporting_evidence_ids": [evidence_ids[0]],
                     }
+                    for zh_tw, en in cards
                 ]
             },
             result.finish_reason,
@@ -1192,20 +1215,123 @@ def test_analysis_service_rejects_person_attribution_without_retry(tmp_path: Pat
         )
 
     chat.generate = generate  # type: ignore[method-assign]
+    return service, chat
+
+
+def _analyze(service) -> dict[str, object]:
+    return service.analyze_repository(
+        session_hash="session-a",
+        slug="octocat/demo",
+        ref=None,
+        include=(),
+        exclude=(),
+        cancel_requested=threading.Event(),
+    )
+
+
+def test_analysis_service_rejects_person_attribution_without_retry(tmp_path: Path) -> None:
+    service, chat = _service_with_review(
+        tmp_path, [_AUTHOR_CARD], lambda _messages: _verdicts("person")
+    )
 
     with pytest.raises(GuidedOnboardingError) as error:
-        service.analyze_repository(
-            session_hash="session-a",
-            slug="octocat/demo",
-            ref=None,
-            include=(),
-            exclude=(),
-            cancel_requested=threading.Event(),
-        )
+        _analyze(service)
 
     assert error.value.code == "PROVIDER_ERROR"
     assert error.value.reason == "PROVIDER_PERSONAL_INFERENCE_REJECTED"
+    assert chat.calls == 2  # one analysis (never retried) plus one review of the flagged card
+
+
+def test_analysis_review_keeps_cleared_cards_and_drops_only_person_cards(tmp_path: Path) -> None:
+    service, chat = _service_with_review(
+        tmp_path,
+        [_FEATURE_CARD, _CLEAN_CARD, _AUTHOR_CARD],
+        lambda _messages: _verdicts("ok", "person"),
+    )
+
+    result = _analyze(service)
+
+    statements = [card["statement"]["en"] for card in result["inferences"]]  # type: ignore[index]
+    assert statements == [_FEATURE_CARD[1], _CLEAN_CARD[1]]
+    assert chat.calls == 2
+    review_cards = chat.messages[-1][-1].content
+    assert _FEATURE_CARD[1] in review_cards and _AUTHOR_CARD[1] in review_cards
+    assert _CLEAN_CARD[1] not in review_cards  # only flagged cards reach the review
+
+
+@pytest.mark.parametrize(
+    "review",
+    [
+        pytest.param(lambda _m: _verdicts("person", "person"), id="all-person"),
+        pytest.param(lambda _m: _verdicts("ok"), id="wrong-count"),
+        pytest.param(
+            lambda _m: ProviderResult({"verdicts": "ok"}, "stop", None, None, 1.0), id="malformed"
+        ),
+        pytest.param(
+            lambda _m: ProviderResult(_verdicts("ok", "ok").content, "length", None, None, 1.0),
+            id="truncated",
+        ),
+        pytest.param(
+            lambda _m: (_ for _ in ()).throw(ProviderError(ProviderFailureCode.UNAVAILABLE)),
+            id="provider-failure",
+        ),
+    ],
+)
+def test_analysis_review_failure_clears_nothing_but_keeps_unflagged_cards(
+    tmp_path: Path, review
+) -> None:
+    service, chat = _service_with_review(
+        tmp_path, [_FEATURE_CARD, _CLEAN_CARD, _AUTHOR_CARD], review
+    )
+
+    result = _analyze(service)
+
+    statements = [card["statement"]["en"] for card in result["inferences"]]  # type: ignore[index]
+    assert statements == [_CLEAN_CARD[1]]
+    assert chat.calls == 2
+
+
+def test_analysis_review_is_skipped_when_no_card_is_flagged(tmp_path: Path) -> None:
+    def forbidden(_messages):
+        raise AssertionError("no card was flagged")
+
+    service, chat = _service_with_review(tmp_path, [_CLEAN_CARD], forbidden)
+
+    assert len(_analyze(service)["inferences"]) == 1  # type: ignore[arg-type]
     assert chat.calls == 1
+
+
+def test_parse_analysis_review_clears_only_the_indexes_it_confirms() -> None:
+    def content(*cards: tuple[str, str]) -> dict[str, object]:
+        return {
+            "inferences": [
+                {
+                    "title": {"zh-TW": "架構重點", "en": "Architecture highlight"},
+                    "statement": {"zh-TW": zh_tw, "en": en},
+                    "supporting_evidence_ids": ["S1"],
+                }
+                for zh_tw, en in cards
+            ]
+        }
+
+    seen: list[list[str]] = []
+
+    def review(cards):
+        seen.append(list(cards))
+        return frozenset({0})
+
+    envelope = _parse_analysis(
+        content(_FEATURE_CARD, _CLEAN_CARD, _AUTHOR_CARD), {"S1": "E_allowed"}, "", review
+    )
+
+    assert [i.statement.public()["en"] for i in envelope.inferences] == [
+        _FEATURE_CARD[1],
+        _CLEAN_CARD[1],
+    ]
+    assert len(seen) == 1 and len(seen[0]) == 2  # one call, flagged cards only
+    # Without a review the patterns still fail closed: flagged cards drop, the rest stay.
+    envelope = _parse_analysis(content(_FEATURE_CARD, _CLEAN_CARD), {"S1": "E_allowed"}, "")
+    assert [i.statement.public()["en"] for i in envelope.inferences] == [_CLEAN_CARD[1]]
 
 
 def test_analysis_retries_transient_provider_and_releases_session_on_failure(
