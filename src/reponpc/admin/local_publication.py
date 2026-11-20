@@ -11,10 +11,12 @@ import shutil
 import tempfile
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -47,7 +49,11 @@ from reponpc.bundles.manager import BundleManager
 from reponpc.config.models import parse_public_config_bytes
 from reponpc.indexing.github import GitHubSourceResolver
 from reponpc.indexing.passage_cache import PassageVectorCache
-from reponpc.indexing.passage_descriptions import DescriptionProgress, DescriptionSupplier
+from reponpc.indexing.passage_descriptions import (
+    ActivitySink,
+    DescriptionProgress,
+    DescriptionSupplier,
+)
 from reponpc.indexing.pipeline import IndexPipelineError, build_index_bundle
 from reponpc.indexing.sources import (
     LOCAL_CONFIGURATION_REPOSITORY,
@@ -67,8 +73,43 @@ class DescriptionProgressState(BaseModel):
     missing: int = Field(ge=0)
 
 
+ActivityStage = Literal[
+    "repository", "read", "describe_batch", "describe_retry", "describe_done", "embed", "verify"
+]
+_ACTIVITY_STAGES = get_args(ActivityStage)
+_ACTIVITY_INTS = ("done", "total", "count", "cached", "files", "described", "missing")
+_ACTIVITY_TEXT_LIMITS = {"slug": 100, "path": 200, "text": 200}
+ACTIVITY_LIMIT = 40
+
+
+class ActivityEntry(BaseModel):
+    """One owner-visible preparation step; text is untrusted and shown as plain text only."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    seq: int = Field(ge=1)
+    at: str
+    stage: ActivityStage
+    slug: str | None = None
+    path: str | None = None
+    paths: list[str] | None = None
+    text: str | None = None
+    done: int | None = Field(default=None, ge=0)
+    total: int | None = Field(default=None, ge=0)
+    count: int | None = Field(default=None, ge=0)
+    cached: int | None = Field(default=None, ge=0)
+    files: int | None = Field(default=None, ge=0)
+    described: int | None = Field(default=None, ge=0)
+    missing: int | None = Field(default=None, ge=0)
+
+
+def _printable(value: object, limit: int) -> str:
+    return "".join(ch for ch in str(value) if ch.isprintable())[:limit]
+
+
 class PublicationStatusResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
+    activity: list[ActivityEntry] | None = None
+    elapsed_seconds: int | None = None
     state: Literal["idle", "preparing", "ready", "failed"] | None = None
     revision: str | None = None
     error_code: str | None = None
@@ -138,10 +179,12 @@ class LocalPortfolioBuilder:
         description_supplier: DescriptionSupplier | None = None,
         description_progress: DescriptionProgress | None = None,
         description_unavailable: Callable[[], None] | None = None,
+        activity: ActivitySink | None = None,
     ) -> None:
         self.description_supplier = description_supplier
         self.description_progress = description_progress
         self.description_unavailable = description_unavailable
+        self.activity = activity
         self.draft = draft
         self.root = data_directory / "local-builds"
         self.resolver = resolver
@@ -230,9 +273,12 @@ class LocalPortfolioBuilder:
                 passage_cache=self.cache,
                 description_generator=generator,
                 description_progress=self.description_progress,
+                activity=self.activity,
                 check_stopped=lambda: _raise_if_stopped(cancel_requested, deadline, time.monotonic),
             )
             _raise_if_stopped(cancel_requested, deadline, time.monotonic)
+            if self.activity is not None:
+                self.activity("verify", {})
             verified = verify_bundle_archive(
                 archive_path=built.archive_path,
                 staging_directory=workspace / "candidate",
@@ -295,6 +341,11 @@ class LocalPublication:
         self.participation_collector = participation_collector
         self.transition_factory, self.stop_remote = transition_factory, stop_remote
         self.lock = threading.RLock()
+        # In-memory only: the live step feed is not part of the persisted receipt.
+        self._activity: deque[dict[str, Any]] = deque(maxlen=ACTIVITY_LIMIT)
+        self._activity_seq = 0
+        self._started: float | None = None
+        self._ended: float | None = None
         self.path = data_directory / "local-portfolio" / "publication.json"
         self.job: dict[str, Any] = {"state": "idle", "revision": None, "error_code": None}
         if self.path.exists():
@@ -338,6 +389,12 @@ class LocalPublication:
                 "description_progress": _safe_description_progress(
                     self.job.get("description_progress")
                 ),
+                "activity": list(self._activity),
+                "elapsed_seconds": (
+                    None
+                    if self._started is None
+                    else int((self._ended or time.monotonic()) - self._started)
+                ),
                 "active_bundle_id": active,
                 "draft_revision": draft.revision if draft else None,
                 "index_ready": active is not None,
@@ -379,6 +436,8 @@ class LocalPublication:
                 "bundle_id": None,
                 "description_progress": None,
             }
+            self._activity.clear()
+            self._started, self._ended = time.monotonic(), None
             self._persist()
             try:
                 self.coordinator.queue(
@@ -393,12 +452,14 @@ class LocalPublication:
                         description_supplier=self.description_supplier,
                         description_progress=self._description_progress,
                         description_unavailable=self._description_unavailable,
+                        activity=self._record_activity,
                     ),
                     transition=transition,
                     on_finished=self._finished,
                     source_failures_reported_by_caller=True,
                 )
             except Exception:
+                self._ended = time.monotonic()
                 self.job.update(state="failed", error_code="PORTFOLIO_PREPARE_FAILED")
                 self._persist()
                 raise
@@ -434,8 +495,35 @@ class LocalPublication:
             }
             self._persist()
 
+    def _record_activity(self, stage: str, fields: dict[str, Any]) -> None:
+        if stage not in _ACTIVITY_STAGES:
+            return
+        entry: dict[str, Any] = {
+            "at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "stage": stage,
+        }
+        for key, limit in _ACTIVITY_TEXT_LIMITS.items():
+            if isinstance(fields.get(key), str):
+                entry[key] = _printable(fields[key], limit)
+        paths = fields.get("paths")
+        if isinstance(paths, list):
+            entry["paths"] = [_printable(path, 200) for path in paths[:3] if isinstance(path, str)]
+        for key in _ACTIVITY_INTS:
+            value = fields.get(key)
+            if type(value) is int and value >= 0:
+                entry[key] = value
+        with self.lock:
+            # Vector progress is one line that advances in place, not one entry per batch.
+            if stage == "embed" and self._activity and self._activity[-1]["stage"] == "embed":
+                entry["seq"] = self._activity[-1]["seq"]
+                self._activity[-1] = entry
+                return
+            self._activity_seq += 1
+            self._activity.append({"seq": self._activity_seq, **entry})
+
     def _finished(self, outcome: ReindexOutcome) -> None:
         with self.lock:
+            self._ended = time.monotonic()
             progress = self.job.get("description_progress")
             if isinstance(progress, dict) and progress.get("state") == "running":
                 progress["state"] = "done"

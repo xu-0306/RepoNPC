@@ -17,6 +17,10 @@ import { guidedErrorMessage, type SiteLocales } from "./guidedOnboarding";
 import { githubRateLimitMessage } from "./githubRetry";
 import { ChatAnswerPanel } from "./ChatAnswerPanel";
 import { ChatUsagePanel } from "./ChatUsagePanel";
+import {
+  PublishActivityFeed,
+  type PublicationActivity,
+} from "./PublishActivityFeed";
 import { CoverageFaqPanel } from "./CoverageFaqPanel";
 import type { ClaimKind } from "./ClaimEditor";
 import type {
@@ -63,6 +67,8 @@ interface PublicationStatus {
     described: number;
     missing: number;
   } | null;
+  activity?: PublicationActivity[] | null;
+  elapsed_seconds?: number | null;
 }
 interface ShareMetadata {
   account: string;
@@ -910,7 +916,7 @@ export function LocalPublishingWorkspace({
         {(prepareNotice || !selection?.eligible) && (
           <div className="publication-status px-panel px-panel--inset">
             <p id="local-prepare-reason">{prepareNotice}</p>
-            {!selection?.eligible && onConfigureModels && (
+            {!selection?.eligible && !preparing && onConfigureModels && (
               <button
                 className="px-button px-button--secondary"
                 type="button"
@@ -935,6 +941,16 @@ export function LocalPublishingWorkspace({
                   ? copy.missing(status.description_progress.missing)
                   : null}
           </p>
+        )}
+        {status?.activity && status.activity.length > 0 && (
+          <PublishActivityFeed
+            copy={copy}
+            locale={locale}
+            entries={status.activity}
+            running={preparing}
+            elapsedSeconds={status.elapsed_seconds ?? null}
+            progress={status.description_progress ?? null}
+          />
         )}
         {status?.error_code && (
           <p role="alert">

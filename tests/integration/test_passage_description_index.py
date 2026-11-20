@@ -14,7 +14,7 @@ import pytest
 
 from reponpc.admin.embedding_reindex import ProductionFrozenProfileBuilder
 from reponpc.admin.local_portfolio import LocalPortfolioStore
-from reponpc.admin.local_publication import LocalPublication
+from reponpc.admin.local_publication import ACTIVITY_LIMIT, ActivityEntry, LocalPublication
 from reponpc.bundles.archive import verify_bundle_archive
 from reponpc.bundles.index_reader import ReadOnlyIndex, _context_block
 from reponpc.bundles.manifest import bundle_id_for
@@ -250,6 +250,16 @@ def test_local_publication_description_status_and_restart(tmp_path, available):
         assert bool(chat.calls) == available
         assert LocalPublication(**kwargs).status()["description_progress"] == progress
         assert EN not in publication.path.read_text(encoding="utf-8")
+        activity = status["activity"]
+        stages = [entry["stage"] for entry in activity]
+        assert [ActivityEntry.model_validate(entry) for entry in activity]
+        assert [entry["seq"] for entry in activity] == sorted({e["seq"] for e in activity})
+        assert {"repository", "read", "embed", "verify"} <= set(stages)
+        assert {"describe_batch", "describe_done"} <= set(stages) if available else True
+        assert ("describe_batch" in stages) == available
+        assert status["elapsed_seconds"] >= 0
+        assert "activity" not in publication.path.read_text(encoding="utf-8")
+        assert LocalPublication(**kwargs).status()["activity"] == []
     finally:
         coordinator.shutdown()
         manager.close()
@@ -372,6 +382,35 @@ def test_interrupted_description_receipt_is_terminal_and_retains_counts(tmp_path
     )
 
 
+def test_activity_feed_is_bounded_plain_text_and_vector_progress_advances_in_place(tmp_path):
+    publication = LocalPublication(
+        store=LocalPortfolioStore(tmp_path),
+        data_directory=tmp_path,
+        coordinator=None,
+        registry=None,
+        manager=SimpleNamespace(status=lambda: SimpleNamespace(active_bundle_id=None)),
+        resolver=None,
+        max_bundle_bytes=1000,
+        transition_factory=lambda _: None,
+        stop_remote=lambda: None,
+    )
+    record = publication._record_activity
+    record("read", {"slug": "a/b\n\x1b[31m", "files": 3, "count": True, "extra": "ignored"})
+    record("unknown_stage", {"slug": "x"})
+    record("embed", {"done": 1, "total": 9})
+    record("embed", {"done": 5, "total": 9})
+    first, second = publication.status()["activity"]
+    assert first["slug"] == "a/b[31m" and first["files"] == 3
+    assert "count" not in first and "extra" not in first
+    assert (second["stage"], second["done"], second["seq"]) == ("embed", 5, 2)
+    for number in range(60):
+        record("describe_done", {"done": number, "text": "界" * 500, "paths": ["p"] * 9})
+    entries = publication.status()["activity"]
+    assert len(entries) == ACTIVITY_LIMIT
+    assert [entry["seq"] for entry in entries] == list(range(23, 63))
+    assert all(len(entry["text"]) == 200 and len(entry["paths"]) == 3 for entry in entries)
+
+
 def test_admin_openapi_advertises_description_progress():
     from reponpc.main import create_app
 
@@ -400,12 +439,14 @@ def test_main_supplier_uses_analysis_selection_and_shared_limits(tmp_path, monke
     import reponpc.main as main
 
     value, _, limits = generator(tmp_path)
-    monkeypatch.setattr(main.app.state, "analysis_runtime_supplier", lambda: value.runtime)
+    # Descriptions resolve the selected pair through their own supplier (ADR-104), which
+    # also accepts a search model marked reindexing by the publish itself.
+    monkeypatch.setattr(main.app.state, "description_runtime_supplier", lambda: value.runtime)
     monkeypatch.setattr(main.app.state, "chat_limits", limits)
     supplied = main._passage_description_generator(SimpleNamespace(data_dir=tmp_path), 80)
     assert supplied.runtime is value.runtime and supplied.limits is limits
     assert supplied.deadline == 80 and supplied.root == tmp_path / "description-cache"
-    monkeypatch.setattr(main.app.state, "analysis_runtime_supplier", lambda: None)
+    monkeypatch.setattr(main.app.state, "description_runtime_supplier", lambda: None)
     assert main._passage_description_generator(SimpleNamespace(data_dir=tmp_path), 80) is None
 
 

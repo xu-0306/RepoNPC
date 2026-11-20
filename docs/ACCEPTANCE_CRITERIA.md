@@ -1774,12 +1774,34 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 - **Then** switching admin chrome preserves owner and model text, repository metadata, form values, identifiers, URLs, and language endonyms, including when interpolated into a translated label. Tests use Traditional-only fixture characters to detect unwanted conversion.
 
+### AC-140 - The first publish describes code like every later publish
+
+**Maps to:** FR-018/022/035/042, NFR-003, ADR-104; supplements AC-124.
+
+- **Given** a selected analysis pair whose embedding profile is not yet active, so publishing marks it `reindexing`,
+- **When** local publication or a reindex resolves its description generator,
+- **Then** the generator is found and the description deadline applies. `view(allow_reindexing=True)` accepts `reindexing` only when the profile was tested; an untested or errored profile is still refused. The default `view()` and every analysis, contribution and selection path still refuse `reindexing`.
+- **Verification:** `tests/unit/test_analysis_selection.py` covers both modes; description-index tests keep the zero-argument supplier contract.
+
+### AC-141 - The owner can see what a long preparation is doing
+
+**Maps to:** FR-018/022, NFR-003/009, ADR-104.
+
+- **Given** a local preparation in progress, finished or failed,
+- **When** the status, prepare or cancel response is read,
+- **Then** it adds `activity` (at most 40 entries, oldest first, each with an increasing `seq`) and nullable `elapsed_seconds`. Stages are the closed set `repository|read|describe_batch|describe_retry|describe_done|embed|verify`. Counts are nonnegative integers, strings are printable only and bounded (name 100, path 200, text 200), at most three paths. Vector progress advances one line in place. Nothing is persisted. Prompts, credentials and unvalidated model output never appear; the only model text is one validated description per finished batch. A new preparation clears the list.
+- **UI:** A current-step card shows the project, timestamped step in plain words, file paths, elapsed time, batch or embedding progress when available, and the latest model-written description. A labelled, keyboard-scrollable `role="log"` shows up to five preceding steps in time order, with native disclosures for earlier steps and individual samples. The panel is open with a first-publish waiting note while preparing and collapsed afterwards, when the card is titled as the last preparation. Names, paths and model text render as escaped plain text, unchanged in Simplified Chinese. Every registered language has the same keys.
+- **Verification:** generator event, publication feed sanitization/bounds/restart, server-rendered feed in every language, and the Simplified Chinese copy parity test.
+
 | Requirement | Acceptance criteria |
 | ----------- | ------------------- |
-| FR-022      | AC-137              |
+| FR-018      | AC-140, AC-141      |
+| FR-022      | AC-137, AC-140, AC-141 |
 | FR-028      | AC-136              |
+| FR-035      | AC-140              |
+| FR-042      | AC-140              |
 | FR-054      | AC-137–AC-139       |
 | FR-055      | AC-137–AC-139       |
 | NFR-001     | AC-139              |
-| NFR-003     | AC-136              |
-| NFR-009     | AC-136, AC-137      |
+| NFR-003     | AC-136, AC-140, AC-141 |
+| NFR-009     | AC-136, AC-137, AC-141 |

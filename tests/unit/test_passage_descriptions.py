@@ -423,6 +423,40 @@ def test_cache_hit_batches_count_as_completed_without_a_model_call(tmp_path):
     assert progress == [(0, 2, 0, 0), (1, 2, 30, 0), (2, 2, 31, 0)]
 
 
+def test_activity_names_each_batch_its_files_retry_and_one_sample(tmp_path):
+    calls = [0]
+
+    def respond(payload):
+        calls[0] += 1
+        items = response(payload)["items"]
+        return {"items": items[1:]} if calls[0] == 1 else {"items": items}
+
+    value, chat, _ = generator(tmp_path, respond)
+    events = []
+    records = [evidence(n) for n in range(4)]
+    describe(value, records, activity=lambda stage, fields: events.append((stage, fields)))
+    assert [stage for stage, _ in events] == ["describe_batch", "describe_retry", "describe_done"]
+    start, retry, done = (fields for _, fields in events)
+    assert start == {
+        "done": 1,
+        "total": 1,
+        "count": 4,
+        "cached": 0,
+        "files": 4,
+        "paths": [r.path for r in records[:3]],
+    }
+    assert retry["count"] == 1
+    assert done["described"] == 4 and done["missing"] == 0
+    assert (done["path"], done["text"]) == (records[1].path, ZH)  # first success of the batch
+    # A second run reuses every cached description and never calls the model.
+    events.clear()
+    describe(value, records, activity=lambda stage, fields: events.append((stage, fields)))
+    assert [stage for stage, _ in events] == ["describe_done"]
+    assert events[0][1]["cached"] == 4 and events[0][1]["described"] == 0
+    assert "path" not in events[0][1]
+    assert len(chat.calls) == 2
+
+
 def test_permit_waits_check_cancellation_without_dispatch(tmp_path):
     from reponpc.chat.limits import ChatLimitError
 

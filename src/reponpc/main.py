@@ -483,6 +483,9 @@ def create_app(
     application.state.bundle_manager = bundle_manager
     application.state.provider_runtime = provider_runtime
     application.state.analysis_runtime_supplier = lambda: application.state.provider_runtime
+    application.state.description_runtime_supplier = lambda: (
+        application.state.analysis_runtime_supplier()
+    )
     application.state.contribution_runtime_supplier = lambda: application.state.provider_runtime
     application.state.provider_adapter = provider_adapter
     application.state.provider_health_seconds = provider_health_seconds
@@ -1138,10 +1141,10 @@ def _configure_admin(settings: EnvironmentSettings, runtime_database: RuntimeDat
         runtime_database, chat_profiles, embedding_profiles, model_connections
     )
 
-    def analysis_runtime_supplier() -> ProviderRuntime | None:
+    def analysis_runtime_supplier(allow_reindexing: bool = False) -> ProviderRuntime | None:
         """Resolve the explicitly selected pair without mutating public runtime."""
 
-        view = analysis_selection.view()
+        view = analysis_selection.view(allow_reindexing=allow_reindexing)
         if not view.eligible:
             return None
         try:
@@ -1236,6 +1239,10 @@ def _configure_admin(settings: EnvironmentSettings, runtime_database: RuntimeDat
             return None
 
     app.state.analysis_runtime_supplier = analysis_runtime_supplier
+    # Publishing marks the search model "reindexing"; descriptions must still find the pair then.
+    app.state.description_runtime_supplier = lambda: analysis_runtime_supplier(
+        allow_reindexing=True
+    )
     app.state.contribution_runtime_supplier = contribution_runtime_supplier
     app.state.analysis_frozen_runtime_resolver = frozen_analysis_runtime
     app.state.analysis_selection_registry = analysis_selection
@@ -1524,13 +1531,15 @@ def _configure_embedding_reindex(settings: EnvironmentSettings) -> None:
 
 
 def _descriptions_available() -> bool:
-    return app.state.analysis_runtime_supplier() is not None and app.state.chat_limits is not None
+    return (
+        app.state.description_runtime_supplier() is not None and app.state.chat_limits is not None
+    )
 
 
 def _passage_description_generator(
     settings: EnvironmentSettings, deadline: float
 ) -> PassageDescriptionGenerator | None:
-    runtime = app.state.analysis_runtime_supplier()
+    runtime = app.state.description_runtime_supplier()
     limits = app.state.chat_limits
     if runtime is None or limits is None:
         return None

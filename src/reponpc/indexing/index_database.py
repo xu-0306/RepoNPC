@@ -29,6 +29,7 @@ from reponpc.indexing.manifests import is_dependency_manifest
 from reponpc.indexing.parsing import ChunkCandidate, chunk_source
 from reponpc.indexing.passage_cache import PassageVectorCache
 from reponpc.indexing.passage_descriptions import (
+    ActivitySink,
     DescriptionProgress,
     PassageDescriptionGenerator,
     is_primary_code,
@@ -199,9 +200,11 @@ class IndexDatabaseBuilder:
         check_stopped: Callable[[], None] | None = None,
         description_generator: PassageDescriptionGenerator | None = None,
         description_progress: DescriptionProgress | None = None,
+        activity: ActivitySink | None = None,
     ) -> None:
         self._description_generator = description_generator
         self._description_progress = description_progress
+        self._activity = activity or (lambda _stage, _fields: None)
         self._descriptions: dict[str, dict[str, str]] = {}
         self._default_locale = "en"
         self._passage_cache = passage_cache
@@ -294,6 +297,7 @@ class IndexDatabaseBuilder:
                     default_locale=self._default_locale,
                     check_stopped=self._check_stopped,
                     progress=self._description_progress,
+                    activity=self._activity,
                 )
             elif self._description_progress is not None:
                 self._description_progress(
@@ -389,6 +393,14 @@ class IndexDatabaseBuilder:
             )
             corpus_bytes += collection.included_text_bytes
             skipped.extend(collection.skipped_sources)
+            self._activity(
+                "read",
+                {
+                    "slug": snapshot.slug,
+                    "files": len(collection.sources),
+                    "count": sum(len(source.evidence) for source in collection.sources),
+                },
+            )
             for source in collection.sources:
                 source_id = self._insert_source(
                     connection,
@@ -632,6 +644,7 @@ class IndexDatabaseBuilder:
         for start in range(0, len(ordered), batch_size):
             self._check_stopped()
             batch = ordered[start : start + batch_size]
+            self._activity("embed", {"done": start + len(batch), "total": len(ordered)})
             texts = [self._embedding_text(evidence) for evidence in batch]
             vectors = (
                 self._passage_cache.embed_passages(

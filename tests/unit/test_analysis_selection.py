@@ -93,6 +93,27 @@ def _persist_references(database: RuntimeDatabase) -> None:
         )
 
 
+def test_publishing_marks_the_search_model_reindexing_but_descriptions_still_see_the_pair(
+    tmp_path: Path,
+) -> None:
+    database = RuntimeDatabase(tmp_path / "runtime")
+    database.initialize()
+    _persist_references(database)
+    embedding = Profiles(Profile("embed-a", 7, "embed-model", status="reindex_required"))
+    registry = AnalysisSelectionRegistry(
+        database,
+        Profiles(Profile("chat-a", 3, "chat-model")),
+        embedding,
+        Connections(Connection("chat-connection", 3), Connection("embedding-connection", 7)),
+    )
+    registry.select(chat_profile_id="chat-a", embedding_profile_id="embed-a")
+    embedding.get("embed-a").status = "reindexing"
+    assert registry.view().reason == "SEARCH_MODEL_NOT_READY"
+    assert registry.view(allow_reindexing=True).eligible is True
+    embedding.get("embed-a").last_probed_at = None
+    assert registry.view(allow_reindexing=True).reason == "SEARCH_MODEL_NOT_READY"
+
+
 def test_analysis_selection_requires_two_tested_profiles_and_detects_stale_revisions(
     tmp_path: Path,
 ) -> None:

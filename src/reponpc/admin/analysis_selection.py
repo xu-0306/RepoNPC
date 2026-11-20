@@ -230,7 +230,9 @@ class AnalysisSelectionRegistry:
             updated_at=str(row["updated_at"]),
         )
 
-    def view(self) -> AnalysisSelectionView:
+    def view(self, *, allow_reindexing: bool = False) -> AnalysisSelectionView:
+        """``allow_reindexing``: a publish itself marks the search model reindexing."""
+
         selection = self.current()
         chat = self._role_view(selection.chat_profile_id, "chat")
         embedding = self._role_view(selection.embedding_profile_id, "embedding")
@@ -244,10 +246,10 @@ class AnalysisSelectionRegistry:
             )
         if chat["status"] != "ready" or chat.get("tested") is not True:
             return AnalysisSelectionView(selection, False, "CHAT_MODEL_NOT_READY", chat, embedding)
-        if (
-            embedding["status"] not in {"ready", "reindex_required", "last_known_good"}
-            or embedding.get("tested") is not True
-        ):
+        usable = {"ready", "reindex_required", "last_known_good"}
+        if allow_reindexing:
+            usable.add("reindexing")
+        if embedding["status"] not in usable or embedding.get("tested") is not True:
             return AnalysisSelectionView(
                 selection, False, "SEARCH_MODEL_NOT_READY", chat, embedding
             )

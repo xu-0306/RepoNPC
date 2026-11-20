@@ -87,16 +87,98 @@ it.each(LANGUAGES.map(({ tag }) => tag))(
   },
 );
 
+it.each(LANGUAGES.map(({ tag }) => tag))(
+  "hands the live preparation steps and elapsed time to the activity feed in %s",
+  (locale) => {
+    const view = workspace(locale, vi.fn() as <T>() => Promise<T>);
+    const step = {
+      seq: 1,
+      at: "2026-11-20T08:00:00+00:00",
+      stage: "repository",
+      slug: "owner/project",
+    };
+    for (const [state, running] of [
+      ["preparing", true],
+      ["ready", false],
+    ] as const) {
+      hooks.values[1] = {
+        state,
+        index_ready: false,
+        draft_changed: false,
+        error_code: null,
+        activity: [step],
+        elapsed_seconds: 61,
+      };
+      const feed = view.render().find((node) => "entries" in node.props);
+      expect(feed?.props.entries).toEqual([step]);
+      expect(feed?.props.running).toBe(running);
+      expect(feed?.props.elapsedSeconds).toBe(61);
+    }
+    hooks.values[1] = {
+      state: "ready",
+      index_ready: true,
+      draft_changed: false,
+      error_code: null,
+      activity: [],
+    };
+    expect(view.render().some((node) => "entries" in node.props)).toBe(false);
+  },
+);
+
+it("does not send the owner to model setup while a preparation is running", () => {
+  const view = workspace("zh-TW", vi.fn() as <T>() => Promise<T>);
+  view.input.selection = { ...view.input.selection, eligible: false };
+  const setup = () =>
+    view
+      .render()
+      .some((node) => node.props.onClick === view.input.onConfigureModels);
+  hooks.values[1] = {
+    state: "preparing",
+    index_ready: false,
+    error_code: null,
+  };
+  expect(setup()).toBe(false);
+  hooks.values[1] = { state: "idle", index_ready: false, error_code: null };
+  expect(setup()).toBe(true);
+});
+
 it("keeps description message keys aligned in every registered language", () => {
   expect(Object.keys(publicationMessages).sort()).toEqual(
     LANGUAGES.map(({ tag }) => tag).sort(),
   );
   for (const copy of Object.values(publicationMessages)) {
     expect(Object.keys(copy).sort()).toEqual([
+      "activity",
+      "activityCount",
+      "activityEarlier",
+      "activityHint",
+      "activityHistory",
+      "activityLabel",
+      "activityLastTitle",
+      "activityMeter",
+      "activityNow",
+      "activityRecent",
+      "activitySampleToggle",
+      "activityTitle",
+      "elapsed",
       "missing",
       "running",
+      "sampleLabel",
       "unavailable",
     ]);
+    expect(Object.keys(copy.activity).sort()).toEqual([
+      "describeBatch",
+      "describeDone",
+      "describeRetry",
+      "embed",
+      "read",
+      "repository",
+      "verify",
+    ]);
+    expect(Object.keys(copy.activityMeter).sort()).toEqual(["batch", "embed"]);
+    for (const meter of Object.values(copy.activityMeter)) {
+      expect(Object.keys(meter).sort()).toEqual(["label", "unit"]);
+    }
     expect(copy.running(29, 31)).toContain("29");
     expect(copy.running(29, 31)).toContain("31");
     expect(copy.missing(37)).toContain("37");

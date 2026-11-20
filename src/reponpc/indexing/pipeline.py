@@ -32,7 +32,11 @@ from reponpc.indexing.github import GitHubSourceResolver
 from reponpc.indexing.index_database import IndexDatabaseBuilder
 from reponpc.indexing.manifests import SOURCE_POLICY_VERSION
 from reponpc.indexing.passage_cache import PassageVectorCache
-from reponpc.indexing.passage_descriptions import DescriptionProgress, PassageDescriptionGenerator
+from reponpc.indexing.passage_descriptions import (
+    ActivitySink,
+    DescriptionProgress,
+    PassageDescriptionGenerator,
+)
 from reponpc.indexing.public_profile import build_public_profile_bytes
 from reponpc.indexing.sources import (
     EmbeddingIdentity,
@@ -104,6 +108,7 @@ def build_index_bundle(
     check_stopped: Callable[[], None] | None = None,
     description_generator: PassageDescriptionGenerator | None = None,
     description_progress: DescriptionProgress | None = None,
+    activity: ActivitySink | None = None,
 ) -> BuiltBundle:
     """Resolve, index, bundle, and verify the complete production build path."""
 
@@ -145,6 +150,8 @@ def build_index_bundle(
         if not repository.enabled:
             continue
         check_stopped()
+        if activity is not None:
+            activity("repository", {"slug": repository.slug})
         snapshot = source_resolver.resolve(slug=repository.slug, ref=repository.ref)
         if participation_collector is not None:
             collected = participation_collector(
@@ -178,6 +185,7 @@ def build_index_bundle(
         check_stopped=check_stopped,
         description_generator=description_generator,
         description_progress=description_progress,
+        activity=activity,
     ).build(
         config=config,
         configuration_source=source,
