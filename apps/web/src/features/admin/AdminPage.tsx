@@ -110,6 +110,7 @@ import {
   type AdminSessionBody,
 } from "./adminSessionBootstrap";
 import {
+  CONTRIBUTION_RETRY_DELAYS_MS,
   contributionSuggestionTargets,
   guidedOnboardingReducer,
   guidedOnboardingFromConfig,
@@ -266,6 +267,7 @@ interface BatchEventBody {
 
 export class AdminRequestError extends Error {
   readonly code: string;
+  readonly responseCode: string;
   readonly retryAfterSeconds: number | undefined;
   readonly requestId: string | undefined;
   readonly status: number;
@@ -277,9 +279,11 @@ export class AdminRequestError extends Error {
     retryAfterSeconds?: number,
     requestId?: string,
     fields?: unknown,
+    responseCode = code,
   ) {
     super(code);
     this.code = code;
+    this.responseCode = responseCode;
     this.name = "AdminRequestError";
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
@@ -346,6 +350,35 @@ export function shouldApplyContributionResponse(
   currentGeneration: number,
 ): boolean {
   return requestGeneration === currentGeneration;
+}
+
+function canRetryContribution(error: unknown): boolean {
+  if (error instanceof AdminRequestError) {
+    if (error.responseCode === "PROVIDER_ERROR") {
+      return (
+        error.code !== "PROVIDER_OUTPUT_LIMIT_REACHED" &&
+        error.code !== "PROVIDER_CONTEXT_OVERFLOW"
+      );
+    }
+    return [
+      "PROVIDER_TIMEOUT",
+      "MODEL_UNAVAILABLE",
+      "PROVIDER_OUTPUT_SCHEMA_INVALID",
+    ].includes(error.responseCode);
+  }
+  return error instanceof TypeError;
+}
+
+function waitForContributionRetry(delay: number, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, delay);
+    signal.addEventListener("abort", finish, { once: true });
+  });
 }
 
 export function contributionSuggestionBody(
@@ -1378,7 +1411,9 @@ export function AdminPage({
   const [contributionBatch, setContributionBatch] = useState<{
     done: number;
     total: number;
+    retry?: number;
   } | null>(null);
+  const contributionBatchAbort = useRef<AbortController | null>(null);
   const contributionRequestAbort = useRef<AbortController | null>(null);
   const accessBootstrapStarted = useRef(false);
   const authenticated = Boolean(csrfToken);
@@ -1386,9 +1421,12 @@ export function AdminPage({
   const invalidateContributionRequest = useCallback((releaseBusy: boolean) => {
     const ownedBusyState = contributionRequestPending.current !== null;
     contributionRequestGeneration.current += 1;
+    contributionBatchAbort.current?.abort();
+    contributionBatchAbort.current = null;
     contributionRequestAbort.current?.abort();
     contributionRequestAbort.current = null;
     contributionRequestPending.current = null;
+    if (releaseBusy) setContributionBatch(null);
     if (releaseBusy && ownedBusyState) {
       setContributionPendingSlug(null);
       setBusy(false);
@@ -1449,6 +1487,7 @@ export function AdminPage({
             response.headers.get("X-Request-ID") ??
             undefined,
           body?.error?.details?.fields,
+          body?.error?.code,
         );
       }
       return response;
@@ -3169,8 +3208,14 @@ export function AdminPage({
   }
 
   // Resolves true only when this request's proposal was applied.
-  async function suggestContribution(slug: string): Promise<boolean> {
-    if (contributionRequestPending.current !== null) {
+  async function suggestContribution(
+    slug: string,
+    batch?: { done: number; total: number; controller: AbortController },
+  ): Promise<boolean> {
+    if (
+      contributionRequestPending.current !== null ||
+      (!batch && contributionBatchAbort.current !== null)
+    ) {
       dispatchAdminError({
         type: "SET_GUIDED_ERROR",
         code: "CONCURRENCY_LIMIT",
@@ -3183,21 +3228,50 @@ export function AdminPage({
     if (!repository?.ownerStatement.trim()) return false;
     const originalStatement = repository.ownerStatement;
     const generation = ++contributionRequestGeneration.current;
-    const abortController = new AbortController();
+    const abortController = batch?.controller ?? new AbortController();
+    const { signal } = abortController;
     contributionRequestAbort.current = abortController;
     contributionRequestPending.current = generation;
     setContributionPendingSlug(slug);
     setBusy(true);
     dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
     try {
-      const response = await requestContributionSuggestion(
-        request,
-        slug,
-        originalStatement,
-        guidedState.locales.supported,
-        abortController.signal,
-        repository.analysis,
-      );
+      let result: ContributionSuggestionBody | null;
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          const response = await requestContributionSuggestion(
+            request,
+            slug,
+            originalStatement,
+            guidedState.locales.supported,
+            signal,
+            repository.analysis,
+          );
+          result = contributionSuggestionBody(
+            response,
+            slug,
+            originalStatement,
+            guidedState.locales.supported,
+          );
+          if (result === null) {
+            throw new AdminRequestError("PROVIDER_OUTPUT_SCHEMA_INVALID", 200);
+          }
+          break;
+        } catch (error) {
+          const delay = CONTRIBUTION_RETRY_DELAYS_MS[attempt];
+          if (!batch || delay === undefined || !canRetryContribution(error)) {
+            throw error;
+          }
+          if (signal.aborted) return false;
+          setContributionBatch({
+            done: batch.done,
+            total: batch.total,
+            retry: attempt + 1,
+          });
+          await waitForContributionRetry(delay, signal);
+          if (signal.aborted) return false;
+        }
+      }
       if (
         !shouldApplyContributionResponse(
           generation,
@@ -3205,25 +3279,16 @@ export function AdminPage({
         )
       )
         return false;
-      const result = contributionSuggestionBody(
-        response,
-        slug,
-        originalStatement,
-        guidedState.locales.supported,
-      );
-      if (result === null) throw new Error("PROVIDER_OUTPUT_SCHEMA_INVALID");
+      // The generation was checked above in this same tick. Do not re-check it
+      // inside the updater: React may run the updater after the next batch
+      // request has advanced the generation, and the proposal would be dropped.
       setGuidedState((current) =>
-        shouldApplyContributionResponse(
-          generation,
-          contributionRequestGeneration.current,
-        )
-          ? guidedOnboardingReducer(current, {
-              type: "SET_CONTRIBUTION_PROPOSAL",
-              slug,
-              originalStatement: result.original_statement,
-              proposal: result.proposal,
-            })
-          : current,
+        guidedOnboardingReducer(current, {
+          type: "SET_CONTRIBUTION_PROPOSAL",
+          slug,
+          originalStatement: result.original_statement,
+          proposal: result.proposal,
+        }),
       );
       return true;
     } catch (error) {
@@ -3257,15 +3322,25 @@ export function AdminPage({
     }
   }
 
-  // One project at a time through the single-project path above; the first
-  // failure or invalidation (navigation, language change) stops the run.
   async function suggestAllContributions() {
+    if (contributionBatchAbort.current !== null) return;
     const slugs = contributionSuggestionTargets(guidedState);
-    for (const [done, slug] of slugs.entries()) {
-      setContributionBatch({ done, total: slugs.length });
-      if (!(await suggestContribution(slug))) break;
+    const controller = new AbortController();
+    contributionBatchAbort.current = controller;
+    try {
+      for (const [done, slug] of slugs.entries()) {
+        if (controller.signal.aborted) break;
+        const total = slugs.length;
+        setContributionBatch({ done, total });
+        if (!(await suggestContribution(slug, { done, total, controller })))
+          break;
+      }
+    } finally {
+      if (contributionBatchAbort.current === controller) {
+        contributionBatchAbort.current = null;
+        setContributionBatch(null);
+      }
     }
-    setContributionBatch(null);
   }
 
   const translateProfile: TranslateProfile = (items, signal) =>
@@ -4094,6 +4169,8 @@ export function AdminPage({
         }}
         onLogout={() => void logout()}
         onWorkspaceModeChange={(mode) => {
+          if (contributionBatchAbort.current)
+            invalidateContributionRequest(true);
           setMaintenanceOpen(mode === "maintenance");
           if (mode === "maintenance") {
             setCharacterWorkspaceOpen(false);

@@ -1745,3 +1745,12 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **When** the settings are read or written,
 - **Then** `GET`/`PUT /api/admin/chat-answer-settings` require the admin session and same origin (`PUT` also CSRF), bodies are strict, and no public endpoint returns them. The admin page offers the label for the number of data blocks per question with one sentence defining a data block and the cost of a higher number, and the read-only lookup switch with one sentence on the trade-off, in zh-TW and English with the same meaning.
 - **Verification:** `apps/web/src/features/admin/ChatAnswerPanel.test.tsx`, `tests/integration/test_admin_chat_answer_settings_api.py`.
+
+### AC-136 - Generate all suggestions retries transient failures
+
+**Maps to:** FR-028, NFR-003, NFR-009.
+
+- **Given** a batch of projects eligible for contribution suggestions,
+- **When** a project hits `PROVIDER_TIMEOUT`, `MODEL_UNAVAILABLE`, `PROVIDER_OUTPUT_SCHEMA_INVALID`, a network failure without a response, or `PROVIDER_ERROR` without the output-limit or context-overflow reason,
+- **Then** the batch retries the same project after 2 seconds and, if eligible again, after 5 seconds, for at most three sequential attempts. Progress shows the retry number and no error alert while retrying. On the final failure or any non-retryable error the existing alert appears and the batch stops. Invalidation or abort stops the batch and cancels the wait. The single-project button retains one attempt.
+- **Verification:** fake-timer request integration and server-rendered progress tests.

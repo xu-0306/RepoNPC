@@ -306,7 +306,7 @@ export interface GuidedOnboardingViewProps {
   state: GuidedOnboardingState;
   busy: boolean;
   contributionPendingSlug?: string | null;
-  contributionBatch?: { done: number; total: number } | null;
+  contributionBatch?: { done: number; total: number; retry?: number } | null;
   errorCode: string;
   errorFields?: GuidedFieldError[];
   batchAnalysisView?: ReactNode;
@@ -1121,6 +1121,8 @@ export function parseGuidedOnboarding(
     return null;
   }
 }
+
+export const CONTRIBUTION_RETRY_DELAYS_MS = [2000, 5000] as const;
 
 export function guidedErrorMessage(
   locale: Locale,

@@ -10,6 +10,7 @@ import { ChatProfilePanel, type ChatProfileView } from "./ChatProfilePanel";
 import { AnalysisSelectionPanel } from "./AnalysisSelectionPanel";
 import { GuidedOnboardingView } from "./GuidedOnboardingView";
 import {
+  CONTRIBUTION_RETRY_DELAYS_MS,
   serializeGuidedOnboarding,
   initialGuidedOnboardingState,
   type GuidedOnboardingViewProps,
@@ -23,6 +24,8 @@ const hooks = vi.hoisted(() => ({
   cursor: 0,
   effects: [] as Array<() => void>,
   dirty: false,
+  // When set, functional state updates wait here, as React may run them late.
+  deferred: null as Array<() => void> | null,
 }));
 vi.mock("react", async (original) => {
   const react = await original<typeof import("react")>();
@@ -33,9 +36,14 @@ vi.mock("react", async (original) => {
     return [
       hooks.values[index],
       (next: unknown) => {
-        hooks.values[index] =
-          typeof next === "function" ? next(hooks.values[index]) : next;
-        hooks.dirty = true;
+        const apply = () => {
+          hooks.values[index] =
+            typeof next === "function" ? next(hooks.values[index]) : next;
+          hooks.dirty = true;
+        };
+        if (hooks.deferred && typeof next === "function")
+          hooks.deferred.push(apply);
+        else apply();
       },
     ];
   }
@@ -93,7 +101,10 @@ function elements(node: ReactNode): Node[] {
       : [],
   );
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 async function batchFixture(status: BatchJobStatus = "completed") {
   hooks.values = [];
@@ -506,6 +517,8 @@ describe("analysis setup request integration", () => {
     const analyzed: string[] = [];
     let finishSuggestion: (() => void) | undefined;
     let suggestionSignal: AbortSignal | null | undefined;
+    const suggestionFailures: Array<{ code: string; reason?: string }> = [];
+    const suggestedSlugs: string[] = [];
     const storage = new Map<string, string>();
     const saved = initialGuidedOnboardingState();
     saved.step = "models";
@@ -589,6 +602,26 @@ describe("analysis setup request integration", () => {
           case "/api/admin/onboarding/contributions/suggest": {
             const input = JSON.parse(init!.body as string);
             suggestionSignal = init?.signal;
+            suggestedSlugs.push(input.slug);
+            const failure = suggestionFailures.shift();
+            if (failure) {
+              return new Response(
+                JSON.stringify({
+                  error: {
+                    code: failure.code,
+                    details: { reason: failure.reason },
+                  },
+                }),
+                {
+                  status:
+                    failure.code === "PROVIDER_TIMEOUT"
+                      ? 504
+                      : failure.code === "VALIDATION_ERROR"
+                        ? 400
+                        : 502,
+                },
+              );
+            }
             return new Promise<Response>((resolve) => {
               finishSuggestion = () =>
                 resolve(
@@ -773,5 +806,135 @@ describe("analysis setup request integration", () => {
     const all = guided().props
       .state as import("./guidedOnboarding").GuidedOnboardingState;
     expect(all.repositories[1].proposal?.role.en).toBe("Maintainer");
+    // Two projects in one run, with every state update running only after the
+    // run ends: each proposal must still land (none dropped without an error).
+    for (const item of metadata)
+      await action({ type: "REJECT_CONTRIBUTION", slug: item.slug });
+    const suggestCount = () =>
+      requests.filter((path) => path.endsWith("contributions/suggest")).length;
+    async function until(count: number) {
+      for (let tick = 0; tick < 50 && suggestCount() < count; tick++)
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(suggestCount()).toBe(count);
+    }
+    hooks.deferred = [];
+    (guided().props.onSuggestAllContributions as () => void)();
+    await until(3);
+    finishSuggestion!();
+    await until(4);
+    finishSuggestion!();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const late = hooks.deferred;
+    hooks.deferred = null;
+    for (const apply of late) apply();
+    await draw();
+    const both = guided().props
+      .state as import("./guidedOnboarding").GuidedOnboardingState;
+    expect(both.repositories.map((repo) => repo.proposal?.role.en)).toEqual([
+      "Maintainer",
+      "Maintainer",
+    ]);
+    expect(guided().props.contributionBatch).toBeNull();
+
+    for (const item of metadata)
+      await action({ type: "REJECT_CONTRIBUTION", slug: item.slug });
+    const [firstDelay, secondDelay] = CONTRIBUTION_RETRY_DELAYS_MS;
+    const timeout = { code: "PROVIDER_TIMEOUT" };
+    const startBatch = () =>
+      (guided().props.onSuggestAllContributions as () => void)();
+    const realSetTimeout = setTimeout;
+    async function retryFrame(milliseconds = 0) {
+      await vi.advanceTimersByTimeAsync(milliseconds);
+      hooks.cursor = 0;
+      hooks.effects = [];
+      root = AdminPage({ locale: "en" });
+      await new Promise((resolve) => realSetTimeout(resolve, 0));
+    }
+    const alphaSlug = metadata[0].slug;
+    const bravoSlug = metadata[1].slug;
+    vi.useFakeTimers();
+
+    suggestedSlugs.length = 0;
+    suggestionFailures.push(timeout);
+    startBatch();
+    await retryFrame(firstDelay - 1);
+    expect(suggestedSlugs).toEqual([alphaSlug]);
+    expect(guided().props.errorCode).toBe("");
+    expect(guided().props.contributionBatch).toEqual({
+      done: 0,
+      total: 2,
+      retry: 1,
+    });
+    await retryFrame(1);
+    expect(suggestedSlugs).toEqual([alphaSlug, alphaSlug]);
+    expect(guided().props.errorCode).toBe("");
+    finishSuggestion!();
+    await retryFrame();
+    expect(suggestedSlugs).toEqual([alphaSlug, alphaSlug, bravoSlug]);
+    expect(guided().props.errorCode).toBe("");
+    expect(
+      (guided().props.state as typeof both).repositories[0].proposal?.role.en,
+    ).toBe("Maintainer");
+    finishSuggestion!();
+    await retryFrame();
+    vi.useRealTimers();
+    for (const item of metadata)
+      await action({ type: "REJECT_CONTRIBUTION", slug: item.slug });
+    vi.useFakeTimers();
+
+    suggestedSlugs.length = 0;
+    suggestionFailures.push(timeout, timeout, timeout);
+    startBatch();
+    await retryFrame();
+    await retryFrame(firstDelay);
+    expect(guided().props.errorCode).toBe("");
+    expect(guided().props.contributionBatch).toEqual({
+      done: 0,
+      total: 2,
+      retry: 2,
+    });
+    await retryFrame(secondDelay - 1);
+    expect(suggestedSlugs).toEqual([alphaSlug, alphaSlug]);
+    await retryFrame(1);
+    expect(suggestedSlugs).toEqual([alphaSlug, alphaSlug, alphaSlug]);
+    expect(guided().props.errorCode).toBe(timeout.code);
+    expect(guided().props.contributionBatch).toBeNull();
+
+    for (const failure of [
+      { code: "VALIDATION_ERROR" },
+      { code: "PROVIDER_ERROR", reason: "PROVIDER_OUTPUT_LIMIT_REACHED" },
+      { code: "PROVIDER_ERROR", reason: "PROVIDER_CONTEXT_OVERFLOW" },
+    ]) {
+      suggestedSlugs.length = 0;
+      suggestionFailures.push(failure);
+      startBatch();
+      await retryFrame(firstDelay + secondDelay);
+      expect(suggestedSlugs).toEqual([alphaSlug]);
+      expect(guided().props.errorCode).toBe(failure.reason ?? failure.code);
+      expect(guided().props.contributionBatch).toBeNull();
+    }
+
+    suggestedSlugs.length = 0;
+    suggestionFailures.push(timeout);
+    (guided().props.onSuggestContribution as (slug: string) => void)(alphaSlug);
+    await retryFrame(firstDelay + secondDelay);
+    expect(suggestedSlugs).toEqual([alphaSlug]);
+    expect(guided().props.errorCode).toBe(timeout.code);
+
+    suggestedSlugs.length = 0;
+    suggestionFailures.push(timeout);
+    startBatch();
+    await retryFrame();
+    expect(guided().props.contributionBatch).toMatchObject({ retry: 1 });
+    (guided().props.onAction as GuidedOnboardingViewProps["onAction"])({
+      type: "SET_OWNER_STATEMENT",
+      slug: alphaSlug,
+      statement: "Updated description.",
+    });
+    await retryFrame(firstDelay + secondDelay);
+    expect(suggestionSignal?.aborted).toBe(true);
+    expect(suggestedSlugs).toEqual([alphaSlug]);
+    expect(guided().props.contributionBatch).toBeNull();
+    expect(guided().props.errorCode).toBe("");
   });
 });

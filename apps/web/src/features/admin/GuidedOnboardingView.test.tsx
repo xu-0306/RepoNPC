@@ -2629,6 +2629,16 @@ describe("GuidedOnboardingView", () => {
           { contributionBatch: { done: 1, total: 3 } },
         ),
       ).toContain(locale === "zh-TW" ? "產生建議中 2/3…" : "suggestions 2/3…");
+      expect(
+        render(
+          [repository(), second({ proposal: null, proposalSource: undefined })],
+          { contributionBatch: { done: 1, total: 3, retry: 1 } },
+        ),
+      ).toContain(
+        locale === "zh-TW"
+          ? "產生建議中 2/3…（第 1 次重試）"
+          : "Generating suggestions 2/3… (retry 1 of 2)",
+      );
       // No handler, no button.
       expect(
         render([repository(), second()], {

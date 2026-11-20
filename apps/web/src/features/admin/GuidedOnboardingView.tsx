@@ -188,6 +188,7 @@ type Copy = {
   generateAll: string;
   generateAllHelp: string;
   generateAllProgress: (current: number, total: number) => string;
+  generateAllRetry: (retry: number) => string;
   generateAllNone: string;
   proposalHeading: string;
   manualProposalHeading: string;
@@ -418,6 +419,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     generateAllHelp:
       "依序為每個已有貢獻說明、但還沒有建議的專案產生建議。每個專案仍要由你確認。",
     generateAllProgress: (current, total) => `產生建議中 ${current}/${total}…`,
+    generateAllRetry: (retry) => `（第 ${retry} 次重試）`,
     generateAllNone:
       "沒有需要產生建議的專案。專案要先有貢獻說明，已經有建議的不會重新產生。",
     proposalHeading: "AI 建議（尚未確認）",
@@ -679,6 +681,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       "Generates a suggestion, one project at a time, for every project that has a contribution description but no suggestion yet. You still confirm each project yourself.",
     generateAllProgress: (current, total) =>
       `Generating suggestions ${current}/${total}…`,
+    generateAllRetry: (retry) => ` (retry ${retry} of 2)`,
     generateAllNone:
       "No project needs a suggestion. A project needs a contribution description first, and ones that already have a suggestion are not regenerated.",
     proposalHeading: "AI suggestion (unconfirmed)",
@@ -2433,7 +2436,7 @@ function SharedContributionTools({
   busy: boolean;
   emptyCount: number;
   suggestCount: number;
-  batch?: { done: number; total: number } | null;
+  batch?: GuidedOnboardingViewProps["contributionBatch"];
   onAction: GuidedOnboardingViewProps["onAction"];
   onSuggestAll?: () => void;
 }) {
@@ -2494,7 +2497,8 @@ function SharedContributionTools({
             type="button"
           >
             {batch
-              ? copy.generateAllProgress(batch.done + 1, batch.total)
+              ? copy.generateAllProgress(batch.done + 1, batch.total) +
+                (batch.retry ? copy.generateAllRetry(batch.retry) : "")
               : copy.generateAll}
           </button>
           {disabledReason(suggestReason, "guided-generate-all-reason")}
@@ -2520,7 +2524,7 @@ function ContributionsStep({
   copy: Copy;
   busy: boolean;
   contributionPendingSlug?: string | null;
-  contributionBatch?: { done: number; total: number } | null;
+  contributionBatch?: GuidedOnboardingViewProps["contributionBatch"];
   onAction: GuidedOnboardingViewProps["onAction"];
   onSuggestContribution: GuidedOnboardingViewProps["onSuggestContribution"];
   onSuggestAllContributions?: () => void;
