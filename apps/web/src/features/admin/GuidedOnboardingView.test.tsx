@@ -395,7 +395,7 @@ describe("ADR-078 profile UI", () => {
   );
 
   it.each(initialLanguages)(
-    "shows translate guidance and blocks incomplete confirmation in $tag",
+    "offers the fill-empty action once, without repeating it as a hint, and blocks incomplete confirmation in $tag",
     ({ tag }) => {
       const partial = { ...profile, bio: { ...profile.bio, [tag]: "" } };
       const markup = renderToStaticMarkup(
@@ -413,14 +413,15 @@ describe("ADR-078 profile UI", () => {
       expect(markup).toMatch(
         /disabled=""[^>]*>[^<]*(?:Confirm profile|確認基本資料)/,
       );
-      expect(
-        markup.match(
-          new RegExp(`id="guided-profile-bio-${tag}-required"[^>]*>([^<]+)`),
-        )?.[1],
-      ).toContain(action);
-      expect(
-        markup.match(/id="guided-profile-confirm-reason"[^>]*>([^<]+)/)?.[1],
-      ).toContain(action);
+      const required = markup.match(
+        new RegExp(`id="guided-profile-bio-${tag}-required"[^>]*>([^<]+)`),
+      )?.[1];
+      expect(required?.trim()).toBe(tag === "en" ? "Required" : "必填");
+      const reason = markup.match(
+        /id="guided-profile-confirm-reason"[^>]*>([^<]+)/,
+      )?.[1];
+      expect(reason).toBeTruthy();
+      expect(reason).not.toContain(action);
     },
   );
 

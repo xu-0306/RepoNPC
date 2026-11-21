@@ -191,3 +191,27 @@ it.each(["zh-TW", "en"] as const)(
     expect(markup("contributions", locale, true)).not.toContain("data-field=");
   },
 );
+
+it.each(["zh-TW", "en"] as const)(
+  "does not repeat a step heading or a per-field translate hint as a description line in %s",
+  (locale) => {
+    const removed =
+      locale === "en"
+        ? [
+            "Set up and test both model roles, or write, preview and save your content manually.",
+            "Analyze confirmed public projects, then review information",
+            "Confirm which text enters the configuration draft.",
+            "use Fill empty fields to translate or convert it.",
+          ]
+        : [
+            "設定並測試兩種模型，或先手動填寫、預覽及儲存內容。",
+            "分析你已確認的公開專案；完成後檢視",
+            "再次確認哪些文字會進入設定草稿",
+            "可按「補齊空白欄位」翻譯或轉換。",
+          ];
+    for (const step of ["models", "analysis", "profile", "review"] as const) {
+      const html = markup(step, locale);
+      for (const sentence of removed) expect(html).not.toContain(sentence);
+    }
+  },
+);

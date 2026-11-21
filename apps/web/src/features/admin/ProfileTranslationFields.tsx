@@ -39,7 +39,6 @@ export function ProfileTranslationFields({
     p4Required: string;
     disabledBusy: string;
     translatingProfile: string;
-    translateRequired: string;
     translationSourceRequired: string;
     retranslate: string;
     retranslateDescription: string;
@@ -106,7 +105,7 @@ export function ProfileTranslationFields({
             />
             {!value.trim() && (
               <span className="p4-w2__required" id={`${id}-required`}>
-                {copy.p4Required} {source && copy.translateRequired}
+                {copy.p4Required}
               </span>
             )}
             {unreviewed && (

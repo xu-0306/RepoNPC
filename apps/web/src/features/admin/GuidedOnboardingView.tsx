@@ -87,7 +87,6 @@ type Copy = {
   startAiHelp: string;
   startManualHelp: string;
   modelsHeading: string;
-  modelsDescription: string;
   returnWithoutSetup: string;
   modelReturnHelp: string;
   advanced: string;
@@ -129,7 +128,6 @@ type Copy = {
   selectionLocked: string;
   analysisHeading: string;
   analysisResultsHeading: string;
-  analysisDescription: string;
   providerHeading: string;
   chatModel: string;
   searchModel: string;
@@ -229,7 +227,6 @@ type Copy = {
   profileRequired: string;
   translateEmpty: string;
   translatingProfile: string;
-  translateRequired: string;
   nothingToTranslate: string;
   translationSourceRequired: string;
   retranslate: string;
@@ -245,7 +242,6 @@ type Copy = {
   confirmProfile: string;
   continueReview: string;
   reviewHeading: string;
-  reviewDescription: string;
   confirmed: string;
   notConfirmed: string;
   createDraft: string;
@@ -292,7 +288,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     startManualHelp:
       "不需模型即可手動填寫、確認、預覽、儲存及備份草稿。準備 NPC 與即時聊天仍需模型；建立草稿不等於公開分享。",
     modelsHeading: "設定 AI 模型",
-    modelsDescription: "設定並測試兩種模型，或先手動填寫、預覽及儲存內容。",
     returnWithoutSetup: "返回準備 NPC",
     modelReturnHelp: "內容草稿已保留。完成模型設定後可返回準備 NPC。",
     advanced: "編輯 raw YAML",
@@ -343,8 +338,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     selectionLocked: "選取已確認；你可以在後續步驟返回編輯。",
     analysisHeading: "分析已選專案",
     analysisResultsHeading: "先看專案內容，再描述你的貢獻",
-    analysisDescription:
-      "分析你已確認的公開專案；完成後檢視專案中可確認的資訊與 AI 推論，再填寫自己的貢獻。",
     providerHeading: "分析模型",
     chatModel: "分析與回答模型",
     searchModel: "資料查找模型",
@@ -471,7 +464,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     profileRequired: "完成所有網站語言的基本資料欄位後才能繼續。",
     translateEmpty: "補齊空白欄位",
     translatingProfile: "正在翻譯；你仍可編輯欄位。",
-    translateRequired: "其他欄位已有內容時，可按「補齊空白欄位」翻譯或轉換。",
     nothingToTranslate: "沒有可補齊的欄位；同一項目需有一欄已填、另一欄空白。",
     translationSourceRequired: "另一欄需有內容才能翻譯。",
     retranslate: "用另一欄重新翻譯",
@@ -489,8 +481,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     confirmProfile: "確認基本資料並檢閱草稿",
     continueReview: "繼續檢閱草稿",
     reviewHeading: "檢閱已確認內容",
-    reviewDescription:
-      "再次確認哪些文字會進入設定草稿；尚未確認的 AI 推論不會進入草稿。",
     confirmed: "已確認",
     notConfirmed: "尚未確認",
     createDraft: "完成內容",
@@ -538,8 +528,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     startManualHelp:
       "You can write, confirm, preview, save or back up a draft manually without a model. Preparing the NPC and live chat still need models later. Creating a draft does not publish it.",
     modelsHeading: "Set up AI models",
-    modelsDescription:
-      "Set up and test both model roles, or write, preview and save your content manually.",
     returnWithoutSetup: "Return to prepare NPC",
     modelReturnHelp:
       "Your content draft is kept. Return to prepare the NPC after model setup.",
@@ -597,8 +585,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     analysisHeading: "Analyze selected projects",
     analysisResultsHeading:
       "Review the projects, then describe your contribution",
-    analysisDescription:
-      "Analyze confirmed public projects, then review information you can verify from each project and AI inferences before describing your contribution.",
     providerHeading: "Analysis models",
     chatModel: "Analysis and chat",
     searchModel: "Content finder",
@@ -736,8 +722,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       "Complete every profile field in every site language before continuing.",
     translateEmpty: "Fill empty fields",
     translatingProfile: "Translating; you can still edit the fields.",
-    translateRequired:
-      "When another column has text, use Fill empty fields to translate or convert it.",
     nothingToTranslate:
       "No empty fields to fill. A field needs text in one column and an empty other column.",
     translationSourceRequired: "The other column needs text to translate from.",
@@ -757,8 +741,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     confirmProfile: "Confirm profile and review draft",
     continueReview: "Continue to draft review",
     reviewHeading: "Review confirmed content",
-    reviewDescription:
-      "Confirm which text enters the configuration draft. Unconfirmed AI inferences do not enter it.",
     confirmed: "Confirmed",
     notConfirmed: "Not confirmed",
     createDraft: "Finish content",
@@ -1920,9 +1902,7 @@ function ModelsStep({
         {copy.modelsHeading}
       </h2>
       <div className="guided-onboarding__models-intro">
-        <p>
-          {modelSetupReturn ? copy.modelReturnHelp : copy.modelsDescription}
-        </p>
+        {modelSetupReturn && <p>{copy.modelReturnHelp}</p>}
         <button
           className="px-button px-button--quiet"
           disabled={busy}
@@ -2362,7 +2342,6 @@ function AnalysisStep({
           ? copy.analysisResultsHeading
           : copy.analysisHeading}
       </h2>
-      <p>{copy.analysisDescription}</p>
       {hasBatchAnalysis ? (
         <>
           {batchAnalysisTerminal ? (
@@ -2798,7 +2777,7 @@ function ProfileStep({
   const confirmationReason = busy
     ? copy.disabledBusy
     : !complete
-      ? `${copy.profileRequired}${translationItems.length ? ` ${copy.translateRequired}` : ""}`
+      ? copy.profileRequired
       : null;
 
   function setProfile(next: GuidedProfile) {
@@ -3023,7 +3002,6 @@ function ReviewStep({
       className="guided-onboarding__step p4-w2 p4-w2--review px-panel px-panel--raised"
     >
       <h2 id="guided-review-heading">{copy.reviewHeading}</h2>
-      <p>{copy.reviewDescription}</p>
       <p className="px-meta" role="status" aria-live="polite">
         {copy.unreviewedTranslations(unreviewedCount)}
       </p>
