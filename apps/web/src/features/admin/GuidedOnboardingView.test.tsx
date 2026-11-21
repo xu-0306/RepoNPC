@@ -2440,25 +2440,23 @@ describe("GuidedOnboardingView", () => {
   );
 
   it.each(["zh-TW", "en"] as const)(
-    "explains the description audience and recruiter tags in %s",
+    "explains the recruiter tags without a description-audience line in %s",
     (locale) => {
       const markup = renderToStaticMarkup(
         <GuidedOnboardingView
           {...props({ locale, state: state({ step: "contributions" }) })}
         />,
       );
-      expect(markup).toContain(
+      expect(markup).not.toContain(
         locale === "en"
-          ? "This is for people who do not know programming, and you can edit it."
-          : "這段話寫給不懂程式的人看，你可以修改。",
+          ? "This is for people who do not know programming"
+          : "這段話寫給不懂程式的人看",
       );
+      expect(markup).not.toContain("guided-summary-help-");
       expect(markup).toContain(
         locale === "en"
           ? "Enter one tag per line. Mark it as a technology or a purpose."
           : "每行填一個標籤。請標明是技術或用途。",
-      );
-      expect(markup).toContain(
-        'aria-describedby="guided-summary-help-octocat-demo-en"',
       );
       expect(markup).toContain(
         'aria-describedby="guided-tags-help-octocat-demo"',

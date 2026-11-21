@@ -127,6 +127,18 @@ def test_profile_translate_six_items_one_call_order_and_unconfirmed(
     ]
 
 
+def test_profile_translate_writes_straight_quotes_for_english_targets(tmp_path: Path) -> None:
+    rsq, ldq, rdq = chr(0x2019), chr(0x201C), chr(0x201D)
+    chat = TranslationChat({"items": [f"It{rsq}s the owner{rsq}s {ldq}main{rdq} tool."]})
+    service, _, _, _ = _service(tmp_path, chat=chat)
+
+    result = _translate(
+        service, _item(target_locale="en", source_locale="zh-TW", text="主要工具。")
+    )
+
+    assert result["items"][0]["text"] == "It's the owner's \"main\" tool."  # type: ignore[index]
+
+
 @pytest.mark.parametrize("text", [" x ", " \n" + "x" * 2000 + "\t "])
 def test_profile_translate_strips_before_request_length_validation(
     tmp_path: Path, text: str

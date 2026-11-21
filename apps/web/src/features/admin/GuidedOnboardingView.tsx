@@ -201,7 +201,6 @@ type Copy = {
   proposedAssertionsDescription: string;
   roleLabel: string;
   summaryLabel: string;
-  summaryHelp: string;
   tagsLabel: string;
   tagsHelp: string;
   invalidTags: string;
@@ -435,7 +434,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     proposedAssertionsDescription: "這些內容仍是草稿，尚未進入 YAML。",
     roleLabel: "角色",
     summaryLabel: "專案描述",
-    summaryHelp: "這段話寫給不懂程式的人看，你可以修改。",
     tagsLabel: "標籤",
     tagsHelp: "每行填一個標籤。請標明是技術或用途。",
     invalidTags: "請移除空白標籤。每個標籤最多 64 個字。",
@@ -699,8 +697,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       "These are proposals only and are not in YAML yet.",
     roleLabel: "Role",
     summaryLabel: "Project description",
-    summaryHelp:
-      "This is for people who do not know programming, and you can edit it.",
     tagsLabel: "Tags",
     tagsHelp: "Enter one tag per line. Mark it as a technology or a purpose.",
     invalidTags: "Remove empty tags. Each tag can have up to 64 characters.",
@@ -1548,7 +1544,6 @@ function ContributionEditor({
                       className="px-field"
                       disabled={busy || proposalLocked}
                       id={`guided-summary-${slugId}-${proposalLocale}`}
-                      aria-describedby={`guided-summary-help-${slugId}-${proposalLocale}`}
                       onChange={(event) =>
                         proposalChange(
                           proposalWithField(
@@ -1562,11 +1557,6 @@ function ContributionEditor({
                       rows={3}
                       value={localized(proposal.summary, proposalLocale)}
                     />
-                    <span
-                      id={`guided-summary-help-${slugId}-${proposalLocale}`}
-                    >
-                      {copy.summaryHelp}
-                    </span>
                   </label>
                 ))}
                 <label htmlFor={`guided-tags-${slugId}`}>

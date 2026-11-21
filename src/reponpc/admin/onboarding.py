@@ -1090,7 +1090,7 @@ class GuidedOnboardingService:
             texts = value.public()
             for target, source in plan.derived:
                 texts[target] = convert(texts[source], source, target)
-            return {locale: texts[locale] for locale in site.supported}
+            return {locale: _plain_quotes(texts[locale], locale) for locale in site.supported}
 
         return {
             "slug": normalized_slug,
@@ -2380,7 +2380,7 @@ def _parse_profile_translation(
         raise GuidedOnboardingError("PROVIDER_ERROR", reason="PROVIDER_OUTPUT_SCHEMA_INVALID")
     translated: list[dict[str, object]] = []
     for item, text in zip(items, texts, strict=True):
-        text = text.strip()
+        text = _plain_quotes(text.strip(), item.target_locale)
         _reject_ungrounded_scripts([{item.target_locale: text}], item.text)
         _reject_changed_profile_tokens(item.text, text)
         translated.append(
@@ -2613,6 +2613,8 @@ def _parse_analysis(
         inference.supporting_evidence_ids = tuple(
             selected[source_id] for source_id in inference.supporting_evidence_ids
         )
+        for value in (inference.title, inference.statement):
+            value.root = {k: _plain_quotes(v, k) for k, v in value.root.items()}
     return envelope
 
 
@@ -2675,6 +2677,16 @@ def _validate_contribution_termination(result: ProviderResult) -> None:
 
     if result.finish_reason.casefold() == "length":
         raise GuidedOnboardingError("PROVIDER_ERROR", reason="PROVIDER_OUTPUT_LIMIT_REACHED")
+
+
+# U+2018/2019 single and U+201C/201D double curly quotes -> straight ASCII.
+_CURLY_QUOTES = {0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"'}
+
+
+def _plain_quotes(text: str, locale: str) -> str:
+    """Models write curly quotes into English text, but the owner types straight ones."""
+
+    return text.translate(_CURLY_QUOTES) if locale == "en" else text
 
 
 def _provider_payload(content: str | dict[str, Any]) -> dict[str, Any]:

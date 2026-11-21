@@ -1425,6 +1425,66 @@ def test_suggestion_preserves_original_and_remains_unconfirmed(tmp_path: Path) -
     assert ContributionProposal.model_validate(result["proposal"])
 
 
+RSQ, LSQ, LDQ, RDQ = chr(0x2019), chr(0x2018), chr(0x201C), chr(0x201D)
+
+
+class CurlyQuoteChat(FakeChat):
+    """Writes curly quotes into the owner-draft proposal, as real models do."""
+
+    def generate(self, messages, response_schema, max_output_tokens, timeout):
+        result = super().generate(messages, response_schema, max_output_tokens, timeout)
+        if "UNTRUSTED OWNER DRAFT" not in messages[-1].content:
+            return result
+        content = {
+            **result.content,
+            "role": {"zh-TW": "專案開發者", "en": f"Project{RSQ}s developer"},
+            "summary": {
+                "zh-TW": f"維護{LDQ}公開{RDQ}模組",
+                "en": f"The project{RSQ}s {LDQ}public{RDQ} modules {LSQ}work{RSQ}",
+            },
+        }
+        return ProviderResult(content, result.finish_reason, None, None, result.duration_ms)
+
+
+def test_suggestion_writes_straight_quotes_in_english_only(tmp_path: Path) -> None:
+    service, _database, _resolver, _chat = _service(tmp_path, chat=CurlyQuoteChat())
+
+    proposal = service.suggest_contributions(
+        session_hash="session-a",
+        slug="octocat/demo",
+        owner_statement="I maintained the parser with another contributor.",
+    )["proposal"]
+
+    assert proposal["role"]["en"] == "Project's developer"  # type: ignore[index]
+    assert proposal["summary"]["en"] == "The project's \"public\" modules 'work'"  # type: ignore[index]
+    # Other languages keep their own punctuation.
+    assert proposal["summary"]["zh-TW"] == f"維護{LDQ}公開{RDQ}模組"  # type: ignore[index]
+
+
+def test_parse_analysis_writes_straight_quotes_in_english_only() -> None:
+    envelope = _parse_analysis(
+        {
+            "inferences": [
+                {
+                    "title": {"zh-TW": "架構重點", "en": f"What{RSQ}s inside"},
+                    "statement": {
+                        "zh-TW": f"{LDQ}模組{RDQ}摘要",
+                        "en": f"A project{RSQ}s {LDQ}main{RDQ} part",
+                    },
+                    "supporting_evidence_ids": ["S1"],
+                }
+            ]
+        },
+        {"S1": "E_allowed"},
+        "",
+    )
+
+    card = envelope.inferences[0]
+    assert card.title.public()["en"] == "What's inside"
+    assert card.statement.public()["en"] == 'A project\'s "main" part'
+    assert card.statement.public()["zh-TW"] == f"{LDQ}模組{RDQ}摘要"
+
+
 def test_draft_requires_confirmation_and_round_trips_schema_v1(tmp_path: Path) -> None:
     service, _database, _resolver, _chat = _service(tmp_path)
     providers, _limits = service._provider_dependencies()
