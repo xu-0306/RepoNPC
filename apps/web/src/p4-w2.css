@@ -339,6 +339,16 @@
 .p5-contributions__project-heading::-webkit-details-marker {
   display: none;
 }
+.p5-contribution__failure,
+.p5-contributions__batch-stop {
+  overflow-wrap: anywhere;
+}
+.p5-contribution__failure > p {
+  margin-block: 0;
+}
+.p5-contribution__failure > p + p {
+  margin-block-start: 0.25rem;
+}
 .p5-contributions__project-heading > strong {
   flex: 1;
   min-width: 0;

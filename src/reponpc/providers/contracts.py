@@ -29,6 +29,14 @@ class ProviderFailureCode(StrEnum):
     CONTEXT_OVERFLOW = "context_overflow"
 
 
+class ProviderErrorKind(StrEnum):
+    """Additional classifications that do not affect the provider failure code."""
+
+    UNAVAILABLE = "provider_unavailable"
+    REFUSAL = "provider_refusal"
+    UNREADABLE = "provider_invalid_response"
+
+
 class ProviderError(RuntimeError):
     """Safe exception text with optional bounded admin-only provider diagnostics."""
 
@@ -38,14 +46,18 @@ class ProviderError(RuntimeError):
         *,
         upstream_status: int | None = None,
         upstream_message: str | None = None,
+        kind: ProviderErrorKind | None = None,
     ) -> None:
         if not isinstance(code, ProviderFailureCode):
             raise TypeError("code must be a ProviderFailureCode")
+        if kind is not None and not isinstance(kind, ProviderErrorKind):
+            raise TypeError("kind must be a ProviderErrorKind")
         if upstream_status is not None and (
             type(upstream_status) is not int or not 100 <= upstream_status <= 599
         ):
             raise ValueError("upstream_status must be an HTTP status integer")
         self.code = code
+        self.kind = kind
         self.upstream_status = upstream_status
         if upstream_message is not None and (
             not isinstance(upstream_message, str) or len(upstream_message) > MAX_ERROR_MESSAGE_CHARS

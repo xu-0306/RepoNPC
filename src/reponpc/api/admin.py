@@ -3517,7 +3517,14 @@ def create_admin_router(
                 analysis=body.analysis,
             )
         except GuidedOnboardingError as exc:
-            return _onboarding_error(request, exc)
+            details: dict[str, str] = {"stage": exc.stage}
+            if exc.failure_kind is not None:
+                details["failure_kind"] = exc.failure_kind
+            if exc.code == "MODEL_UNAVAILABLE" and exc.model_role is not None:
+                details["model_role"] = exc.model_role
+            if exc.chat_profile_id is not None:
+                details["chat_profile_id"] = exc.chat_profile_id
+            return _onboarding_error(request, exc, extra_details=details)
         return JSONResponse(result)
 
     @router.post("/onboarding/profile/translate")
@@ -3721,7 +3728,9 @@ def _conversion_error(request: Request, error: SpriteConversionError) -> JSONRes
     )
 
 
-def _onboarding_error(request: Request, error: GuidedOnboardingError) -> JSONResponse:
+def _onboarding_error(
+    request: Request, error: GuidedOnboardingError, *, extra_details: dict[str, str] | None = None
+) -> JSONResponse:
     statuses = {
         "VALIDATION_ERROR": 400,
         "AUTHENTICATION_REQUIRED": 401,
@@ -3745,7 +3754,7 @@ def _onboarding_error(request: Request, error: GuidedOnboardingError) -> JSONRes
         status_code=statuses.get(error.code, 502),
         code=error.code,
         message="Guided onboarding operation failed.",
-        details=details,
+        details=details | (extra_details or {}),
         retry_after_seconds=error.retry_after_seconds,
     )
 

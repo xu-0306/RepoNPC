@@ -127,6 +127,13 @@ import {
   type RepositoryMetadata,
 } from "./guidedOnboarding";
 import {
+  clearContributionFailure,
+  contributionModelLabel,
+  contributionWireDetails,
+  type ContributionFailure,
+  type ContributionFeedback,
+} from "./contributionFailures";
+import {
   requestProfileTranslation,
   type TranslateProfile,
 } from "./profileTranslation";
@@ -273,6 +280,7 @@ export class AdminRequestError extends Error {
   readonly requestId: string | undefined;
   readonly status: number;
   readonly fields: GuidedFieldError[];
+  readonly contributionDetails?: ReturnType<typeof contributionWireDetails>;
 
   constructor(
     code: string,
@@ -281,6 +289,7 @@ export class AdminRequestError extends Error {
     requestId?: string,
     fields?: unknown,
     responseCode = code,
+    contributionDetails?: ReturnType<typeof contributionWireDetails>,
   ) {
     super(code);
     this.code = code;
@@ -290,6 +299,7 @@ export class AdminRequestError extends Error {
     this.retryAfterSeconds = retryAfterSeconds;
     this.requestId = requestId;
     this.fields = guidedFieldErrors(fields);
+    this.contributionDetails = contributionDetails;
   }
 }
 
@@ -1420,6 +1430,8 @@ export function AdminPage({
     total: number;
     retry?: number;
   } | null>(null);
+  const [contributionFeedback, setContributionFeedback] =
+    useState<ContributionFeedback>(() => ({ failures: new Map() }));
   const contributionBatchAbort = useRef<AbortController | null>(null);
   const contributionRequestAbort = useRef<AbortController | null>(null);
   const accessBootstrapStarted = useRef(false);
@@ -1495,6 +1507,9 @@ export function AdminPage({
             undefined,
           body?.error?.details?.fields,
           body?.error?.code,
+          path === "/api/admin/onboarding/contributions/suggest"
+            ? contributionWireDetails(body?.error?.details)
+            : undefined,
         );
       }
       return response;
@@ -2642,6 +2657,33 @@ export function AdminPage({
         return;
       }
       const nextState = guidedOnboardingReducer(guidedState, action);
+      if (
+        action.type === "RESET" ||
+        (guidedState.step === "contributions" &&
+          nextState.step !== "contributions")
+      ) {
+        setContributionFeedback({ failures: new Map() });
+      } else if (contributionFeedback.failures.size) {
+        setContributionFeedback((current) => {
+          let next = current;
+          for (const slug of current.failures.keys()) {
+            const before = guidedState.repositories.find(
+              (repo) => repo.metadata.slug === slug,
+            );
+            const after = nextState.repositories.find(
+              (repo) => repo.metadata.slug === slug,
+            );
+            if (
+              before?.ownerStatement !== after?.ownerStatement ||
+              (after?.proposal && before?.proposal !== after.proposal) ||
+              (after?.confirmedContribution &&
+                before?.confirmedContribution !== after.confirmedContribution)
+            )
+              next = clearContributionFailure(next, slug);
+          }
+          return next;
+        });
+      }
       // Only an accepted transition invalidates the active request. This also
       // releases its busy ownership so a newer request is not blocked by an
       // older promise's delayed finally callback.
@@ -3256,6 +3298,9 @@ export function AdminPage({
     contributionRequestAbort.current = abortController;
     contributionRequestPending.current = generation;
     setContributionPendingSlug(slug);
+    setContributionFeedback((current) =>
+      current.alertSlug ? { ...current, alertSlug: undefined } : current,
+    );
     setBusy(true);
     dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
     try {
@@ -3313,6 +3358,9 @@ export function AdminPage({
           proposal: result.proposal,
         }),
       );
+      setContributionFeedback((current) =>
+        clearContributionFailure(current, slug),
+      );
       return true;
     } catch (error) {
       if (
@@ -3321,15 +3369,28 @@ export function AdminPage({
           contributionRequestGeneration.current,
         )
       ) {
-        const rawCode =
-          error instanceof Error ? error.message : "REQUEST_FAILED";
-        dispatchAdminError({
-          type: "SET_GUIDED_ERROR",
-          code:
-            rawCode === "CONFIG_INVALID"
-              ? "CONTRIBUTION_CONTEXT_INVALID"
-              : rawCode,
-        });
+        const failure: ContributionFailure =
+          error instanceof AdminRequestError
+            ? {
+                slug,
+                code: error.responseCode,
+                ...(error.status === 200
+                  ? { failure_kind: "invalid_success" }
+                  : error.contributionDetails),
+              }
+            : {
+                slug,
+                code: "REQUEST_FAILED",
+                failure_kind:
+                  error instanceof TypeError ? "browser_network" : undefined,
+              };
+        setContributionFeedback((current) => ({
+          failures: new Map(current.failures).set(slug, failure),
+          alertSlug: slug,
+          batchStop: batch
+            ? { slug, unattempted: batch.total - batch.done - 1 }
+            : current.batchStop,
+        }));
       }
       return false;
     } finally {
@@ -3350,6 +3411,9 @@ export function AdminPage({
     const slugs = contributionSuggestionTargets(guidedState);
     const controller = new AbortController();
     contributionBatchAbort.current = controller;
+    setContributionFeedback((current) =>
+      current.batchStop ? { ...current, batchStop: undefined } : current,
+    );
     try {
       for (const [done, slug] of slugs.entries()) {
         if (controller.signal.aborted) break;
@@ -3595,6 +3659,7 @@ export function AdminPage({
     dispatchAdminError({ type: "CLEAR_ALL_ERRORS" });
     setBaseConfig(null);
     setGuidedState(initialGuidedOnboardingState());
+    setContributionFeedback({ failures: new Map() });
     guidedResumeFound.current = false;
     setGuidedResumeReady(false);
     draftHydrated.current = false;
@@ -4165,6 +4230,15 @@ export function AdminPage({
             onSuggestAllContributions={() => void suggestAllContributions()}
             contributionPendingSlug={contributionPendingSlug}
             contributionBatch={contributionBatch}
+            contributionFeedback={contributionFeedback}
+            contributionModelLabel={(profileId) =>
+              contributionModelLabel(
+                locale,
+                profileId,
+                chatProfiles,
+                modelConnections,
+              )
+            }
             onTranslateProfile={translateProfile}
             state={guidedState}
           />

@@ -18,6 +18,10 @@ import {
 import type { BatchJobStatus } from "./BatchAnalysisPanel";
 import type { BatchPreflightBody } from "./batchPreflight";
 import type { ModelConnectionView } from "./ModelConnectionPanel";
+import type {
+  ContributionFeedback,
+  ContributionFailure,
+} from "./contributionFailures";
 
 const hooks = vi.hoisted(() => ({
   values: [] as unknown[],
@@ -517,7 +521,7 @@ describe("analysis setup request integration", () => {
     const analyzed: string[] = [];
     let finishSuggestion: (() => void) | undefined;
     let suggestionSignal: AbortSignal | null | undefined;
-    const suggestionFailures: Array<{ code: string; reason?: string }> = [];
+    const suggestionFailures: Array<Omit<ContributionFailure, "slug">> = [];
     const suggestedSlugs: string[] = [];
     const storage = new Map<string, string>();
     const saved = initialGuidedOnboardingState();
@@ -605,11 +609,12 @@ describe("analysis setup request integration", () => {
             suggestedSlugs.push(input.slug);
             const failure = suggestionFailures.shift();
             if (failure) {
+              const { code, ...details } = failure;
               return new Response(
                 JSON.stringify({
                   error: {
-                    code: failure.code,
-                    details: { reason: failure.reason },
+                    code,
+                    details,
                   },
                 }),
                 {
@@ -839,7 +844,14 @@ describe("analysis setup request integration", () => {
     for (const item of metadata)
       await action({ type: "REJECT_CONTRIBUTION", slug: item.slug });
     const [firstDelay, secondDelay] = CONTRIBUTION_RETRY_DELAYS_MS;
-    const timeout = { code: "PROVIDER_TIMEOUT" };
+    const timeout = {
+      code: "PROVIDER_TIMEOUT",
+      stage: "role",
+      failure_kind: "provider_timeout",
+      chat_profile_id: "chat",
+    };
+    const feedback = () =>
+      guided().props.contributionFeedback as ContributionFeedback;
     const startBatch = () =>
       (guided().props.onSuggestAllContributions as () => void)();
     const realSetTimeout = setTimeout;
@@ -860,6 +872,7 @@ describe("analysis setup request integration", () => {
     await retryFrame(firstDelay - 1);
     expect(suggestedSlugs).toEqual([alphaSlug]);
     expect(guided().props.errorCode).toBe("");
+    expect(feedback().failures.size).toBe(0);
     expect(guided().props.contributionBatch).toEqual({
       done: 0,
       total: 2,
@@ -897,7 +910,13 @@ describe("analysis setup request integration", () => {
     expect(suggestedSlugs).toEqual([alphaSlug, alphaSlug]);
     await retryFrame(1);
     expect(suggestedSlugs).toEqual([alphaSlug, alphaSlug, alphaSlug]);
-    expect(guided().props.errorCode).toBe(timeout.code);
+    expect(feedback().failures.get(alphaSlug)).toMatchObject({
+      slug: alphaSlug,
+      ...timeout,
+    });
+    expect(feedback().alertSlug).toBe(alphaSlug);
+    expect(feedback().batchStop).toEqual({ slug: alphaSlug, unattempted: 1 });
+    expect(guided().props.errorCode).toBe("");
     expect(guided().props.contributionBatch).toBeNull();
 
     for (const failure of [
@@ -910,7 +929,13 @@ describe("analysis setup request integration", () => {
       startBatch();
       await retryFrame(firstDelay + secondDelay);
       expect(suggestedSlugs).toEqual([alphaSlug]);
-      expect(guided().props.errorCode).toBe(failure.reason ?? failure.code);
+      expect(feedback().failures.get(alphaSlug)).toMatchObject({
+        slug: alphaSlug,
+        ...failure,
+      });
+      expect(feedback().failures.get(alphaSlug)?.reason).toBe(failure.reason);
+      expect(feedback().batchStop).toEqual({ slug: alphaSlug, unattempted: 1 });
+      expect(guided().props.errorCode).toBe("");
       expect(guided().props.contributionBatch).toBeNull();
     }
 
@@ -919,13 +944,22 @@ describe("analysis setup request integration", () => {
     (guided().props.onSuggestContribution as (slug: string) => void)(alphaSlug);
     await retryFrame(firstDelay + secondDelay);
     expect(suggestedSlugs).toEqual([alphaSlug]);
-    expect(guided().props.errorCode).toBe(timeout.code);
+    expect(feedback().failures.get(alphaSlug)).toMatchObject({
+      slug: alphaSlug,
+      ...timeout,
+    });
+    expect(feedback().alertSlug).toBe(alphaSlug);
+    expect(guided().props.errorCode).toBe("");
+    expect([...storage.values()].join("\n")).not.toMatch(
+      /provider_timeout|failure_kind|chat_profile_id/,
+    );
 
     suggestedSlugs.length = 0;
     suggestionFailures.push(timeout);
     startBatch();
     await retryFrame();
     expect(guided().props.contributionBatch).toMatchObject({ retry: 1 });
+    expect(feedback().alertSlug).toBeUndefined();
     (guided().props.onAction as GuidedOnboardingViewProps["onAction"])({
       type: "SET_OWNER_STATEMENT",
       slug: alphaSlug,
@@ -936,5 +970,32 @@ describe("analysis setup request integration", () => {
     expect(suggestedSlugs).toEqual([alphaSlug]);
     expect(guided().props.contributionBatch).toBeNull();
     expect(guided().props.errorCode).toBe("");
+    expect(feedback().failures.has(alphaSlug)).toBe(false);
+    expect(feedback().batchStop).toBeUndefined();
+
+    const single = (slug: string) =>
+      (
+        guided().props
+          .onSuggestContribution as GuidedOnboardingViewProps["onSuggestContribution"]
+      )(slug);
+    suggestionFailures.push(timeout);
+    single(alphaSlug);
+    await retryFrame();
+    expect(feedback().failures.has(alphaSlug)).toBe(true);
+    expect(feedback().batchStop).toBeUndefined();
+    single(alphaSlug);
+    await retryFrame();
+    finishSuggestion!();
+    await retryFrame();
+    expect(feedback().failures.has(alphaSlug)).toBe(false);
+    suggestionFailures.push(timeout);
+    single(bravoSlug);
+    await retryFrame();
+    expect(feedback().failures.has(bravoSlug)).toBe(true);
+    (guided().props.onAction as GuidedOnboardingViewProps["onAction"])({
+      type: "RESET",
+    });
+    await retryFrame();
+    expect(feedback().failures.size).toBe(0);
   });
 });

@@ -13,6 +13,7 @@ from reponpc.admin.batches import AnalysisBatchService
 from reponpc.admin.onboarding import GuidedOnboardingError, GuidedOnboardingService, _provider_error
 from reponpc.admin.operations import AdminOperations
 from reponpc.main import create_app
+from reponpc.providers.response_diagnostics import ProviderResponseError, ResponseIssue
 from reponpc.runtime.database import RuntimeDatabase
 
 ORIGIN = "https://portfolio.example.com"
@@ -24,6 +25,8 @@ def test_context_overflow_reason_reaches_api(tmp_path, reponpc_logger):
 
     app, onboarding = _application(tmp_path)
     onboarding.failure = _provider_error(ProviderError(ProviderFailureCode.CONTEXT_OVERFLOW))
+    onboarding.failure.stage = "role"
+    onboarding.failure.chat_profile_id = "chat-fixture"
     with TestClient(app, base_url=ORIGIN) as client:
         csrf = _login(client)
         response = client.post(
@@ -33,7 +36,12 @@ def test_context_overflow_reason_reaches_api(tmp_path, reponpc_logger):
         )
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "PROVIDER_ERROR"
-    assert response.json()["error"]["details"] == {"reason": "PROVIDER_CONTEXT_OVERFLOW"}
+    assert response.json()["error"]["details"] == {
+        "reason": "PROVIDER_CONTEXT_OVERFLOW",
+        "stage": "role",
+        "failure_kind": "provider_context_overflow",
+        "chat_profile_id": "chat-fixture",
+    }
 
 
 def test_contribution_analysis_api_is_bounded_and_preserves_session_identity(
@@ -272,9 +280,9 @@ def test_provider_routes_require_current_csrf_and_preserve_evidence_classes(
 
 def test_contribution_failure_preserves_closed_truncation_reason(tmp_path: Path) -> None:
     app, onboarding = _application(tmp_path)
-    onboarding.failure = GuidedOnboardingError(
-        "PROVIDER_ERROR", reason="PROVIDER_OUTPUT_LIMIT_REACHED"
-    )
+    onboarding.failure = _provider_error(ProviderResponseError(ResponseIssue.OUTPUT_LIMIT))
+    onboarding.failure.stage = "project"
+    onboarding.failure.chat_profile_id = "chat-fixture"
     with TestClient(app, base_url=ORIGIN) as client:
         csrf = _login(client)
         failed = client.post(
@@ -291,7 +299,12 @@ def test_contribution_failure_preserves_closed_truncation_reason(tmp_path: Path)
     assert failed.json()["error"] == {
         "code": "PROVIDER_ERROR",
         "message": "Guided onboarding operation failed.",
-        "details": {"reason": "PROVIDER_OUTPUT_LIMIT_REACHED"},
+        "details": {
+            "reason": "PROVIDER_OUTPUT_LIMIT_REACHED",
+            "stage": "project",
+            "failure_kind": "response_output_limit",
+            "chat_profile_id": "chat-fixture",
+        },
         "retry_after_seconds": None,
         "request_id": failed.headers["x-request-id"],
     }

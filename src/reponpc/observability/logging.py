@@ -72,6 +72,41 @@ CHAT_STREAM_FAILURE_KINDS: Final = frozenset(
 CHAT_STREAM_LAST_STAGES: Final = frozenset(
     {"none", "searching", "waiting_model", "thinking", "generating", "validating"}
 )
+CONTRIBUTION_SUGGEST_ROUTE: Final = "/api/admin/onboarding/contributions/suggest"
+CONTRIBUTION_STAGES: Final = frozenset({"prepare", "role", "project"})
+CONTRIBUTION_SCHEMA_PRIORITY: Final = (
+    "schema_missing_field",
+    "schema_extra_field",
+    "schema_type",
+    "schema_length",
+    "locale_language_set",
+    "locale_missing",
+    "locale_extra",
+    "locale_empty",
+    "tag_rules",
+    "claim_count",
+    "claim_id",
+    "claim_kind",
+)
+CONTRIBUTION_FAILURE_KINDS: Final = (
+    frozenset(kind for kind in CHAT_STREAM_FAILURE_KINDS if kind.startswith("provider_"))
+    | frozenset(CONTRIBUTION_SCHEMA_PRIORITY)
+    | {
+        "response_output_limit",
+        "provider_refusal",
+        "json_parse",
+        "schema_other",
+        "script_mismatch",
+        "invalid_request",
+        "invalid_statement",
+        "model_not_ready",
+        "concurrency_limit",
+        "service_not_ready",
+        "authentication_required",
+        "verification_failed",
+        "unknown",
+    }
+)
 _PROVIDER_ADAPTERS: Final = frozenset(
     {"local_sentence_transformers", "ollama", "openai_compatible"}
 )
@@ -145,6 +180,10 @@ def _safe_ranks(value: object) -> list[int] | None:
 
 def _safe_event_name(value: object) -> str:
     if isinstance(value, str) and _EVENT_RE.fullmatch(value):
+        if value.startswith("admin.contribution."):
+            stage, _, kind = value.removeprefix("admin.contribution.").partition(".")
+            if stage not in CONTRIBUTION_STAGES or kind not in CONTRIBUTION_FAILURE_KINDS:
+                return "invalid_event"
         return value
     return "invalid_event"
 
@@ -161,11 +200,11 @@ def _sanitize_fields(fields: Mapping[str, Any], *, event: str) -> dict[str, Any]
             and (count := _safe_int(fields.get(name))) is not None
         }
     safe: dict[str, Any] = {}
-    request_id = _safe_text(fields.get("request_id"))
-    if request_id is not None:
-        safe["request_id"] = request_id
     route = fields.get("route_template")
-    if isinstance(route, str) and _SAFE_ROUTE_RE.fullmatch(route):
+    contribution = event.startswith("admin.contribution.")
+    if (contribution and route == CONTRIBUTION_SUGGEST_ROUTE) or (
+        not contribution and isinstance(route, str) and _SAFE_ROUTE_RE.fullmatch(route)
+    ):
         safe["route_template"] = route
     status = _safe_int(fields.get("status"))
     if status is not None and status <= 599:
@@ -173,6 +212,11 @@ def _sanitize_fields(fields: Mapping[str, Any], *, event: str) -> dict[str, Any]
     latency_ms = _safe_number(fields.get("latency_ms"))
     if latency_ms is not None:
         safe["latency_ms"] = latency_ms
+    if contribution:
+        return safe
+    request_id = _safe_text(fields.get("request_id"))
+    if request_id is not None:
+        safe["request_id"] = request_id
     index_version = fields.get("index_version")
     if isinstance(index_version, str) and _SAFE_VERSION_RE.fullmatch(index_version):
         safe["index_version"] = index_version
@@ -243,7 +287,13 @@ class SafeLogger:
                 "timestamp": datetime.now(UTC).isoformat(),
                 "severity": logging.getLevelName(severity),
                 "event": event_name,
-                **_sanitize_fields(fields, event=event_name),
+                **(
+                    {}
+                    if event_name == "invalid_event"
+                    and isinstance(event, str)
+                    and event.startswith("admin.contribution.")
+                    else _sanitize_fields(fields, event=event_name)
+                ),
             }
             serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
             self._logger.log(severity, "%s", serialized)

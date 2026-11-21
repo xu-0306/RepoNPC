@@ -2709,6 +2709,50 @@ describe("GuidedOnboardingView", () => {
     },
   );
 
+  it("describes the failed project's action and announces only its card", () => {
+    const first = repository({ proposal: null });
+    const second = repository({
+      metadata: { ...metadata, slug: "octocat/second", name: "second" },
+      proposal: null,
+    });
+    const failure = {
+      slug: second.metadata.slug,
+      code: "PROVIDER_ERROR",
+      stage: "project",
+      failure_kind: "tag_rules",
+      reason: "PROVIDER_OUTPUT_SCHEMA_INVALID",
+      chat_profile_id: "fixture-profile",
+    };
+    const input = props({
+      state: state({ step: "contributions", repositories: [first, second] }),
+      contributionFeedback: {
+        failures: new Map([[failure.slug, failure]]),
+        alertSlug: failure.slug,
+        batchStop: { slug: failure.slug, unattempted: 0 },
+      },
+      contributionModelLabel: (profileId) =>
+        profileId === "fixture-profile"
+          ? "Analysis and answer service: Example · model"
+          : undefined,
+    });
+    const html = renderToStaticMarkup(<GuidedOnboardingView {...input} />);
+    expect(html.match(/role="alert"/g)).toHaveLength(1);
+    expect(html).toMatch(
+      /aria-describedby="guided-suggest-failure-octocat-second"[^>]*>Generate editable suggestion/,
+    );
+    expect(html).toContain(
+      'id="guided-suggest-failure-octocat-second" role="alert"',
+    );
+    expect(html).toContain(
+      "Project second. The service returned a project description or tags",
+    );
+    expect(html).toContain("Analysis and answer service: Example · model");
+    expect(html).not.toContain("fixture-profile");
+    expect(html).toContain(
+      "Could not generate a suggestion for second. No other projects remain.",
+    );
+  });
+
   it("renders all bilingual basic profile fields and blocks incomplete confirmation visibly", () => {
     const empty = renderToStaticMarkup(
       <GuidedOnboardingView

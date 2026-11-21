@@ -13,6 +13,7 @@ from reponpc.providers.contracts import (
     ChatProvider,
     ProviderCapabilities,
     ProviderError,
+    ProviderErrorKind,
     ProviderFailureCode,
     ProviderHealth,
     ProviderMessage,
@@ -26,6 +27,7 @@ from reponpc.providers.http_transport import (
     ProviderOrigin,
     UrllibProviderHttpTransport,
     failure_for_status,
+    failure_kind_for_status,
 )
 from reponpc.providers.model_catalog import openai_model_available
 from reponpc.providers.response_diagnostics import ProviderResponseError, ResponseIssue
@@ -141,7 +143,9 @@ class OpenAICompatibleChatProvider(ChatProvider):
                 on_line=parser.line,
             )
             if status != 200:
-                raise ProviderError(failure_for_status(status))
+                raise ProviderError(
+                    failure_for_status(status), kind=failure_kind_for_status(status)
+                )
             parser.finish()
             return ProviderResult(
                 content=parser.content or ({} if parser.finish_reason == "length" else ""),
@@ -162,6 +166,7 @@ class OpenAICompatibleChatProvider(ChatProvider):
         if response.status != 200:
             raise ProviderError(
                 _failure_for_response(response.status, response.body),
+                kind=failure_kind_for_status(response.status),
                 upstream_status=response.status,
                 upstream_message=provider_error_message(
                     response.body, response.headers, private_values=(self.base_url, self.api_key)
@@ -186,6 +191,8 @@ class OpenAICompatibleChatProvider(ChatProvider):
             if content in (None, "") and finish_reason == "length":
                 raise ProviderResponseError(ResponseIssue.OUTPUT_LIMIT)
             if not isinstance(content, (str, dict)) or not content:
+                if choice["message"].get("refusal"):
+                    raise ProviderResponseError(issue, kind=ProviderErrorKind.REFUSAL)
                 raise ValueError
             issue = ResponseIssue.FINISH_REASON
             if not isinstance(finish_reason, str) or not finish_reason:

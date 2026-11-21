@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 
-from reponpc.providers.contracts import ProviderError, ProviderFailureCode
+from reponpc.providers.contracts import ProviderError, ProviderErrorKind, ProviderFailureCode
 
 
 class ResponseIssue(StrEnum):
@@ -19,9 +19,9 @@ class ResponseIssue(StrEnum):
 class ProviderResponseError(ProviderError):
     """Keep the stable failure code while identifying our failed parser check."""
 
-    def __init__(self, issue: ResponseIssue) -> None:
+    def __init__(self, issue: ResponseIssue, *, kind: ProviderErrorKind | None = None) -> None:
         if not isinstance(issue, ResponseIssue):
             raise TypeError("issue must be a ResponseIssue")
-        super().__init__(ProviderFailureCode.INVALID_RESPONSE)
+        super().__init__(ProviderFailureCode.INVALID_RESPONSE, kind=kind)
         self.issue = issue
         self.diagnostic_message = f"RepoNPC response check: {issue.value}"

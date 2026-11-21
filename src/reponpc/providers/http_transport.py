@@ -15,7 +15,7 @@ from typing import IO, Protocol, cast
 from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener  # noqa: F401
 
-from reponpc.providers.contracts import ProviderError, ProviderFailureCode
+from reponpc.providers.contracts import ProviderError, ProviderErrorKind, ProviderFailureCode
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +89,9 @@ class UrllibProviderHttpTransport:
             response = connection.getresponse()
             payload = response.read(self._max_response_bytes + 1)
             if len(payload) > self._max_response_bytes:
-                raise ProviderError(ProviderFailureCode.INVALID_RESPONSE)
+                raise ProviderError(
+                    ProviderFailureCode.INVALID_RESPONSE, kind=ProviderErrorKind.UNREADABLE
+                )
             return ProviderHttpResponse(
                 status=int(response.status),
                 headers=dict(response.headers.items()),
@@ -170,7 +172,9 @@ class UrllibProviderHttpTransport:
                     break
                 consumed += len(line)
                 if consumed > self._max_response_bytes:
-                    raise ProviderError(ProviderFailureCode.INVALID_RESPONSE)
+                    raise ProviderError(
+                        ProviderFailureCode.INVALID_RESPONSE, kind=ProviderErrorKind.UNREADABLE
+                    )
                 on_line(line)
             if cancelled():
                 raise InterruptedError
@@ -381,3 +385,11 @@ def failure_for_status(status: int) -> ProviderFailureCode:
     if 500 <= status <= 599:
         return ProviderFailureCode.UNAVAILABLE
     return ProviderFailureCode.INVALID_RESPONSE
+
+
+def failure_kind_for_status(status: int) -> ProviderErrorKind | None:
+    """Distinguish an unsuccessful HTTP status from a rejected success envelope."""
+
+    if failure_for_status(status) is ProviderFailureCode.INVALID_RESPONSE:
+        return ProviderErrorKind.UNAVAILABLE
+    return None

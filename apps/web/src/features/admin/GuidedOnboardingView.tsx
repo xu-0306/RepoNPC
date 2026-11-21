@@ -36,6 +36,11 @@ import {
 } from "./guidedOnboarding";
 import type { GuidedOnboardingViewProps } from "./guidedOnboarding";
 import {
+  contributionBatchStopMessage,
+  contributionFailureMessage,
+  type ContributionFailure,
+} from "./contributionFailures";
+import {
   AdminStatusCards,
   type AdminWorkspaceStatus,
 } from "./AdminStatusCards";
@@ -1298,6 +1303,9 @@ function ContributionEditor({
   copy,
   busy,
   contributionPendingSlug,
+  failure,
+  announceFailure,
+  modelLabel,
   modelReason,
   translate,
   onAction,
@@ -1310,6 +1318,9 @@ function ContributionEditor({
   copy: Copy;
   busy: boolean;
   contributionPendingSlug?: string | null;
+  failure?: ContributionFailure;
+  announceFailure: boolean;
+  modelLabel?: string;
   modelReason: string | null;
   translate?: TranslateProfile;
   onAction: GuidedOnboardingViewProps["onAction"];
@@ -1336,6 +1347,14 @@ function ContributionEditor({
       : statementMissing
         ? copy.disabledNeedsStatement
         : null;
+
+  const describedBy =
+    [
+      suggestReason ? `guided-suggest-reason-${slugId}` : null,
+      failure ? `guided-suggest-failure-${slugId}` : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   function ownerStatementChange(event: ChangeEvent<HTMLTextAreaElement>) {
     onAction({
@@ -1461,9 +1480,7 @@ function ContributionEditor({
           )}
           <button
             className="px-button px-button--secondary"
-            aria-describedby={
-              suggestReason ? `guided-suggest-reason-${slugId}` : undefined
-            }
+            aria-describedby={describedBy}
             disabled={suggestDisabled}
             onClick={() => onSuggestContribution(repository.metadata.slug)}
             type="button"
@@ -1481,6 +1498,16 @@ function ContributionEditor({
           {disabledReason(suggestReason, `guided-suggest-reason-${slugId}`)}
         </header>
 
+        {failure && (
+          <div
+            className="guided-onboarding__error p5-contribution__failure"
+            id={`guided-suggest-failure-${slugId}`}
+            role={announceFailure ? "alert" : undefined}
+          >
+            <p>{contributionFailureMessage(locale, failure)}</p>
+            {modelLabel && <p>{modelLabel}</p>}
+          </div>
+        )}
         {repository.newAnalysisAvailable && (
           <p role="status">
             {copyFor(
@@ -2558,6 +2585,8 @@ function ContributionsStep({
   busy,
   contributionPendingSlug,
   contributionBatch,
+  contributionFeedback,
+  contributionModelLabel,
   modelReason,
   translate,
   onAction,
@@ -2570,6 +2599,8 @@ function ContributionsStep({
   busy: boolean;
   contributionPendingSlug?: string | null;
   contributionBatch?: GuidedOnboardingViewProps["contributionBatch"];
+  contributionFeedback?: GuidedOnboardingViewProps["contributionFeedback"];
+  contributionModelLabel?: GuidedOnboardingViewProps["contributionModelLabel"];
   modelReason: string | null;
   translate?: TranslateProfile;
   onAction: GuidedOnboardingViewProps["onAction"];
@@ -2577,6 +2608,7 @@ function ContributionsStep({
   onSuggestAllContributions?: () => void;
 }) {
   const repositories = selectedRepositories(state);
+  const openedFailure = useRef<string | undefined>(undefined);
   const confirmationsComplete =
     repositories.length > 0 &&
     repositories.every(
@@ -2653,51 +2685,79 @@ function ContributionsStep({
           suggestCount={contributionSuggestionTargets(state).length}
         />
       )}
-      {repositories.map((repository, index) => (
-        <details
-          className="p5-contributions__project px-panel"
-          key={repository.metadata.slug}
-          open={!repository.confirmedContribution && index === 0}
-        >
-          <summary className="p5-contributions__project-heading">
-            <strong>{repository.metadata.slug}</strong>
-            <span className="px-badge">
-              {repository.confirmedContribution
-                ? copy.confirmed
-                : copy.notConfirmed}
-            </span>
-            <span className="p5-contributions__chevron" aria-hidden="true">
-              ▶
-            </span>
-            {repository.confirmedContribution && (
-              <span>
-                {localized(repository.confirmedContribution.summary, locale)}
+      {contributionFeedback?.batchStop && (
+        <p className="guided-onboarding__error p5-contributions__batch-stop">
+          {contributionBatchStopMessage(locale, contributionFeedback.batchStop)}
+        </p>
+      )}
+      {repositories.map((repository, index) => {
+        const slug = repository.metadata.slug;
+        const failure = contributionFeedback?.failures.get(slug);
+        const announce =
+          contributionFeedback?.alertSlug === slug &&
+          contributionPendingSlug !== slug;
+        return (
+          <details
+            className="p5-contributions__project px-panel"
+            key={slug}
+            open={!repository.confirmedContribution && index === 0}
+            ref={(element) => {
+              if (!element) return;
+              if (announce && openedFailure.current !== slug) {
+                openedFailure.current = slug;
+                element.open = true;
+              } else if (!announce && openedFailure.current === slug) {
+                openedFailure.current = undefined;
+              }
+            }}
+          >
+            <summary className="p5-contributions__project-heading">
+              <strong>{repository.metadata.slug}</strong>
+              <span className="px-badge">
+                {repository.confirmedContribution
+                  ? copy.confirmed
+                  : copy.notConfirmed}
               </span>
-            )}
-            {repository.confirmedContribution && (
-              <span>
-                {repository.newAnalysisAvailable
-                  ? copyFor(locale, "有新的分析可用", "New analysis available")
-                  : copy.editConfirmed}
+              <span className="p5-contributions__chevron" aria-hidden="true">
+                ▶
               </span>
-            )}
-          </summary>
-          <ContributionEditor
-            locale={locale}
-            supported={state.locales.supported}
-            defaultLocale={state.locales.default}
-            busy={busy || Boolean(contributionPendingSlug)}
-            contributionPendingSlug={contributionPendingSlug}
-            copy={copy}
-            key={repository.metadata.slug}
-            modelReason={modelReason}
-            onAction={onAction}
-            onSuggestContribution={onSuggestContribution}
-            repository={repository}
-            translate={translate}
-          />
-        </details>
-      ))}
+              {repository.confirmedContribution && (
+                <span>
+                  {localized(repository.confirmedContribution.summary, locale)}
+                </span>
+              )}
+              {repository.confirmedContribution && (
+                <span>
+                  {repository.newAnalysisAvailable
+                    ? copyFor(
+                        locale,
+                        "有新的分析可用",
+                        "New analysis available",
+                      )
+                    : copy.editConfirmed}
+                </span>
+              )}
+            </summary>
+            <ContributionEditor
+              locale={locale}
+              supported={state.locales.supported}
+              defaultLocale={state.locales.default}
+              busy={busy || Boolean(contributionPendingSlug)}
+              contributionPendingSlug={contributionPendingSlug}
+              failure={failure}
+              announceFailure={announce}
+              modelLabel={contributionModelLabel?.(failure?.chat_profile_id)}
+              copy={copy}
+              key={repository.metadata.slug}
+              modelReason={modelReason}
+              onAction={onAction}
+              onSuggestContribution={onSuggestContribution}
+              repository={repository}
+              translate={translate}
+            />
+          </details>
+        );
+      })}
       <footer
         className={confirmationsComplete ? "p4-w2__confirm" : "p4-w2__next"}
       >
@@ -3304,6 +3364,8 @@ export function GuidedOnboardingView({
   busy,
   contributionPendingSlug,
   contributionBatch,
+  contributionFeedback,
+  contributionModelLabel,
   errorCode,
   errorFields = [],
   batchAnalysisView,
@@ -3593,6 +3655,8 @@ export function GuidedOnboardingView({
               locale={locale}
               busy={busy}
               contributionBatch={contributionBatch}
+              contributionFeedback={contributionFeedback}
+              contributionModelLabel={contributionModelLabel}
               contributionPendingSlug={contributionPendingSlug}
               copy={copy}
               modelReason={translationModelReason}

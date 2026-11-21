@@ -13,6 +13,7 @@ import type { AnalysisSelectionView } from "./AnalysisSelectionPanel";
 import type { AdminPreview, AdminValidation } from "./AdminWorkspace";
 import type { TranslateProfile } from "./profileTranslation";
 import type { GuidedFieldError } from "./guidedValidation";
+import type { ContributionFeedback } from "./contributionFailures";
 
 export type LocalizedText = Record<Locale, string>;
 export interface SiteLocales {
@@ -308,6 +309,10 @@ export interface GuidedOnboardingViewProps {
   busy: boolean;
   contributionPendingSlug?: string | null;
   contributionBatch?: { done: number; total: number; retry?: number } | null;
+  contributionFeedback?: ContributionFeedback;
+  contributionModelLabel?: (
+    profileId: string | undefined,
+  ) => string | undefined;
   errorCode: string;
   errorFields?: GuidedFieldError[];
   batchAnalysisView?: ReactNode;

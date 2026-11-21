@@ -42,6 +42,7 @@ from reponpc.indexing.public_profile import (
     validate_public_profile_metadata,
 )
 from reponpc.observability import get_safe_logger
+from reponpc.observability.logging import CONTRIBUTION_FAILURE_KINDS, CONTRIBUTION_SUGGEST_ROUTE
 from reponpc.runtime.locales import bundle_locales
 from reponpc.scene.images import SceneImageError, validate_scene_image
 from reponpc.scene.resolve import SceneResolutionError
@@ -200,6 +201,26 @@ def error_response(
 ) -> JSONResponse:
     """Build the stable safe error envelope without internal diagnostics."""
 
+    if (
+        request.scope.get("method") == "POST"
+        and request.scope.get("path") == CONTRIBUTION_SUGGEST_ROUTE
+    ):
+        details = dict(details or {})
+        stage = details.setdefault("stage", "prepare")
+        kind = details.setdefault(
+            "failure_kind",
+            {
+                "AUTHENTICATION_REQUIRED": "authentication_required",
+                "CSRF_FAILED": "verification_failed",
+                "VALIDATION_ERROR": "invalid_request",
+                "CONCURRENCY_LIMIT": "concurrency_limit",
+                "SERVICE_NOT_READY": "service_not_ready",
+                "MODEL_UNAVAILABLE": "model_not_ready",
+            }.get(code, "unknown"),
+        )
+        if kind not in CONTRIBUTION_FAILURE_KINDS:
+            kind = details["failure_kind"] = "unknown"
+        request.state.contribution_failure = (stage, kind)
     body = ErrorEnvelope(
         error=ErrorDetail(
             code=code,

@@ -32,6 +32,7 @@ from reponpc.admin.embedding_profiles import (
 )
 from reponpc.admin.model_connections import ModelConnectionInput, ModelConnectionRegistry
 from reponpc.admin.model_operations import OllamaModelOperationCoordinator
+from reponpc.admin.onboarding import ContributionRuntime
 from reponpc.bundles.manager import BundleActivationError, BundleManager
 from reponpc.config.environment import EnvironmentSettings, load_environment
 from reponpc.indexing.sources import EmbeddingIdentity
@@ -233,7 +234,9 @@ def test_fresh_production_boot_has_no_builtin_profile_adapter_session_or_model_d
         assert boot.downloads == []
         assert not (boot.settings.data_dir / "models").exists()
         assert boot.application.state.analysis_runtime_supplier() is None
-        assert boot.application.state.contribution_runtime_supplier() is None
+        # ADR-107: the contribution supplier wraps the runtime with the readiness facts.
+        contribution = boot.application.state.contribution_runtime_supplier()
+        assert isinstance(contribution, ContributionRuntime) and contribution.runtime is None
         assert boot.application.state.admin_operations.model_connections.list() == ()
 
 
@@ -300,6 +303,8 @@ def test_all_production_resolvers_share_one_lazy_builtin_until_explicit_probe(
     ):
         for _ in range(3):
             runtime = factory()
+            if isinstance(runtime, ContributionRuntime):  # ADR-107 wrapper
+                runtime = runtime.runtime
             assert isinstance(runtime, ProviderRuntime)
             assert runtime.embedding is instance
     assert lookups and all(item[0] == pair.chat_connection_id for item in lookups)

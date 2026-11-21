@@ -116,12 +116,16 @@ _SCHEMA_DIAGNOSTICS = {
 }
 
 
+def schema_diagnostic(error_type: str) -> AnswerDiagnostic:
+    return _SCHEMA_DIAGNOSTICS.get(error_type, AnswerDiagnostic.SCHEMA_OTHER)
+
+
 def _schema_diagnostics(error: ValidationError) -> tuple[AnswerDiagnostic, ...]:
     """Map only Pydantic types, deduplicating categories without retaining input."""
 
     return tuple(
         dict.fromkeys(
-            _SCHEMA_DIAGNOSTICS.get(item["type"], AnswerDiagnostic.SCHEMA_OTHER)
+            schema_diagnostic(item["type"])
             for item in error.errors(include_url=False, include_context=False, include_input=False)
         )
     )

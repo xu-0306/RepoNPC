@@ -463,7 +463,7 @@ requires confirmation of the replacement; failure retains the confirmed text.
 - **When** the owner completes guided setup,
 - **Then** the owner can skip analysis and enter contributions before any preflight or failed request; loading an existing configuration hydrates the guided profile/repository fields for return editing; the original statement remains visible; unconfirmed proposals never become `OWNER_ASSERTION`; Back/Edit preserves profile and unaffected repository input while invalidating only changed selection-bound plans/results; destructive Start over requires confirmation; confirmed role/summary/claims produce valid schema-v1 YAML while validated non-guided fields are preserved; raw edits with unknown/unmappable YAML remain in advanced mode instead of being silently discarded; ordinary validation/preview makes no model or GitHub call; copy/download works without a token; every blocked primary action and failed repository exposes its safe code/reason, cause, next action, and safe alternative (ADR-075 empty-project feedback uses the approved plain text without a raw code); resume stores only approved public draft state and clears it on logout/save; raw YAML remains an advanced path; both locales are materially equivalent; focus/error/status behavior is accessible; and no horizontal content loss occurs.
 
-For contribution-model assistance, the request keeps the fixed 16,384-token output policy (0.4.15, ADR-073) independently of visitor and analysis settings, reserves the full bilingual prompt and exact response schema before dispatch, and performs no provider call when the context cannot safely fit. Output-limit termination is rejected before parsing with `PROVIDER_OUTPUT_LIMIT_REACHED`, including syntactically valid partial JSON; a complete invalid shape uses `PROVIDER_OUTPUT_SCHEMA_INVALID`. Neither condition retries, falls back, stores raw model text, or blocks manual authoring. Runtime response validation rejects mismatched repository/original-statement identities, pre-confirmed content, extra fields and duplicate/invalid claim IDs. Editing a confirmed proposal removes confirmation until the owner confirms the edited version, and delayed results from an older selection, statement or request generation cannot overwrite current guided state. These cases are exercised in unit/API tests and the production AdminPage/FastAPI browser flow in both locales.
+For contribution-model assistance, the request keeps the fixed 16,384-token output policy (0.4.15, ADR-073) independently of visitor and analysis settings, reserves the full bilingual prompt and exact response schema before dispatch, and performs no provider call when the context cannot safely fit. Output-limit termination is rejected before parsing with `PROVIDER_OUTPUT_LIMIT_REACHED`, including syntactically valid partial JSON; a complete invalid shape uses `PROVIDER_OUTPUT_SCHEMA_INVALID`. The service performs no provider retry or fallback in either case and retains no raw model text. Manual authoring remains available and batch retries follow AC-136. Runtime response validation rejects mismatched repository/original-statement identities, pre-confirmed content, extra fields and duplicate/invalid claim IDs. Editing a confirmed proposal removes confirmation until the owner confirms the edited version, and delayed results from an older selection, statement or request generation cannot overwrite current guided state. These cases are exercised in unit/API tests and the production AdminPage/FastAPI browser flow in both locales.
 
 ### AC-047 — External embedding profile CRUD and single-active lifecycle
 
@@ -1811,18 +1811,37 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Then** the button label names the source and the target language and the source is the column edited last (the default language, or the first column with text, before any edit). The targets are the other columns that are empty, or every other column when none is empty, and the owner confirms before filled text is replaced. The source text goes to `profile/translate` with `field` `role` or `summary`; zh-TW and zh-CN are converted without a model call and any other pair uses the selected chat model. An empty source sends nothing and asks for the text. If the source or a target changed while the request ran, the answer is skipped and the owner is told. A failed or malformed answer changes no text. A successful answer is marked as not yet reviewed until it is edited, and a restore button returns the previous text. The button is absent for a single-language site and for a confirmed contribution, and when the model is unavailable it stays visible with the reason (zh-TW and zh-CN conversion still works).
 - **Verification:** `tests/unit/test_profile_translate.py` (the endpoint accepts `summary` and `role`, still rejects other field names), `apps/web/src/features/admin/ContributionTranslate.test.tsx` (source and target choice, label in each locale, apply, restore, confirm, stale answer, failure, model unavailable, conversion without a model), the contributions-step markup test in `p5Guided.test.tsx`, and a real-browser walk.
 
+### AC-144 - Contribution failures identify the project, affected part and next action
+
+**Maps to:** FR-025, FR-027, FR-028, NFR-003, NFR-009, NFR-014, ADR-107. Supplements AC-040 and AC-136.
+
+- **Given** a selected project with a contribution description and the single or batch suggestion action,
+- **When** preparation, role and claims, or project description and tags fail,
+- **Then** the authenticated same-origin, CSRF-protected, no-store route keeps its HTTP status, error code, message, reason and retry delay. It adds the closed diagnostics in Technical Specification §10, with the applicable readiness role and resolved chat profile reference. Every failed request emits one private allowlisted event. No output, owner input, request ID or service identifier enters the event.
+- **And** once the existing retries end, the failed project's card names the project and the affected part and gives one action in Traditional Chinese or English. Simplified Chinese uses ADR-103 conversion. Old or unknown diagnostics use existing guidance with the project name. Only a profile resolved from model data already on the page supplies the service line. The batch stops at the first final failure and shows the failed project and count still unprocessed. The card describes its action to assistive technology, there is one failure announcement, and there is no horizontal overflow at 375 px. The page clears the record when the project gets a proposal, the description changes, or the step resets.
+- **Verification:** Provider and parser tests, exact API envelope and log canary tests, Vitest for card copy and batch/single behavior, Simplified Chinese parity, and a real-browser walk with injected failure responses.
+
+### AC-145 - The first contribution prompt shows the complete output shape
+
+**Maps to:** FR-028, ADR-107. Supplements AC-040.
+
+- **Given** a role, summary and claims suggestion request,
+- **When** the service builds the first model prompt,
+- **Then** it names each output key in the system message and includes one complete JSON shape example built from the requested locales. The example supplies no owner information and tells the model to use its structure only. The existing parser still rejects missing and extra keys, including `text` in place of `statement`.
+- **Verification:** Prompt shape and strict-parser tests with alternate locale sets and arbitrary unexpected keys.
+
 | Requirement | Acceptance criteria |
 | ----------- | ------------------- |
 | FR-018      | AC-140, AC-141      |
 | FR-022      | AC-137, AC-140, AC-141 |
-| FR-025      | AC-142              |
-| FR-027      | AC-142              |
-| FR-028      | AC-136              |
+| FR-025      | AC-142, AC-144      |
+| FR-027      | AC-142, AC-144      |
+| FR-028      | AC-136, AC-144, AC-145 |
 | FR-035      | AC-140              |
 | FR-042      | AC-140              |
 | FR-054      | AC-137–AC-139, AC-143 |
 | FR-055      | AC-137–AC-139, AC-143 |
 | NFR-001     | AC-139              |
-| NFR-003     | AC-136, AC-140, AC-141, AC-142 |
-| NFR-009     | AC-136, AC-137, AC-141 |
-| NFR-014     | AC-142              |
+| NFR-003     | AC-136, AC-140, AC-141, AC-142, AC-144 |
+| NFR-009     | AC-136, AC-137, AC-141, AC-144 |
+| NFR-014     | AC-142, AC-144      |

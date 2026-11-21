@@ -7,6 +7,7 @@ import hashlib
 import logging
 import sqlite3
 import sys
+import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, closing, suppress
@@ -67,6 +68,7 @@ from reponpc.admin.model_connections import (
 from reponpc.admin.model_operations import OllamaModelOperationCoordinator
 from reponpc.admin.onboarding import (
     CONTRIBUTION_MAX_OUTPUT_TOKENS,
+    ContributionRuntime,
     GuidedOnboardingService,
     analysis_generation_policy_identity,
 )
@@ -94,7 +96,11 @@ from reponpc.i18n.catalog import translate
 from reponpc.indexing.github import GitHubSourceResolver
 from reponpc.indexing.passage_descriptions import PassageDescriptionGenerator
 from reponpc.indexing.sources import EmbeddingIdentity, EmbeddingProvider
-from reponpc.observability.logging import configure_logging
+from reponpc.observability.logging import (
+    CONTRIBUTION_SUGGEST_ROUTE,
+    configure_logging,
+    get_safe_logger,
+)
 from reponpc.providers import (
     BuiltinOnnxEmbeddingProvider,
     ChatProvider,
@@ -136,12 +142,29 @@ class PublicBoundaryMiddleware:
             await self._app(scope, receive, send)
             return
         request_headers = Headers(scope=scope)
+        contribution = scope["method"] == "POST" and scope["path"] == CONTRIBUTION_SUGGEST_ROUTE
+        started = time.monotonic() if contribution else 0.0
         scope.setdefault("state", {})["request_id"] = _request_id(
             request_headers.get("X-Request-ID")
         )
+        response_started = False
+
+        def log_contribution_failure(status: int) -> None:
+            stage, kind = scope["state"].get("contribution_failure", ("prepare", "unknown"))
+            _CONTRIBUTION_LOGGER.emit(
+                logging.ERROR if kind == "unknown" else logging.WARNING,
+                f"admin.contribution.{stage}.{kind}",
+                route_template=CONTRIBUTION_SUGGEST_ROUTE,
+                status=status,
+                latency_ms=(time.monotonic() - started) * 1000,
+            )
 
         async def send_with_headers(message: Message) -> None:
+            nonlocal response_started
             if message["type"] == "http.response.start":
+                response_started = True
+                if contribution and message["status"] >= 400:
+                    log_contribution_failure(message["status"])
                 response_headers = MutableHeaders(scope=message)
                 response_headers["X-Request-ID"] = scope["state"]["request_id"]
                 response_headers["Cache-Control"] = "no-store"
@@ -157,10 +180,19 @@ class PublicBoundaryMiddleware:
             hosts = request_headers.getlist("host")
             if len(hosts) != 1 or hosts[0].split(":")[0].lower() not in state.trusted_hosts:
                 response = Response("Invalid host header", status_code=400, media_type="text/plain")
+                if contribution:
+                    scope["state"]["contribution_failure"] = ("prepare", "verification_failed")
                 await response(scope, receive, send_with_headers)
                 return
-        await self._app(scope, receive, send_with_headers)
+        try:
+            await self._app(scope, receive, send_with_headers)
+        except Exception:
+            if contribution and not response_started:
+                log_contribution_failure(500)
+            raise
 
+
+_CONTRIBUTION_LOGGER = get_safe_logger(__name__)
 
 _SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -1167,31 +1199,45 @@ def _configure_admin(settings: EnvironmentSettings, runtime_database: RuntimeDat
         except Exception:
             return None
 
-    def contribution_runtime_supplier() -> ProviderRuntime | None:
+    def contribution_runtime_supplier() -> ContributionRuntime:
         """Resolve the same selected pair with contribution-purpose capabilities."""
 
         view = analysis_selection.view()
+        profile_id = view.selection.chat_profile_id if view.chat["status"] != "missing" else None
         if not view.eligible:
-            return None
+            if view.reason in {
+                "CHAT_MODEL_NOT_SELECTED",
+                "CHAT_MODEL_NOT_READY",
+                "CHAT_MODEL_REVISION_STALE",
+            }:
+                return ContributionRuntime(None, profile_id, "chat")
+            if view.reason in {
+                "SEARCH_MODEL_NOT_SELECTED",
+                "SEARCH_MODEL_NOT_READY",
+                "SEARCH_MODEL_REVISION_STALE",
+            }:
+                return ContributionRuntime(None, profile_id, "content_finder")
+            return ContributionRuntime(None, profile_id)
         try:
             chat_profile = chat_profiles.get(view.selection.chat_profile_id or "")
             embedding_profile = embedding_profiles.get(view.selection.embedding_profile_id or "")
             chat_provider = resolve_contribution_chat_profile(chat_profile)
             embedding_provider = embedding_profiles.resolve_provider(embedding_profile)
-            if (
-                chat_provider is None
-                or embedding_provider is None
-                or not isinstance(embedding_provider, RuntimeEmbeddingProvider)
-            ):
-                return None
-            return ProviderRuntime(
-                chat=chat_provider,
-                embedding=embedding_provider,
-                max_attempts=1,
-                retry_base_seconds=5.0,
+            if chat_provider is None:
+                return ContributionRuntime(None, profile_id, "chat")
+            if not isinstance(embedding_provider, RuntimeEmbeddingProvider):
+                return ContributionRuntime(None, profile_id, "content_finder")
+            return ContributionRuntime(
+                ProviderRuntime(
+                    chat=chat_provider,
+                    embedding=embedding_provider,
+                    max_attempts=1,
+                    retry_base_seconds=5.0,
+                ),
+                profile_id,
             )
         except Exception:
-            return None
+            return ContributionRuntime(None, profile_id)
 
     def frozen_analysis_runtime(pair: AnalysisModelPair) -> ProviderRuntime | None:
         """Resolve only the connection revisions captured by a batch."""

@@ -10,12 +10,13 @@ from typing import Any
 from reponpc.providers.chat_stream import ProviderActivity
 from reponpc.providers.contracts import (
     ProviderError,
+    ProviderErrorKind,
     ProviderFailureCode,
     ProviderMessage,
     ProviderResult,
     ResponseSchema,
 )
-from reponpc.providers.http_transport import failure_for_status
+from reponpc.providers.http_transport import failure_for_status, failure_kind_for_status
 from reponpc.providers.openai_compatible import (
     OpenAICompatibleChatProvider,
     _failure_for_response,
@@ -36,8 +37,14 @@ def _result(payload: dict[str, Any], duration_ms: float) -> ProviderResult:
         and details.get("reason") == "max_output_tokens"
     ):
         raise ProviderResponseError(ResponseIssue.OUTPUT_LIMIT)
-    if payload.get("status") != "completed":
-        raise ProviderError(ProviderFailureCode.INVALID_RESPONSE)
+    status = payload.get("status")
+    if status != "completed":
+        kind = (
+            ProviderErrorKind.UNAVAILABLE
+            if status in ("failed", "cancelled", "incomplete")
+            else ProviderErrorKind.UNREADABLE
+        )
+        raise ProviderError(ProviderFailureCode.INVALID_RESPONSE, kind=kind)
     output = payload.get("output")
     if not isinstance(output, list):
         raise ProviderError(ProviderFailureCode.INVALID_RESPONSE)
@@ -57,6 +64,10 @@ def _result(payload: dict[str, Any], duration_ms: float) -> ProviderResult:
         if not isinstance(parts, list):
             raise ProviderError(ProviderFailureCode.INVALID_RESPONSE)
         for part in parts:
+            if isinstance(part, dict) and part.get("type") == "refusal":
+                raise ProviderError(
+                    ProviderFailureCode.INVALID_RESPONSE, kind=ProviderErrorKind.REFUSAL
+                )
             if (
                 not isinstance(part, dict)
                 or part.get("type") != "output_text"
@@ -220,7 +231,9 @@ class OpenAIResponsesChatProvider(OpenAICompatibleChatProvider):
                 on_line=parser.line,
             )
             if status != 200:
-                raise ProviderError(failure_for_status(status))
+                raise ProviderError(
+                    failure_for_status(status), kind=failure_kind_for_status(status)
+                )
             result = parser.finish((time.monotonic() - started) * 1000)
         else:
             response = self.transport.request(
@@ -231,7 +244,10 @@ class OpenAIResponsesChatProvider(OpenAICompatibleChatProvider):
                 timeout=timeout,
             )
             if response.status != 200:
-                raise ProviderError(_failure_for_response(response.status, response.body))
+                raise ProviderError(
+                    _failure_for_response(response.status, response.body),
+                    kind=failure_kind_for_status(response.status),
+                )
             try:
                 result = _result(_json_object(response.body), (time.monotonic() - started) * 1000)
             except ValueError, TypeError, KeyError:
