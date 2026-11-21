@@ -47,12 +47,15 @@ import { SiteLanguages } from "./SiteLanguages";
 import { Base64PngCanvas } from "./Base64PngCanvas";
 import { localPreviewLabel } from "./localPreview";
 import { guidedFieldTarget } from "./guidedValidation";
+import { ContributionTranslate } from "./ContributionTranslate";
 import { ProfileTranslationFields } from "./ProfileTranslationFields";
 import {
   emptyProfileTranslationItems,
   profileLanguages,
   PROFILE_FIELDS,
   useProfileTranslation,
+  type ContributionField,
+  type TranslateProfile,
 } from "./profileTranslation";
 
 const EMPTY_WORKSPACE_STATUS: AdminWorkspaceStatus = {
@@ -830,6 +833,7 @@ function updateProposal(
   update: Partial<ContributionProposal>,
 ): ContributionProposal {
   return {
+    ...(proposal.tags ? { tags: [...proposal.tags] } : {}),
     role: { ...proposal.role },
     summary: { ...proposal.summary },
     claims: proposal.claims.map((claim) => ({
@@ -1307,23 +1311,34 @@ function RepositoryRow({
 function ContributionEditor({
   locale,
   supported,
+  defaultLocale,
   repository,
   copy,
   busy,
   contributionPendingSlug,
+  modelReason,
+  translate,
   onAction,
   onSuggestContribution,
 }: {
   locale: Locale;
   supported: Locale[];
+  defaultLocale: Locale;
   repository: GuidedRepository;
   copy: Copy;
   busy: boolean;
   contributionPendingSlug?: string | null;
+  modelReason: string | null;
+  translate?: TranslateProfile;
   onAction: GuidedOnboardingViewProps["onAction"];
   onSuggestContribution: GuidedOnboardingViewProps["onSuggestContribution"];
 }) {
   const [newClaimKind, setNewClaimKind] = useState<ClaimKind>("responsibility");
+  const [lastEdited, setLastEdited] = useState<
+    Partial<Record<ContributionField, Locale>>
+  >({});
+  const latestProposal = useRef(repository.proposal);
+  latestProposal.current = repository.proposal;
   const slugId = repository.metadata.slug.replace(/[^a-zA-Z0-9_-]/g, "-");
   const statementMissing = repository.ownerStatement.trim().length === 0;
   const suggestDisabled =
@@ -1363,6 +1378,54 @@ function ContributionEditor({
 
   function proposalChange(next: ContributionProposal) {
     dispatchProposal(onAction, repository, next);
+  }
+
+  function editField(
+    current: ContributionProposal,
+    field: ContributionField,
+    editedLocale: Locale,
+    value: string,
+  ) {
+    setLastEdited((previous) => ({ ...previous, [field]: editedLocale }));
+    proposalChange(proposalWithField(current, field, editedLocale, value));
+  }
+
+  // The answer arrives after an await, so build on the newest proposal, not the one at click time.
+  function applyTranslation(
+    field: ContributionField,
+    changes: { locale: Locale; text: string }[],
+  ) {
+    let next = latestProposal.current;
+    if (!next) return;
+    for (const change of changes)
+      next = proposalWithField(next, field, change.locale, change.text);
+    latestProposal.current = next;
+    proposalChange(next);
+  }
+
+  function translateButton(
+    current: ContributionProposal,
+    field: ContributionField,
+  ) {
+    return (
+      <ContributionTranslate
+        busyReason={busy ? copy.disabledBusy : null}
+        defaultLocale={defaultLocale}
+        field={field}
+        fieldLabel={field === "role" ? copy.roleLabel : copy.summaryLabel}
+        id={`guided-translate-${field}-${slugId}`}
+        lastEdited={lastEdited[field]}
+        locale={locale}
+        modelReason={modelReason}
+        onApply={(changes) => applyTranslation(field, changes)}
+        sourceInputId={(tag) => `guided-${field}-${slugId}-${tag}`}
+        supported={supported}
+        texts={Object.fromEntries(
+          supported.map((tag) => [tag, localized(current[field], tag)]),
+        )}
+        translate={translate}
+      />
+    );
   }
 
   const proposal = repository.proposal;
@@ -1520,19 +1583,18 @@ function ContributionEditor({
                       disabled={busy || proposalLocked}
                       id={`guided-role-${slugId}-${proposalLocale}`}
                       onChange={(event) =>
-                        proposalChange(
-                          proposalWithField(
-                            proposal,
-                            "role",
-                            proposalLocale,
-                            event.target.value,
-                          ),
+                        editField(
+                          proposal,
+                          "role",
+                          proposalLocale,
+                          event.target.value,
                         )
                       }
                       value={localized(proposal.role, proposalLocale)}
                     />
                   </label>
                 ))}
+                {!proposalLocked && translateButton(proposal, "role")}
                 {supported.map((proposalLocale) => (
                   <label
                     htmlFor={`guided-summary-${slugId}-${proposalLocale}`}
@@ -1545,13 +1607,11 @@ function ContributionEditor({
                       disabled={busy || proposalLocked}
                       id={`guided-summary-${slugId}-${proposalLocale}`}
                       onChange={(event) =>
-                        proposalChange(
-                          proposalWithField(
-                            proposal,
-                            "summary",
-                            proposalLocale,
-                            event.target.value,
-                          ),
+                        editField(
+                          proposal,
+                          "summary",
+                          proposalLocale,
+                          event.target.value,
                         )
                       }
                       rows={3}
@@ -1559,6 +1619,7 @@ function ContributionEditor({
                     />
                   </label>
                 ))}
+                {!proposalLocked && translateButton(proposal, "summary")}
                 <label htmlFor={`guided-tags-${slugId}`}>
                   {copy.tagsLabel}
                   <textarea
@@ -2518,6 +2579,8 @@ function ContributionsStep({
   busy,
   contributionPendingSlug,
   contributionBatch,
+  modelReason,
+  translate,
   onAction,
   onSuggestContribution,
   onSuggestAllContributions,
@@ -2528,6 +2591,8 @@ function ContributionsStep({
   busy: boolean;
   contributionPendingSlug?: string | null;
   contributionBatch?: GuidedOnboardingViewProps["contributionBatch"];
+  modelReason: string | null;
+  translate?: TranslateProfile;
   onAction: GuidedOnboardingViewProps["onAction"];
   onSuggestContribution: GuidedOnboardingViewProps["onSuggestContribution"];
   onSuggestAllContributions?: () => void;
@@ -2641,13 +2706,16 @@ function ContributionsStep({
           <ContributionEditor
             locale={locale}
             supported={state.locales.supported}
+            defaultLocale={state.locales.default}
             busy={busy || Boolean(contributionPendingSlug)}
             contributionPendingSlug={contributionPendingSlug}
             copy={copy}
             key={repository.metadata.slug}
+            modelReason={modelReason}
             onAction={onAction}
             onSuggestContribution={onSuggestContribution}
             repository={repository}
+            translate={translate}
           />
         </details>
       ))}
@@ -3549,10 +3617,12 @@ export function GuidedOnboardingView({
               contributionBatch={contributionBatch}
               contributionPendingSlug={contributionPendingSlug}
               copy={copy}
+              modelReason={translationModelReason}
               onAction={onAction}
               onSuggestAllContributions={onSuggestAllContributions}
               onSuggestContribution={onSuggestContribution}
               state={state}
+              translate={onTranslateProfile}
             />
           )}
           {state.step === "profile" && (

@@ -139,6 +139,28 @@ def test_profile_translate_writes_straight_quotes_for_english_targets(tmp_path: 
     assert result["items"][0]["text"] == "It's the owner's \"main\" tool."  # type: ignore[index]
 
 
+@pytest.mark.parametrize("field", ["summary", "role"])
+def test_profile_translate_accepts_project_summary_and_role(tmp_path: Path, field: str) -> None:
+    chat = TranslationChat({"items": ["A public parser."]})
+    service, _, _, _ = _service(tmp_path, chat=chat)
+
+    result = _translate(
+        service,
+        _item(field=field, source_locale="zh-TW", target_locale="en", text="公開的解析器。"),
+    )
+
+    assert _user_items(chat)[0]["field"] == field
+    assert result["items"] == [  # type: ignore[comparison-overlap]
+        {
+            "field": field,
+            "target_locale": "en",
+            "text": "A public parser.",
+            "method": "model",
+            "confirmed": False,
+        }
+    ]
+
+
 @pytest.mark.parametrize("text", [" x ", " \n" + "x" * 2000 + "\t "])
 def test_profile_translate_strips_before_request_length_validation(
     tmp_path: Path, text: str
@@ -157,7 +179,7 @@ INVALID_ITEMS = [
     *[
         [_item(**{key: value})]
         for key, value in (
-            ("field", "summary"),
+            ("field", "claims"),
             ("field", None),
             ("source_locale", "unknown"),
             ("target_locale", "en-US"),

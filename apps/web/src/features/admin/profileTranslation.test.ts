@@ -87,7 +87,7 @@ function profile(): GuidedProfile {
   };
 }
 
-function translated(items: ProfileTranslationItem[]) {
+function translated(items: ProfileTranslationItem<string>[]) {
   return {
     items: items.map((item, index) => ({
       field: item.field,

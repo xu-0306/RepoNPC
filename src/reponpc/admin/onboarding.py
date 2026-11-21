@@ -615,7 +615,7 @@ def validate_draft_locales(
 class ProfileTranslateItem(_StrictModel):
     model_config = ConfigDict(str_strip_whitespace=False, hide_input_in_errors=True)
 
-    field: Literal["headline", "bio", "greeting"]
+    field: Literal["headline", "bio", "greeting", "summary", "role"]
     source_locale: str
     target_locale: str
     text: str = Field(min_length=1, max_length=2000, repr=False)

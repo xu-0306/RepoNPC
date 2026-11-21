@@ -166,3 +166,28 @@ it.each(["zh-TW", "en"] as const)(
     expect(html).not.toMatch(/style="[^"]*(?:color|background)/i);
   },
 );
+
+it.each([
+  ["zh-TW", "把繁體中文翻成 English"],
+  ["en", "Translate 繁體中文 to English"],
+] as const)(
+  "offers one translate button for the role and one for the summary of each project in %s",
+  (locale, label) => {
+    const html = markup("contributions", locale);
+    for (const field of ["role", "summary"]) {
+      expect(html.match(new RegExp(`data-field="${field}"`, "g"))).toHaveLength(
+        2,
+      );
+    }
+    expect(html.split(label)).toHaveLength(5);
+    // No chat model is selected in this fixture, so the model translation says why it is off.
+    expect(html).toContain('aria-disabled="true"');
+  },
+);
+
+it.each(["zh-TW", "en"] as const)(
+  "hides the translate buttons once a contribution is confirmed in %s",
+  (locale) => {
+    expect(markup("contributions", locale, true)).not.toContain("data-field=");
+  },
+);

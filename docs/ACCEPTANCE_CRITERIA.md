@@ -1802,6 +1802,15 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Then** only the flagged cards are sent, as one request to the same selected chat model, and a card stays only when its verdict is exactly `ok`. A provider error, truncated answer, wrong card count, unknown or duplicate id, malformed JSON or a `person` verdict drops that card. Unflagged cards are untouched and are never sent. The item succeeds when at least one card remains and fails with `PROVIDER_PERSONAL_INFERENCE_REJECTED` when none does. The analysis call is not retried. With no flagged card there is no extra model call.
 - **Verification:** `tests/unit/test_guided_onboarding.py` covers keep/drop by verdict, each failure shape, review skipped without flagged cards, only flagged text sent, and the unchanged pattern rejection tests; the real-model measurement is recorded in ADR-105.
 
+### AC-143 - A project's role and summary are translated between the site languages with one button per field
+
+**Maps to:** FR-054, FR-055, ADR-106; supplements AC-137–AC-139.
+
+- **Given** the contributions step with an editable (not yet confirmed) proposal and a site with at least two languages,
+- **When** the owner edits one language column of the role or the summary and presses the field's translate button,
+- **Then** the button label names the source and the target language and the source is the column edited last (the default language, or the first column with text, before any edit). The targets are the other columns that are empty, or every other column when none is empty, and the owner confirms before filled text is replaced. The source text goes to `profile/translate` with `field` `role` or `summary`; zh-TW and zh-CN are converted without a model call and any other pair uses the selected chat model. An empty source sends nothing and asks for the text. If the source or a target changed while the request ran, the answer is skipped and the owner is told. A failed or malformed answer changes no text. A successful answer is marked as not yet reviewed until it is edited, and a restore button returns the previous text. The button is absent for a single-language site and for a confirmed contribution, and when the model is unavailable it stays visible with the reason (zh-TW and zh-CN conversion still works).
+- **Verification:** `tests/unit/test_profile_translate.py` (the endpoint accepts `summary` and `role`, still rejects other field names), `apps/web/src/features/admin/ContributionTranslate.test.tsx` (source and target choice, label in each locale, apply, restore, confirm, stale answer, failure, model unavailable, conversion without a model), the contributions-step markup test in `p5Guided.test.tsx`, and a real-browser walk.
+
 | Requirement | Acceptance criteria |
 | ----------- | ------------------- |
 | FR-018      | AC-140, AC-141      |
@@ -1811,8 +1820,8 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 | FR-028      | AC-136              |
 | FR-035      | AC-140              |
 | FR-042      | AC-140              |
-| FR-054      | AC-137–AC-139       |
-| FR-055      | AC-137–AC-139       |
+| FR-054      | AC-137–AC-139, AC-143 |
+| FR-055      | AC-137–AC-139, AC-143 |
 | NFR-001     | AC-139              |
 | NFR-003     | AC-136, AC-140, AC-141, AC-142 |
 | NFR-009     | AC-136, AC-137, AC-141 |

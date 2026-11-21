@@ -11,29 +11,35 @@ import { localizedTags, type GuidedProfile } from "./guidedOnboarding";
 export const PROFILE_FIELDS = ["headline", "bio", "greeting"] as const;
 export type ProfileField = (typeof PROFILE_FIELDS)[number];
 
-export interface ProfileTranslationItem {
-  field: ProfileField;
+// The contributions step reuses the same endpoint for a project's role and summary.
+export type ContributionField = "role" | "summary";
+
+export interface ProfileTranslationItem<F extends string = ProfileField> {
+  field: F;
   source_locale: LanguageTag;
   target_locale: LanguageTag;
   text: string;
 }
 
-export interface ProfileTranslationResult {
-  field: ProfileField;
+export interface ProfileTranslationResult<F extends string = ProfileField> {
+  field: F;
   target_locale: LanguageTag;
   text: string;
   method: "model" | "converted";
   confirmed: false;
 }
 
-export type TranslateProfile = (
-  items: ProfileTranslationItem[],
-  signal: AbortSignal,
-) => Promise<unknown>;
+// Method syntax keeps parameter bivariance, so a profile-only translate stub still fits.
+export type TranslateProfile = {
+  translate(
+    items: ProfileTranslationItem<ProfileField | ContributionField>[],
+    signal: AbortSignal,
+  ): Promise<unknown>;
+}["translate"];
 
 export function requestProfileTranslation(
   request: <T>(path: string, init?: RequestInit) => Promise<T>,
-  items: ProfileTranslationItem[],
+  items: ProfileTranslationItem<string>[],
   signal: AbortSignal,
 ) {
   return request<unknown>("/api/admin/onboarding/profile/translate", {
@@ -103,15 +109,15 @@ export function emptyProfileTranslationItems(
   );
 }
 
-export function profileTranslationBody(
+export function profileTranslationBody<F extends string = ProfileField>(
   value: unknown,
-  requested: ProfileTranslationItem[],
-): ProfileTranslationResult[] | null {
+  requested: ProfileTranslationItem<F>[],
+): ProfileTranslationResult<F>[] | null {
   if (typeof value !== "object" || value === null || !("items" in value))
     return null;
   if (!Array.isArray(value.items) || value.items.length !== requested.length)
     return null;
-  const items: ProfileTranslationResult[] = [];
+  const items: ProfileTranslationResult<F>[] = [];
   for (const [index, item] of value.items.entries()) {
     const expected = requested[index];
     if (

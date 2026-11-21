@@ -107,7 +107,7 @@ const metadata: RepositoryMetadata = {
   html_url: "https://github.com/octocat/demo",
 };
 
-function translationResponse(items: ProfileTranslationItem[]) {
+function translationResponse(items: ProfileTranslationItem<string>[]) {
   return {
     items: items.map((item) => ({
       field: item.field,
@@ -3089,6 +3089,68 @@ it.each(["zh-TW", "en"] as const)(
           "用途：AI 任務分工",
           "Technology: task planning",
         ]);
+      }
+    } finally {
+      directHooks.values = null;
+    }
+  },
+);
+
+it.each(["zh-TW", "en"] as const)(
+  "keeps the tags when the role or the summary is edited in %s",
+  (locale) => {
+    directHooks.values = [];
+    try {
+      let current = state({
+        step: "contributions",
+        repositories: [
+          repository({
+            proposalSource: "model",
+            proposal: { ...proposal, tags: ["Python", "recipes"] },
+          }),
+        ],
+      });
+      const onAction = (
+        action: Parameters<typeof guidedOnboardingReducer>[1],
+      ) => {
+        current = guidedOnboardingReducer(current, action);
+      };
+      const render = () => {
+        directHooks.cursor = 0;
+        const tree = GuidedOnboardingView(
+          props({ locale, state: current, onAction }),
+        );
+        const step = elements(tree).find(
+          (node) =>
+            typeof node.type === "function" &&
+            node.type.name === "ContributionsStep",
+        )!;
+        const stepTree = (
+          step.type as (input: Record<string, unknown>) => ReactElement
+        )(step.props);
+        const editor = elements(stepTree).find(
+          (node) =>
+            typeof node.type === "function" &&
+            node.type.name === "ContributionEditor",
+        )!;
+        return (
+          editor.type as (input: Record<string, unknown>) => ReactElement
+        )(editor.props);
+      };
+      for (const field of ["role", "summary"]) {
+        const input = elements(render()).find(
+          (node) => node.props.id === `guided-${field}-octocat-demo-en`,
+        )!;
+        (input.props.onChange as (event: unknown) => void)({
+          target: { value: `Edited ${field}` },
+        });
+        expect(current.repositories[0].proposal?.tags).toEqual([
+          "Python",
+          "recipes",
+        ]);
+        expect(
+          current.repositories[0].proposal?.[field as "role" | "summary"].en,
+        ).toBe(`Edited ${field}`);
       }
     } finally {
       directHooks.values = null;
