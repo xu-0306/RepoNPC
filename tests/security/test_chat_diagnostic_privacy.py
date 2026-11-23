@@ -58,6 +58,7 @@ def test_envelope_diagnostics_are_private_across_service_and_log_sinks(
             {"kind": "project", "text": output, "source_ids": ["S1"], "repository_slugs": [slug]}
         ],
         "insufficient_evidence": False,
+        "answer_language": locale,
     }
     segment = raw["segments"][0]
     if subcode == "json_parse":
@@ -154,6 +155,7 @@ def test_envelope_diagnostics_are_private_across_service_and_log_sinks(
             "finish_reason": "stop",
             "usage": None,
             "insufficient_evidence": True,
+            "answer_language": locale,
             "no_match_kind": "temporary",
             "suggested_questions": [],
         },

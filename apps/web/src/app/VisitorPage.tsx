@@ -32,6 +32,7 @@ export function VisitorPage(props: ExtendedProps) {
     profileError,
     onRetryProfile,
     chatAvailable,
+    chatStatusLoading = false,
     offlineFaqAvailable = false,
     pending,
     onRecheckStatus,
@@ -120,7 +121,7 @@ export function VisitorPage(props: ExtendedProps) {
   const suggestionsList = [...new Set(suggestions)].slice(0, 8);
   const visibleTurns = sampleConversation ? sampleTurns(locale) : turns;
   const latestTurn = visibleTurns.at(-1);
-  const hasRestingState = !chatAvailable;
+  const hasRestingState = !chatAvailable && !chatStatusLoading;
   const restingSuggestions = suggestionsList
     .filter(canAskSuggestion)
     .slice(0, 3);
@@ -549,10 +550,15 @@ export function VisitorPage(props: ExtendedProps) {
             className="px-dialog visitor-dialog"
           >
             <div className="px-tab px-display">
-              RepoNPC{" "}
-              <span className="px-badge">
-                {stateBadge(copy, characterState, hasRestingState)}
-              </span>
+              RepoNPC
+              {!chatStatusLoading && (
+                <>
+                  {" "}
+                  <span className="px-badge">
+                    {stateBadge(copy, characterState, hasRestingState)}
+                  </span>
+                </>
+              )}
             </div>
             <DialogueHeading
               id={`${idPrefix}-dialogue-title`}
@@ -610,11 +616,15 @@ export function VisitorPage(props: ExtendedProps) {
               <p
                 ref={chatStatusRef}
                 role="status"
-                tabIndex={!chatAvailable ? -1 : undefined}
+                tabIndex={hasRestingState ? -1 : undefined}
               >
-                {chatAvailable ? copy.statusReady : copy.statusUnavailable}
+                {chatStatusLoading
+                  ? copy.statusLoading
+                  : chatAvailable
+                    ? copy.statusReady
+                    : copy.statusUnavailable}
               </p>
-              {!chatAvailable && (
+              {hasRestingState && (
                 <button
                   className="px-button px-button--quiet"
                   onClick={onRecheckStatus}
@@ -698,6 +708,11 @@ export function VisitorPage(props: ExtendedProps) {
             <div className="visitor-question-form__input">
               <textarea
                 className="px-field"
+                aria-describedby={
+                  mode === "visitor"
+                    ? `${inputId}-hint ${inputId}-keyboard-hint`
+                    : undefined
+                }
                 disabled={
                   (!chatAvailable && !offlineFaqAvailable) ||
                   pending ||
@@ -707,6 +722,25 @@ export function VisitorPage(props: ExtendedProps) {
                 lang={locale}
                 maxLength={4000}
                 onChange={(event) => onQuestionChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== "Enter" ||
+                    event.shiftKey ||
+                    event.defaultPrevented ||
+                    event.nativeEvent.isComposing ||
+                    event.nativeEvent.keyCode === 229
+                  )
+                    return;
+                  event.preventDefault();
+                  if (
+                    question.trim() &&
+                    (chatAvailable || offlineFaqAvailable) &&
+                    !pending &&
+                    mode !== "preview"
+                  ) {
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }}
                 placeholder={copy.inputPlaceholder}
                 ref={questionInputRef}
                 rows={2}
@@ -735,7 +769,18 @@ export function VisitorPage(props: ExtendedProps) {
               )}
             </div>
             <p className="visitor-question-hint px-meta">
-              {copy.questionEvidenceHint}
+              {mode === "visitor" ? (
+                <>
+                  <span id={`${inputId}-hint`}>
+                    {copy.questionEvidenceHint}
+                  </span>{" "}
+                  <span id={`${inputId}-keyboard-hint`}>
+                    {copy.questionKeyboardHint}
+                  </span>
+                </>
+              ) : (
+                copy.questionEvidenceHint
+              )}
             </p>
           </form>
         </section>

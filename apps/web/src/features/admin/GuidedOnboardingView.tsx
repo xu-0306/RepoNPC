@@ -55,6 +55,11 @@ import { guidedFieldTarget } from "./guidedValidation";
 import { ContributionTranslate } from "./ContributionTranslate";
 import { ProfileTranslationFields } from "./ProfileTranslationFields";
 import {
+  operationErrorMessage,
+  repositoryErrorMessage,
+  type BatchOperationError,
+} from "./BatchAnalysisPanel";
+import {
   emptyProfileTranslationItems,
   profileLanguages,
   PROFILE_FIELDS,
@@ -153,8 +158,6 @@ type Copy = {
   prepareAnalysis: string;
   createBatch: string;
   batchPreflightRequired: string;
-  batchTerminalRequired: string;
-  checkNextBatch: string;
   batchPreflightLoading: string;
   batchPreflightFailed: string;
   batchPreflightBlocked: string;
@@ -232,9 +235,10 @@ type Copy = {
   profileRequired: string;
   translateEmpty: string;
   translatingProfile: string;
+  translatingField: string;
+  translationSkipped: string;
   nothingToTranslate: string;
   translationSourceRequired: string;
-  retranslate: string;
   retranslateDescription: string;
   translationUnreviewed: string;
   conversionUnreviewed: string;
@@ -295,7 +299,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     modelsHeading: "設定 AI 模型",
     returnWithoutSetup: "返回準備 NPC",
     modelReturnHelp: "內容草稿已保留。完成模型設定後可返回準備 NPC。",
-    advanced: "編輯 raw YAML",
+    advanced: "編輯設定檔",
     advancedDescription: "熟悉設定格式時，可直接編輯 reponpc.yml。",
     progress: "引導設定進度",
     steps: {
@@ -371,13 +375,10 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     prepareAnalysis: "準備批次分析",
     createBatch: "開始批次分析",
     batchPreflightRequired: "請先完成可用的分析前檢查。",
-    batchTerminalRequired:
-      "上一批分析已結束。請先重新執行分析前檢查，再開始下一批。",
-    checkNextBatch: "重新檢查以開始下一批",
     batchPreflightLoading: "正在檢查分析條件，請稍候。",
     batchPreflightFailed: "分析前檢查未完成，請重新檢查。",
     batchPreflightBlocked: "請先處理分析前檢查列出的問題。",
-    batchPreflightExpired: "分析前檢查已過期，請重新檢查。",
+    batchPreflightExpired: "上次檢查已過期。按「開始批次分析」時會重新檢查。",
     batchActionPending: "正在處理目前批次，請稍候。",
     batchStatusUnknown: "請先重新檢查目前批次狀態。",
     batchCreationPending: "正在建立批次分析。",
@@ -469,11 +470,13 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     profileRequired: "完成所有網站語言的基本資料欄位後才能繼續。",
     translateEmpty: "補齊空白欄位",
     translatingProfile: "正在翻譯；你仍可編輯欄位。",
+    translatingField: "翻譯中，請稍候…",
+    translationSkipped:
+      "翻譯期間這一欄或來源欄被修改，已略過這次結果。請再按一次翻譯。",
     nothingToTranslate: "沒有可補齊的欄位；同一項目需有一欄已填、另一欄空白。",
     translationSourceRequired: "另一欄需有內容才能翻譯。",
-    retranslate: "用另一欄重新翻譯",
     retranslateDescription:
-      "重新翻譯會取代這一欄的文字；完成後仍可編輯或還原翻譯前的內容。",
+      "翻譯會取代這一欄目前的文字。完成後仍可編輯，或按「還原翻譯前」恢復。",
     translationUnreviewed: "自動翻譯，尚未檢視",
     conversionUnreviewed: "自動轉換，尚未檢視",
     markTranslationReviewed: "標示為已檢視",
@@ -481,7 +484,9 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     translationReviewed: "已標示為已檢視。",
     translationRestored: "已還原翻譯前的文字。",
     translationComplete: (applied, discarded) =>
-      `已翻譯 ${applied} 個欄位；因內容已變更而略過 ${discarded} 個欄位。請檢視翻譯。`,
+      discarded
+        ? `已翻譯 ${applied} 個欄位；因內容已變更而略過 ${discarded} 個欄位。請檢視翻譯。`
+        : `已翻譯 ${applied} 個欄位。請檢視翻譯。`,
     unreviewedTranslations: (count) => `尚未檢視的自動填寫：${count} 個欄位。`,
     confirmProfile: "確認基本資料並檢閱草稿",
     continueReview: "繼續檢閱草稿",
@@ -495,7 +500,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     copyDraft: "複製 YAML",
     downloadDraft: "備份設定（YAML）",
     draftReady: "內容已完成，可前往「預覽與分享」準備 NPC。",
-    advancedMode: "進階 raw YAML 模式",
+    advancedMode: "進階設定檔編輯",
     guidedMode: "返回引導模式",
     rawYamlWarning: "raw YAML 有無法對應回引導欄位的變更。請在進階模式中處理。",
     busy: "正在處理；目前操作可能暫時停用。",
@@ -536,7 +541,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     returnWithoutSetup: "Return to prepare NPC",
     modelReturnHelp:
       "Your content draft is kept. Return to prepare the NPC after model setup.",
-    advanced: "Use advanced raw YAML",
+    advanced: "Edit the settings file",
     advancedDescription: "Experienced owners can edit reponpc.yml directly.",
     progress: "Guided setup progress",
     steps: {
@@ -621,13 +626,11 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     prepareAnalysis: "Prepare batch analysis",
     createBatch: "Start batch analysis",
     batchPreflightRequired: "Complete an available preflight before starting.",
-    batchTerminalRequired:
-      "The previous batch has ended. Run preflight again before starting a new batch.",
-    checkNextBatch: "Check again for a new batch",
     batchPreflightLoading: "Checking analysis conditions; please wait.",
     batchPreflightFailed: "Preflight did not finish; run it again.",
     batchPreflightBlocked: "Resolve the issues listed in preflight first.",
-    batchPreflightExpired: "Preflight has expired; run it again.",
+    batchPreflightExpired:
+      "The last check expired. Start batch analysis to check again.",
     batchActionPending: "Updating the current batch; please wait.",
     batchStatusUnknown: "Check the current batch status first.",
     batchCreationPending: "Creating the analysis batch.",
@@ -727,12 +730,14 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       "Complete every profile field in every site language before continuing.",
     translateEmpty: "Fill empty fields",
     translatingProfile: "Translating; you can still edit the fields.",
+    translatingField: "Translating, please wait…",
+    translationSkipped:
+      "This column or its source changed while translating, so the result was skipped. Translate again.",
     nothingToTranslate:
       "No empty fields to fill. A field needs text in one column and an empty other column.",
     translationSourceRequired: "The other column needs text to translate from.",
-    retranslate: "Retranslate from the other column",
     retranslateDescription:
-      "Retranslating replaces this column's text. You can edit the result or restore the previous text afterwards.",
+      "Translating replaces this column's current text. You can edit the result or restore the previous text afterwards.",
     translationUnreviewed: "Machine translated, not reviewed yet",
     conversionUnreviewed: "Converted automatically, not reviewed yet",
     markTranslationReviewed: "Mark as reviewed",
@@ -740,7 +745,9 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     translationReviewed: "Marked as reviewed.",
     translationRestored: "Restored the previous text.",
     translationComplete: (applied, discarded) =>
-      `Translated ${englishFields(applied)}; skipped ${englishFields(discarded)} whose text changed. Review the translations.`,
+      discarded
+        ? `Translated ${englishFields(applied)}; skipped ${englishFields(discarded)} whose text changed. Review the translations.`
+        : `Translated ${englishFields(applied)}. Review the translations.`,
     unreviewedTranslations: (count) =>
       `Automatically filled fields not reviewed yet: ${englishFields(count)}.`,
     confirmProfile: "Confirm profile and review draft",
@@ -755,7 +762,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     copyDraft: "Copy YAML",
     downloadDraft: "Back up settings (YAML)",
     draftReady: "Content is ready. Open Preview & share to prepare the NPC.",
-    advancedMode: "Advanced raw YAML mode",
+    advancedMode: "Advanced settings editor",
     guidedMode: "Return to guided mode",
     rawYamlWarning:
       "Raw YAML has changes that cannot map back to guided fields; resolve them in advanced mode.",
@@ -807,9 +814,7 @@ function analysisButtonReason(
   repository: GuidedRepository,
   state: GuidedOnboardingState,
   copy: Copy,
-  busy: boolean,
 ): string | null {
-  if (busy) return copy.disabledBusy;
   if (!state.selectionConfirmed) return copy.analysisRequired;
   if (repository.analysisStatus === "running") return copy.analysisRunning;
   return null;
@@ -986,30 +991,90 @@ export function AnalysisHighlight({
   );
 }
 
+function AnalysisRepositoryHeading({
+  repository,
+}: {
+  repository: GuidedRepository;
+}) {
+  return (
+    <div className="guided-analysis__repo">
+      <h3>{repository.metadata.slug}</h3>
+      {repository.analysis && repository.metadata.primary_language && (
+        <span className="guided-analysis__chip">
+          {repository.metadata.primary_language}
+        </span>
+      )}
+      {repository.analysis && (
+        <code className="guided-analysis__chip">
+          {repository.analysis.repository.commit_sha.slice(0, 7)}
+        </code>
+      )}
+    </div>
+  );
+}
+
+function AnalysisStatusLine({
+  repository,
+  copy,
+  locale,
+  error,
+}: {
+  repository: GuidedRepository;
+  copy: Copy;
+  locale: Locale;
+  error?: BatchOperationError | null;
+}) {
+  const unavailable = repository.analysisStatus === "unavailable";
+  return (
+    <p
+      data-analysis-status
+      tabIndex={-1}
+      role={unavailable ? "alert" : "status"}
+    >
+      {repository.analysisStatus === "complete"
+        ? copy.analyzed
+        : repository.analysisStatus === "running"
+          ? copy.analyzing
+          : unavailable
+            ? error?.slug === repository.metadata.slug
+              ? operationErrorMessage(error, locale)
+              : repository.analysisErrorCode
+                ? repositoryErrorMessage(
+                    {
+                      scope: "repository",
+                      code: repository.analysisErrorCode,
+                    },
+                    locale,
+                  )
+                : copy.unavailable
+            : copy.analysisRequired}
+    </p>
+  );
+}
+
+function focusAnalysisStatus(button: HTMLButtonElement) {
+  button
+    .closest("[data-analysis-result]")
+    ?.querySelector<HTMLElement>("[data-analysis-status]")
+    ?.focus({ preventScroll: true });
+}
+
 function EvidenceGroups({
   repository,
   locale,
   copy,
+  heading = true,
 }: {
   repository: GuidedRepository;
   locale: Locale;
   copy: Copy;
+  heading?: boolean;
 }) {
   const analysis = repository.analysis;
   if (!analysis) return null;
   return (
     <>
-      <div className="guided-analysis__repo">
-        <h3>{repository.metadata.slug}</h3>
-        {repository.metadata.primary_language && (
-          <span className="guided-analysis__chip">
-            {repository.metadata.primary_language}
-          </span>
-        )}
-        <code className="guided-analysis__chip">
-          {analysis.repository.commit_sha.slice(0, 7)}
-        </code>
-      </div>
+      {heading && <AnalysisRepositoryHeading repository={repository} />}
       <section
         className="guided-analysis__highlights"
         aria-labelledby={`guided-inferences-${repository.metadata.slug}`}
@@ -1063,13 +1128,20 @@ function BatchAnalysisResults({
   locale,
   copy,
   busy,
+  actionError,
   onAnalyze,
+  analyzeAction,
 }: {
   repositories: GuidedRepository[];
   locale: Locale;
   copy: Copy;
   busy: boolean;
+  actionError?: BatchOperationError | null;
   onAnalyze: GuidedOnboardingViewProps["onAnalyze"];
+  analyzeAction?: (repository: GuidedRepository) => {
+    button: ReactNode;
+    reason: ReactNode;
+  };
 }) {
   if (repositories.length === 0) return null;
   return (
@@ -1078,49 +1150,49 @@ function BatchAnalysisResults({
       className="guided-analysis__results"
     >
       <ul>
-        {repositories.map((repository) => (
-          <li
-            className="guided-analysis__repository"
-            data-analysis-result={repository.metadata.slug}
-            key={repository.metadata.slug}
-          >
-            {analysisReady(repository) ? (
-              <EvidenceGroups
+        {repositories.map((repository) => {
+          const action = analyzeAction?.(repository);
+          return (
+            <li
+              className="guided-analysis__repository"
+              data-analysis-result={repository.metadata.slug}
+              key={repository.metadata.slug}
+            >
+              <div className="guided-analysis__repository-row">
+                <AnalysisRepositoryHeading repository={repository} />
+                {action?.button}
+              </div>
+              <AnalysisStatusLine
+                repository={repository}
                 copy={copy}
                 locale={locale}
-                repository={repository}
+                error={actionError}
               />
-            ) : (
-              <>
-                <h3>{repository.metadata.slug}</h3>
-                {repository.analysisStatus === "unavailable" ? (
-                  <>
-                    <p role="alert">
-                      {guidedErrorMessage(
-                        locale,
-                        repository.analysisErrorCode ?? "PROVIDER_ERROR",
-                      )}
-                    </p>
-                    <button
-                      className="px-button px-button--secondary"
-                      disabled={busy}
-                      onClick={() => onAnalyze(repository.metadata.slug)}
-                      type="button"
-                    >
-                      {copyFor(locale, "重試這個專案", "Retry this project")}
-                    </button>
-                  </>
-                ) : (
-                  <p role="status">
-                    {repository.analysisStatus === "running"
-                      ? copy.analyzing
-                      : copy.analysisRequired}
-                  </p>
-                )}
-              </>
-            )}
-          </li>
-        ))}
+              {analysisReady(repository) && (
+                <EvidenceGroups
+                  heading={false}
+                  copy={copy}
+                  locale={locale}
+                  repository={repository}
+                />
+              )}
+              {!action && repository.analysisStatus === "unavailable" && (
+                <button
+                  className="px-button px-button--secondary"
+                  disabled={busy}
+                  onClick={(event) => {
+                    focusAnalysisStatus(event.currentTarget);
+                    onAnalyze(repository.metadata.slug);
+                  }}
+                  type="button"
+                >
+                  {copyFor(locale, "重試這個專案", "Retry this project")}
+                </button>
+              )}
+              {action?.reason}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -1271,6 +1343,7 @@ function RepositoryRow({
                   {copy.includeLabel}
                   <input
                     id={`guided-include-${slugId}`}
+                    placeholder="**"
                     onChange={(event) => optionChange("include", event)}
                     onBlur={(event) => optionChange("include", event, true)}
                     value={repository.include.join(",")}
@@ -1541,7 +1614,7 @@ function ContributionEditor({
 
         {repository.confirmedContribution && (
           <>
-            <p className="guided-onboarding__confirmed" role="status">
+            <p className="guided-onboarding__confirmed">
               {copy.assertionConfirmed}
             </p>
             <button
@@ -2212,16 +2285,17 @@ function AnalysisStep({
   analysisSelection,
   analysisSelectionPending,
   batchAnalysisView,
+  analysisCleanup,
   batchAnalysisTerminal = false,
   batchAnalysisActive,
   batchCanCreate = false,
   batchCreatePending = false,
   batchPreflight,
   batchActions,
+  completedSingleAnalysisSlug,
   onAction,
   onAnalyze,
   onCreateBatch,
-  onRetryBatchPreflight,
   onRefreshAnalysisSelection,
 }: {
   state: GuidedOnboardingState;
@@ -2231,22 +2305,38 @@ function AnalysisStep({
   analysisSelection: GuidedOnboardingViewProps["analysisSelection"];
   analysisSelectionPending: boolean;
   batchAnalysisView?: ReactNode;
+  analysisCleanup?: ReactNode;
   batchAnalysisTerminal?: boolean;
   batchAnalysisActive?: boolean;
   batchCanCreate?: boolean;
   batchCreatePending?: boolean;
   batchPreflight?: GuidedOnboardingViewProps["batchPreflight"];
   batchActions?: GuidedOnboardingViewProps["batchActions"];
+  completedSingleAnalysisSlug?: string | null;
   onAction: GuidedOnboardingViewProps["onAction"];
   onAnalyze: GuidedOnboardingViewProps["onAnalyze"];
   onCreateBatch?: GuidedOnboardingViewProps["onCreateBatch"];
-  onRetryBatchPreflight?: GuidedOnboardingViewProps["onRetryBatchPreflight"];
   onRefreshAnalysisSelection: GuidedOnboardingViewProps["onRefreshAnalysisSelection"];
 }) {
   const hasBatchAnalysis = batchAnalysisView !== undefined;
   const hasActiveBatch =
     batchAnalysisActive ?? (hasBatchAnalysis && !batchAnalysisTerminal);
   const repositories = selectedRepositories(state);
+  const completedSingleAnalysis = repositories.find(
+    (repository) =>
+      repository.metadata.slug === completedSingleAnalysisSlug &&
+      analysisReady(repository),
+  );
+  const singleAnalysisLabel = copyFor(
+    locale,
+    "單一專案分析結果",
+    "Single-project analysis result",
+  );
+  const singleAnalysisResult = completedSingleAnalysis && (
+    <p>
+      {completedSingleAnalysis.metadata.slug} · {copy.analyzed}
+    </p>
+  );
   const hasRunning = repositories.some(
     (repository) => repository.analysisStatus === "running",
   );
@@ -2257,30 +2347,49 @@ function AnalysisStep({
         repository.analysisStatus === "complete" ||
         repository.analysisStatus === "unavailable",
     );
-  const continueReason = busy
-    ? copy.disabledBusy
-    : hasActiveBatch || hasRunning
+  const busyReasonId = "guided-analysis-busy";
+  const continueReason =
+    !busy && (hasActiveBatch || hasRunning)
       ? copy.disabledAnalysisRunning
       : null;
+  const batchActionsBlocked =
+    Boolean(batchActions?.pending) ||
+    batchActions?.error?.code === "ANALYSIS_RESULT_UNKNOWN";
+  const preflightExpired =
+    batchPreflight?.status === "failed" &&
+    batchPreflight.error.code === "ANALYSIS_PLAN_STALE";
   // One action per project, shown on that project's own row so the pinned
   // bar keeps a fixed height however many projects were selected.
   const analyzeAction = (repository: GuidedRepository) => {
     const slugId = repository.metadata.slug.replace(/[^a-zA-Z0-9_-]/g, "-");
-    const reason = analysisButtonReason(repository, state, copy, busy);
-    const disabled = reason !== null || !repository.selected;
-    const disabledMessage = !repository.selected
-      ? copy.disabledNoSelection
-      : reason;
+    const disabledMessage = busy
+      ? null
+      : !repository.selected
+        ? copy.disabledNoSelection
+        : analysisButtonReason(repository, state, copy);
+    const disabled =
+      busy ||
+      hasActiveBatch ||
+      batchCreatePending ||
+      batchActionsBlocked ||
+      disabledMessage !== null;
 
     return {
       button: (
         <button
           aria-describedby={
-            disabledMessage ? `guided-analysis-reason-${slugId}` : undefined
+            busy
+              ? busyReasonId
+              : disabledMessage
+                ? `guided-analysis-reason-${slugId}`
+                : undefined
           }
           className="px-button px-button--secondary"
           disabled={disabled}
-          onClick={() => onAnalyze(repository.metadata.slug)}
+          onClick={(event) => {
+            focusAnalysisStatus(event.currentTarget);
+            onAnalyze(repository.metadata.slug);
+          }}
           type="button"
         >
           {repository.analysisStatus === "running"
@@ -2297,11 +2406,10 @@ function AnalysisStep({
       ),
     };
   };
-  const checkNextBatch = batchAnalysisTerminal && onRetryBatchPreflight;
-  const batchStartReason = hasActiveBatch
-    ? copy.disabledAnalysisRunning
-    : busy
-      ? copy.disabledBusy
+  const batchStartReason = busy
+    ? null
+    : hasActiveBatch
+      ? copy.disabledAnalysisRunning
       : batchActions?.pending
         ? copy.batchActionPending
         : batchActions?.error?.code === "ANALYSIS_RESULT_UNKNOWN"
@@ -2310,19 +2418,18 @@ function AnalysisStep({
             ? batchPreflight?.status === "loading"
               ? copy.batchPreflightLoading
               : copy.batchCreationPending
-            : checkNextBatch || batchCanCreate
+            : batchAnalysisTerminal || batchCanCreate || preflightExpired
               ? null
-              : batchAnalysisTerminal
-                ? copy.batchTerminalRequired
-                : batchPreflight?.status === "failed"
-                  ? batchPreflight.error.code === "ANALYSIS_PLAN_STALE"
-                    ? copy.batchPreflightExpired
-                    : copy.batchPreflightFailed
-                  : batchPreflight?.status === "blocked"
-                    ? copy.batchPreflightBlocked
-                    : batchPreflight?.status === "loading"
-                      ? copy.batchPreflightLoading
-                      : copy.batchPreflightRequired;
+              : batchPreflight?.status === "failed"
+                ? copy.batchPreflightFailed
+                : batchPreflight?.status === "blocked"
+                  ? copy.batchPreflightBlocked
+                  : batchPreflight?.status === "loading"
+                    ? copy.batchPreflightLoading
+                    : copy.batchPreflightRequired;
+  const batchStartNotice =
+    batchStartReason ??
+    (!busy && preflightExpired ? copy.batchPreflightExpired : null);
   const startBatchAction = onCreateBatch && (
     <div className="guided-onboarding__analysis-action">
       <button
@@ -2333,28 +2440,38 @@ function AnalysisStep({
         }
         aria-busy={batchCreatePending || undefined}
         aria-describedby={
-          batchStartReason ? "guided-batch-create-reason" : undefined
+          busy
+            ? busyReasonId
+            : batchStartNotice
+              ? "guided-batch-create-reason"
+              : undefined
         }
-        disabled={batchStartReason !== null}
-        onClick={checkNextBatch || onCreateBatch}
+        disabled={busy || batchStartReason !== null}
+        onClick={onCreateBatch}
         type="button"
       >
-        {checkNextBatch ? copy.checkNextBatch : copy.createBatch}
+        {copy.createBatch}
       </button>
-      {batchStartReason && (
+      {batchStartNotice && (
         <p
           className="guided-onboarding__disabled-reason"
           id="guided-batch-create-reason"
           role="status"
           aria-live="polite"
         >
-          {batchStartReason}
+          {batchStartNotice}
         </p>
       )}
     </div>
   );
   const batchDetails = (
     <>
+      {singleAnalysisResult && (
+        <section aria-label={singleAnalysisLabel}>
+          <h3>{singleAnalysisLabel}</h3>
+          {singleAnalysisResult}
+        </section>
+      )}
       {batchAnalysisView}
       {hasActiveBatch && startBatchAction}
     </>
@@ -2389,12 +2506,37 @@ function AnalysisStep({
             copy={copy}
             locale={locale}
             repositories={repositories}
-            busy={busy || hasActiveBatch}
+            busy={busy || hasActiveBatch || batchActionsBlocked}
+            actionError={batchActions?.error}
             onAnalyze={onAnalyze}
+            analyzeAction={hasActiveBatch ? undefined : analyzeAction}
           />
         </>
       ) : (
         <>
+          {singleAnalysisResult && (
+            <details className="p4-w1-diagnostics">
+              <summary>{singleAnalysisLabel}</summary>
+              {singleAnalysisResult}
+            </details>
+          )}
+          {analysisCleanup && (
+            <details className="p4-w1-diagnostics">
+              <summary>
+                {copyFor(
+                  locale,
+                  "分析診斷與批次詳情",
+                  "Analysis diagnostics and batch details",
+                )}
+              </summary>
+              {analysisCleanup}
+              {batchActions?.error && !batchActions.error.slug && (
+                <p role="alert">
+                  {operationErrorMessage(batchActions.error, locale)}
+                </p>
+              )}
+            </details>
+          )}
           <AnalysisModelStatusPanel
             busy={busy}
             copy={copy}
@@ -2406,38 +2548,29 @@ function AnalysisStep({
             <ul className="guided-analysis__repositories">
               {repositories.map((repository) => {
                 const action = analyzeAction(repository);
-                const status =
-                  repository.analysisStatus === "complete" ? (
-                    <p role="status">{copy.analyzed}</p>
-                  ) : repository.analysisStatus === "unavailable" ? (
-                    <p role="alert">{copy.unavailable}</p>
-                  ) : null;
                 return (
                   <li
                     className="guided-analysis__repository"
                     data-analysis-result={repository.metadata.slug}
                     key={repository.metadata.slug}
                   >
-                    {analysisReady(repository) ? (
-                      <>
-                        <EvidenceGroups
-                          copy={copy}
-                          locale={locale}
-                          repository={repository}
-                        />
-                        <div className="guided-analysis__repository-row">
-                          {status}
-                          {action.button}
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="guided-analysis__repository-row">
-                          <h3>{repository.metadata.slug}</h3>
-                          {action.button}
-                        </div>
-                        {status}
-                      </>
+                    <div className="guided-analysis__repository-row">
+                      <AnalysisRepositoryHeading repository={repository} />
+                      {action.button}
+                    </div>
+                    <AnalysisStatusLine
+                      repository={repository}
+                      copy={copy}
+                      locale={locale}
+                      error={batchActions?.error}
+                    />
+                    {analysisReady(repository) && (
+                      <EvidenceGroups
+                        heading={false}
+                        copy={copy}
+                        locale={locale}
+                        repository={repository}
+                      />
                     )}
                     {action.reason}
                   </li>
@@ -2450,6 +2583,15 @@ function AnalysisStep({
         </>
       )}
       <footer className="guided-analysis__actions">
+        <p
+          className={
+            busy ? "guided-onboarding__disabled-reason" : "visually-hidden"
+          }
+          id={busyReasonId}
+          role="status"
+        >
+          {busy && copy.disabledBusy}
+        </p>
         {batchAnalysisTerminal && startBatchAction}
         {hasBatchAnalysis &&
           !batchAnalysisTerminal &&
@@ -2458,6 +2600,7 @@ function AnalysisStep({
         {!hasBatchAnalysis && onCreateBatch && repositories.length > 0 && (
           <button
             aria-busy={batchCreatePending || undefined}
+            aria-describedby={busy ? busyReasonId : undefined}
             className={
               allTerminal
                 ? "px-button px-button--secondary"
@@ -2472,9 +2615,13 @@ function AnalysisStep({
         )}
         <button
           aria-describedby={
-            continueReason ? "guided-analysis-continue-reason" : undefined
+            busy
+              ? busyReasonId
+              : continueReason
+                ? "guided-analysis-continue-reason"
+                : undefined
           }
-          disabled={Boolean(continueReason)}
+          disabled={busy || Boolean(continueReason)}
           onClick={() => onAction({ type: "CONTINUE_TO_CONTRIBUTIONS" })}
           className={
             allTerminal || batchAnalysisTerminal
@@ -2499,6 +2646,7 @@ function SharedContributionTools({
   emptyCount,
   suggestCount,
   batch,
+  text,
   onAction,
   onSuggestAll,
 }: {
@@ -2507,10 +2655,10 @@ function SharedContributionTools({
   emptyCount: number;
   suggestCount: number;
   batch?: GuidedOnboardingViewProps["contributionBatch"];
+  text: string;
   onAction: GuidedOnboardingViewProps["onAction"];
   onSuggestAll?: () => void;
 }) {
-  const [text, setText] = useState("");
   const reason = busy
     ? copy.disabledBusy
     : emptyCount === 0
@@ -2532,7 +2680,12 @@ function SharedContributionTools({
           aria-describedby="guided-default-statement-help"
           disabled={busy}
           id="guided-default-statement"
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) =>
+            onAction({
+              type: "SET_SHARED_STATEMENT",
+              statement: event.target.value,
+            })
+          }
           rows={2}
           value={text}
         />
@@ -2609,6 +2762,12 @@ function ContributionsStep({
 }) {
   const repositories = selectedRepositories(state);
   const openedFailure = useRef<string | undefined>(undefined);
+  const firstRepository = repositories[0];
+  const initiallyOpen = useRef(
+    firstRepository?.confirmedContribution === null
+      ? firstRepository.metadata.slug
+      : undefined,
+  );
   const confirmationsComplete =
     repositories.length > 0 &&
     repositories.every(
@@ -2683,6 +2842,7 @@ function ContributionsStep({
           onAction={onAction}
           onSuggestAll={onSuggestAllContributions}
           suggestCount={contributionSuggestionTargets(state).length}
+          text={state.sharedStatement}
         />
       )}
       {contributionFeedback?.batchStop && (
@@ -2690,7 +2850,7 @@ function ContributionsStep({
           {contributionBatchStopMessage(locale, contributionFeedback.batchStop)}
         </p>
       )}
-      {repositories.map((repository, index) => {
+      {repositories.map((repository) => {
         const slug = repository.metadata.slug;
         const failure = contributionFeedback?.failures.get(slug);
         const announce =
@@ -2700,7 +2860,7 @@ function ContributionsStep({
           <details
             className="p5-contributions__project px-panel"
             key={slug}
-            open={!repository.confirmedContribution && index === 0}
+            open={slug === initiallyOpen.current}
             ref={(element) => {
               if (!element) return;
               if (announce && openedFailure.current !== slug) {
@@ -2796,6 +2956,11 @@ function ProfileStep({
   modelReason: string | null;
 }) {
   const profile = state.profile;
+  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
+  const invalidDisplayName =
+    touched.has("guided-profile-display-name") && !profile.displayName.trim();
+  const invalidGithubLogin =
+    touched.has("guided-profile-github-login") && !profile.githubLogin.trim();
   const complete = profileIsComplete(profile, state.locales.supported);
   const missing = [
     {
@@ -2925,16 +3090,29 @@ function ProfileStep({
                     : ""}
         </p>
       </div>
-      <div className="p4-w2__profile-fields p4-w2__fields">
+      <div
+        className="p4-w2__profile-fields p4-w2__fields"
+        onBlur={(event) => {
+          const id = event.target.id;
+          if (
+            event.target instanceof HTMLInputElement ||
+            event.target instanceof HTMLTextAreaElement
+          ) {
+            setTouched((current) =>
+              current.has(id) ? current : new Set(current).add(id),
+            );
+          }
+        }}
+      >
         <label htmlFor="guided-profile-display-name">
           {copy.displayNameLabel}
           <input
             className="px-field"
             disabled={busy}
             id="guided-profile-display-name"
-            aria-invalid={!profile.displayName.trim() || undefined}
+            aria-invalid={invalidDisplayName || undefined}
             aria-describedby={
-              !profile.displayName.trim()
+              invalidDisplayName
                 ? "guided-profile-display-name-required"
                 : undefined
             }
@@ -2944,7 +3122,7 @@ function ProfileStep({
             }
             value={profile.displayName}
           />
-          {!profile.displayName.trim() && (
+          {invalidDisplayName && (
             <span
               className="p4-w2__required"
               id="guided-profile-display-name-required"
@@ -2959,10 +3137,10 @@ function ProfileStep({
             className="px-field"
             disabled={busy}
             id="guided-profile-github-login"
-            aria-invalid={!profile.githubLogin.trim() || undefined}
+            aria-invalid={invalidGithubLogin || undefined}
             aria-describedby={
-              !profile.githubLogin.trim()
-                ? "guided-profile-github-login-required"
+              invalidGithubLogin
+                ? "guided-profile-github-help guided-profile-github-login-required"
                 : "guided-profile-github-help"
             }
             required
@@ -2972,7 +3150,7 @@ function ProfileStep({
             }
             value={profile.githubLogin}
           />
-          {!profile.githubLogin.trim() && (
+          {invalidGithubLogin && (
             <span
               className="p4-w2__required"
               id="guided-profile-github-login-required"
@@ -2981,10 +3159,9 @@ function ProfileStep({
             </span>
           )}
         </label>
-        <details className="p4-w2__info p4-w2__wide px-info">
-          <summary>ⓘ {copy.githubLoginLabel}</summary>
-          <p id="guided-profile-github-help">{copy.githubLoginHelp}</p>
-        </details>
+        <p className="p4-w2__wide px-meta" id="guided-profile-github-help">
+          {copy.githubLoginHelp}
+        </p>
         <label className="p4-w2__wide" htmlFor="guided-profile-aliases">
           {copy.aliasesLabel}
           <textarea
@@ -3002,8 +3179,14 @@ function ProfileStep({
           locale={locale}
           profile={profile}
           supported={state.locales.supported}
+          touched={touched}
           busy={busy}
           modelReason={modelReason}
+          failureMessage={
+            translation.errorCode
+              ? guidedErrorMessage(locale, translation.errorCode, "profile")
+              : ""
+          }
           translation={translation}
           copy={copy}
         />
@@ -3369,12 +3552,14 @@ export function GuidedOnboardingView({
   errorCode,
   errorFields = [],
   batchAnalysisView,
+  analysisCleanup,
   batchAnalysisTerminal,
   batchAnalysisActive,
   batchCanCreate,
   batchCreatePending,
   batchPreflight,
   batchActions,
+  completedSingleAnalysisSlug,
   modelSetupView,
   modelSetupReturn,
   analysisSelection,
@@ -3384,7 +3569,6 @@ export function GuidedOnboardingView({
   onResolve,
   onAnalyze,
   onCreateBatch,
-  onRetryBatchPreflight,
   onRefreshAnalysisSelection,
   onSuggestContribution,
   onSuggestAllContributions,
@@ -3634,16 +3818,17 @@ export function GuidedOnboardingView({
               batchAnalysisActive={batchAnalysisActive}
               batchAnalysisTerminal={batchAnalysisTerminal}
               batchAnalysisView={batchAnalysisView}
+              analysisCleanup={analysisCleanup}
               batchCanCreate={batchCanCreate}
               batchCreatePending={batchCreatePending}
               batchPreflight={batchPreflight}
               batchActions={batchActions}
+              completedSingleAnalysisSlug={completedSingleAnalysisSlug}
               copy={copy}
               locale={locale}
               onAction={onAction}
               onAnalyze={onAnalyze}
               onCreateBatch={onCreateBatch}
-              onRetryBatchPreflight={onRetryBatchPreflight}
               onRefreshAnalysisSelection={onRefreshAnalysisSelection}
               analysisSelection={analysisSelection}
               analysisSelectionPending={analysisSelectionPending}

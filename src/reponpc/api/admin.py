@@ -43,7 +43,7 @@ from reponpc.admin.batch_resolver import (
     RepositorySelection,
     normalize_repository_slug,
 )
-from reponpc.admin.batch_runtime import BatchRuntimeError, BatchSnapshot
+from reponpc.admin.batch_runtime import BatchItemSnapshot, BatchRuntimeError, BatchSnapshot
 from reponpc.admin.chat_profiles import ChatProfileError, ChatProfileInput
 from reponpc.admin.embedding_profiles import (
     EmbeddingProfile,
@@ -353,6 +353,10 @@ class AnalysisBatchPreflightRequest(_StrictRequest):
 class AnalysisBatchCreateRequest(AnalysisBatchPreflightRequest):
     plan_id: str = Field(min_length=16, max_length=256)
     idempotency_key: str = Field(min_length=16, max_length=512)
+
+
+class AnalysisBatchRetryRequest(_StrictRequest):
+    item_id: str = Field(min_length=1, max_length=64)
 
 
 class AnalysisBatchReanalyzeRequest(_StrictRequest):
@@ -3362,6 +3366,59 @@ def create_admin_router(
             return _batch_error(request, exc)
         return _batch_response({"dismissed": True})
 
+    @router.get("/onboarding/analysis-batches/latest")
+    async def latest_analysis_items(
+        request: Request,
+        session_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> Response:
+        boundary = protected(request, session_token)
+        if isinstance(boundary, JSONResponse):
+            return boundary
+        origin_error = same_origin(request)
+        if origin_error is not None:
+            return origin_error
+        configured, session_hash = boundary
+        try:
+            items, selection, selection_active = await asyncio.to_thread(
+                configured.latest_analysis_items, session_hash=session_hash
+            )
+        except BatchRuntimeError as exc:
+            return _batch_error(request, exc)
+        return _batch_response(
+            {
+                "items": [_batch_item_payload(item) for item in items],
+                "selection_active": selection_active,
+                "selection": [
+                    {
+                        "slug": item.slug,
+                        "ref": item.ref,
+                        "include": item.include,
+                        "exclude": item.exclude,
+                    }
+                    for item in selection
+                ],
+            }
+        )
+
+    @router.post("/onboarding/analysis-batches/clear-old")
+    async def clear_old_analysis_batches(
+        request: Request,
+        session_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+    ) -> Response:
+        boundary = protected(request, session_token, csrf_token or "")
+        if isinstance(boundary, JSONResponse):
+            return boundary
+        origin_error = same_origin(request)
+        if origin_error is not None:
+            return origin_error
+        configured, _session_hash = boundary
+        try:
+            dismissed = await asyncio.to_thread(configured.dismiss_old_analysis_batches)
+        except BatchRuntimeError as exc:
+            return _batch_error(request, exc)
+        return _batch_response({"dismissed": dismissed})
+
     @router.get("/onboarding/analysis-batches/{batch_id}")
     async def get_analysis_batch(
         request: Request,
@@ -3473,11 +3530,37 @@ def create_admin_router(
             return _batch_error(request, exc)
         return _batch_response({"batch": _batch_snapshot_payload(snapshot), "created": created})
 
+    @router.post("/onboarding/analysis-batches/{batch_id}/retry")
+    async def retry_analysis_batch(
+        request: Request,
+        batch_id: str = Path(min_length=1, max_length=64),
+        body: AnalysisBatchRetryRequest | None = None,
+        session_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+    ) -> Response:
+        boundary = protected(request, session_token, csrf_token or "")
+        if isinstance(boundary, JSONResponse):
+            return boundary
+        origin_error = same_origin(request)
+        if origin_error is not None:
+            return origin_error
+        configured, _session_hash = boundary
+        try:
+            snapshot = await asyncio.to_thread(
+                configured.analysis_batch_action,
+                batch_id=batch_id,
+                action="retry",
+                item_id=body.item_id if body else None,
+            )
+        except BatchRuntimeError as exc:
+            return _batch_error(request, exc)
+        return _batch_response(_batch_snapshot_payload(snapshot))
+
     @router.post("/onboarding/analysis-batches/{batch_id}/{action}")
     async def action_analysis_batch(
         request: Request,
         batch_id: str = Path(min_length=1, max_length=64),
-        action: Literal["pause", "resume", "cancel", "retry"] = Path(),
+        action: Literal["pause", "resume", "cancel"] = Path(),
         session_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
         csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> Response:
@@ -4008,29 +4091,33 @@ def _batch_snapshot_payload(snapshot: BatchSnapshot) -> dict[str, object]:
         "expires_at": snapshot.expires_at,
         "error_code": snapshot.error_code,
         "progress": snapshot.progress,
-        "items": [
-            {
-                "item_id": item.item_id,
-                "slug": item.slug,
-                "requested_ref": item.requested_ref,
-                "commit_sha": item.commit_sha,
-                "state": item.state,
-                "retryable": item.retryable,
-                "reanalyzable": item.reanalyzable,
-                "retry_blocker": item.retry_blocker,
-                "error_code": item.error_code,
-                "error_reason": item.error_reason,
-                "failure_stage": item.failure_stage,
-                "retry_at": item.retry_at,
-                "execution_elapsed_seconds": item.execution_elapsed_seconds,
-                "execution_budget_seconds": item.execution_budget_seconds,
-                "recovery_execution_budget_seconds": (item.recovery_execution_budget_seconds),
-                "generation_attempt_count": item.generation_attempt_count,
-                "source_item_id": item.source_item_id,
-                "result": item.result,
-            }
-            for item in snapshot.items
-        ],
+        "items": [_batch_item_payload(item) for item in snapshot.items],
+    }
+
+
+def _batch_item_payload(item: BatchItemSnapshot) -> dict[str, object]:
+    return {
+        "item_id": item.item_id,
+        "slug": item.slug,
+        "requested_ref": item.requested_ref,
+        "commit_sha": item.commit_sha,
+        "state": item.state,
+        "retryable": item.retryable,
+        "reanalyzable": item.reanalyzable,
+        "retry_blocker": item.retry_blocker,
+        "superseded_at": item.superseded_at,
+        "cached_result_at": item.cached_result_at,
+        "cache_reused": item.cache_reused,
+        "error_code": item.error_code,
+        "error_reason": item.error_reason,
+        "failure_stage": item.failure_stage,
+        "retry_at": item.retry_at,
+        "execution_elapsed_seconds": item.execution_elapsed_seconds,
+        "execution_budget_seconds": item.execution_budget_seconds,
+        "recovery_execution_budget_seconds": (item.recovery_execution_budget_seconds),
+        "generation_attempt_count": item.generation_attempt_count,
+        "source_item_id": item.source_item_id,
+        "result": item.result,
     }
 
 

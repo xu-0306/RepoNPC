@@ -1104,6 +1104,58 @@ describe("guidedOnboardingReducer", () => {
     expect(kept?.confirmedContribution).not.toBeNull();
   });
 
+  it("keeps the shared statement when leaving the step, reloading, and after applying it", () => {
+    let state = selectedState();
+    expect(state.sharedStatement).toBe("");
+    state = guidedOnboardingReducer(state, { type: "CONFIRM_SELECTION" });
+    state = guidedOnboardingReducer(state, {
+      type: "CONTINUE_TO_CONTRIBUTIONS",
+    });
+    state = guidedOnboardingReducer(state, {
+      type: "SET_SHARED_STATEMENT",
+      statement: "I built the parser.\nSecond line, 你好",
+    });
+    expect(state.sharedStatement).toBe(
+      "I built the parser.\nSecond line, 你好",
+    );
+
+    state = guidedOnboardingReducer(state, { type: "GO_BACK" });
+    state = guidedOnboardingReducer(state, {
+      type: "CONTINUE_TO_CONTRIBUTIONS",
+    });
+    expect(state.sharedStatement).toBe(
+      "I built the parser.\nSecond line, 你好",
+    );
+
+    state = guidedOnboardingReducer(state, {
+      type: "APPLY_DEFAULT_OWNER_STATEMENT",
+      statement: state.sharedStatement,
+    });
+    expect(state.sharedStatement).toBe(
+      "I built the parser.\nSecond line, 你好",
+    );
+
+    const resumed = parseGuidedOnboarding(serializeGuidedOnboarding(state));
+    expect(resumed?.sharedStatement).toBe(
+      "I built the parser.\nSecond line, 你好",
+    );
+    expect(
+      guidedOnboardingReducer(resumed!, { type: "RESET" }).sharedStatement,
+    ).toBe("");
+  });
+
+  it("resumes a saved record that predates the shared statement as empty", () => {
+    const saved = JSON.parse(serializeGuidedOnboarding(selectedState()));
+    delete saved.sharedStatement;
+    expect(parseGuidedOnboarding(JSON.stringify(saved))?.sharedStatement).toBe(
+      "",
+    );
+    saved.sharedStatement = 7;
+    expect(parseGuidedOnboarding(JSON.stringify(saved))?.sharedStatement).toBe(
+      "",
+    );
+  });
+
   it("lists only projects with a statement and no proposal or confirmation for generate-all", () => {
     const other: RepositoryMetadata = {
       ...metadata,

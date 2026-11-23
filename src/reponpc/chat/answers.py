@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
-from json import JSONDecodeError
+from json import JSONDecodeError, loads
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -26,6 +26,18 @@ _SOURCE_ID_RE = re.compile(r"S[1-9][0-9]*")
 _LINK_RE = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 _URL_RE = re.compile(r"(?i)(?:https?|ftp|file|javascript):\S+|(?:www\.)\S+")
 _HTML_RE = re.compile(r"<[^>]*>")
+_LINE_BREAK_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+# Consume complete quoted values before the closing delimiter. Do not
+# backtrack through untrusted attribute text when a tag is incomplete.
+_ANSWER_TAG_RE = re.compile(
+    r"""</?(?P<name>[a-z][a-z0-9_.:-]*+)"""
+    r"""(?P<attributes>[\s/]++(?=[^\s/<>])(?:"[^"]*"|'[^']*'|[^<>])*+)?\s*/?>""",
+    re.IGNORECASE,
+)
+_UNSAFE_ANSWER_TAGS = frozenset(
+    {"script", "style", "iframe", "object", "embed", "img", "a", "svg", "form"}
+)
+_SCRIPT_URL_RE = re.compile(r"javascript:", re.IGNORECASE)
 _NO_MATCH = {language.tag: visitor_message(language.tag, "no_match") for language in LANGUAGES}
 _NO_MATCH_WITHOUT_SUGGESTIONS = {
     language.tag: visitor_message(language.tag, "no_match_without_suggestions")
@@ -93,6 +105,7 @@ class AnswerDiagnostic(StrEnum):
     MARKUP_HTML = "model_authored_markup.html"
     MARKUP_LINK = "model_authored_markup.link"
     MARKUP_SOURCE_MARKER = "model_authored_markup.source_marker"
+    LANGUAGE_FALLBACK = "language_fallback"
     UNEXPECTED_VALUE = "validation_unexpected.value"
     UNEXPECTED_TYPE = "validation_unexpected.type"
     UNEXPECTED_ATTRIBUTE = "validation_unexpected.attribute"
@@ -165,6 +178,7 @@ class AnswerEnvelope(BaseModel):
 
     segments: tuple[AnswerSegment, ...] = Field(max_length=16)
     insufficient_evidence: bool = Field(strict=True)
+    answer_language: object = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +207,15 @@ class ValidatedAnswer:
     discarded_segments: tuple[tuple[int, tuple[str, ...]], ...] = ()
     no_match_reason: NoMatchReason | None = None
     diagnostic_codes: tuple[AnswerDiagnostic, ...] = ()
+    answer_language: Locale = "en"
+
+
+def resolve_answer_language(
+    value: object, page_locale: Locale, site_locales: Sequence[str]
+) -> tuple[Locale, tuple[AnswerDiagnostic, ...]]:
+    if isinstance(value, str) and value in site_locales:
+        return value, ()
+    return page_locale, (AnswerDiagnostic.LANGUAGE_FALLBACK,)
 
 
 def validate_v2_answer(
@@ -209,14 +232,16 @@ def validate_v2_answer(
     """Validate the complete v2 provider output before public delivery."""
 
     suggestions = _safe_suggestions(suggested_questions)
+    language_diagnostics: tuple[AnswerDiagnostic, ...] = ()
     try:
         for tag in _policy_locales(locale, site_locales):
             _load_locale_policy(tag)
-        envelope = (
-            AnswerEnvelope.model_validate_json(raw)
-            if isinstance(raw, str)
-            else AnswerEnvelope.model_validate(raw)
-        )
+        payload = loads(raw) if isinstance(raw, str) else raw
+        if isinstance(payload, dict):
+            locale, language_diagnostics = resolve_answer_language(
+                payload.get("answer_language"), locale, site_locales
+            )
+        envelope = AnswerEnvelope.model_validate(payload)
         multi_project = len(project_slugs) > 1
         for segment in envelope.segments:
             if (segment.repository_slugs is not None) != multi_project:
@@ -232,7 +257,7 @@ def validate_v2_answer(
                 raise _EnvelopeIntegrityError(
                     "ENVELOPE_SCHEMA_INVALID", AnswerDiagnostic.SLUGS_NOT_SELECTED
                 )
-        return _validate_v2_envelope(
+        validated = _validate_v2_envelope(
             envelope,
             selected_evidence,
             locale,
@@ -241,12 +266,15 @@ def validate_v2_answer(
             suggested_questions=suggestions,
             site_locales=site_locales,
         )
+        return replace(
+            validated, diagnostic_codes=(*validated.diagnostic_codes, *language_diagnostics)
+        )
     except ValidationError as exc:
         return no_match_answer(
             locale,
             suggestions,
             reason="ENVELOPE_SCHEMA_INVALID",
-            diagnostic_codes=_schema_diagnostics(exc),
+            diagnostic_codes=(*_schema_diagnostics(exc), *language_diagnostics),
         )
     except JSONDecodeError:
         return no_match_answer(
@@ -260,7 +288,10 @@ def validate_v2_answer(
             locale,
             suggestions,
             reason=exc.reason,
-            diagnostic_codes=(exc.diagnostic,) if exc.diagnostic is not None else (),
+            diagnostic_codes=(
+                *((exc.diagnostic,) if exc.diagnostic is not None else ()),
+                *language_diagnostics,
+            ),
         )
     except (ValueError, TypeError, AttributeError, KeyError) as exc:
         diagnostic = (
@@ -276,7 +307,7 @@ def validate_v2_answer(
             locale,
             suggestions,
             reason="VALIDATION_UNEXPECTED",
-            diagnostic_codes=(diagnostic,),
+            diagnostic_codes=(diagnostic, *language_diagnostics),
         )
 
 
@@ -300,14 +331,6 @@ def _validate_v2_envelope(
         raise _EnvelopeIntegrityError("SELECTED_MAP_INVALID")
 
     for segment in envelope.segments:
-        for pattern, diagnostic in (
-            (_URL_RE, AnswerDiagnostic.MARKUP_URL),
-            (_HTML_RE, AnswerDiagnostic.MARKUP_HTML),
-            (_LINK_RE, AnswerDiagnostic.MARKUP_LINK),
-            (_SOURCE_MARKER_RE, AnswerDiagnostic.MARKUP_SOURCE_MARKER),
-        ):
-            if pattern.search(segment.text):
-                raise _EnvelopeIntegrityError("MODEL_AUTHORED_MARKUP", diagnostic)
         for source_id in segment.source_ids:
             if not _SOURCE_ID_RE.fullmatch(source_id):
                 raise _EnvelopeIntegrityError(
@@ -327,17 +350,23 @@ def _validate_v2_envelope(
     identity_terms = _identity_terms(owner_name, owner_aliases)
     retained: list[tuple[int, str, str, tuple[str, ...]]] = []
     discarded_reason_codes: list[str] = []
+    markup_diagnostics: list[AnswerDiagnostic] = []
     discarded_segments: list[tuple[int, tuple[str, ...]]] = []
     for segment_index, segment in enumerate(envelope.segments):
         source_ids = segment.source_ids
         evidence = tuple(selected[source_id] for source_id in source_ids)
-        person_reference = _contains_person_reference(
-            segment.text, locale, identity_terms, site_locales
-        )
+        text = _LINE_BREAK_RE.sub("\n", segment.text)
+        markup = _segment_markup(text)
+        if markup is not None:
+            discarded_segments.append((segment_index, (markup.value,)))
+            if markup not in markup_diagnostics:
+                markup_diagnostics.append(markup)
+                discarded_reason_codes.append(markup.value)
+            continue
+        person_reference = _contains_person_reference(text, locale, identity_terms, site_locales)
         kind: str = segment.kind
         if segment.kind in {"project", "inference"} and person_reference:
             kind = "person"
-        text = segment.text
         reasons = _segment_drop_reasons(kind, text, evidence, safe_owner=safe_owner)
         if segment.repository_slugs is not None and set(segment.repository_slugs) != {
             item.repository_slug for item in evidence if item.evidence_class != "OWNER_ASSERTION"
@@ -364,9 +393,10 @@ def _validate_v2_envelope(
         return no_match_answer(
             locale,
             suggested_questions,
-            reason="ALL_SEGMENTS_DROPPED",
+            reason="MODEL_AUTHORED_MARKUP" if markup_diagnostics else "ALL_SEGMENTS_DROPPED",
             discarded_reason_codes=tuple(discarded_reason_codes),
             discarded_segments=tuple(discarded_segments),
+            diagnostic_codes=tuple(markup_diagnostics),
         )
 
     rendered: list[str] = []
@@ -384,7 +414,24 @@ def _validate_v2_envelope(
         suggested_questions,
         tuple(discarded_reason_codes),
         tuple(discarded_segments),
+        diagnostic_codes=tuple(markup_diagnostics),
+        answer_language=locale,
     )
+
+
+def _segment_markup(text: str) -> AnswerDiagnostic | None:
+    if _URL_RE.search(text) or _SCRIPT_URL_RE.search(text):
+        return AnswerDiagnostic.MARKUP_URL
+    if any(
+        tag["attributes"] or tag["name"].casefold() in _UNSAFE_ANSWER_TAGS
+        for tag in _ANSWER_TAG_RE.finditer(text)
+    ):
+        return AnswerDiagnostic.MARKUP_HTML
+    if _LINK_RE.search(text):
+        return AnswerDiagnostic.MARKUP_LINK
+    if _SOURCE_MARKER_RE.search(text):
+        return AnswerDiagnostic.MARKUP_SOURCE_MARKER
+    return None
 
 
 def _segment_drop_reasons(
@@ -395,6 +442,8 @@ def _segment_drop_reasons(
     safe_owner: str | None,
 ) -> tuple[str, ...]:
     reasons: list[str] = []
+    if not text.strip():
+        return ("INCOMPLETE_TRAILING_SEGMENT",)
     if any(item.evidence_class == "MODEL_INFERENCE" for item in evidence):
         reasons.append("MODEL_INFERENCE_SOURCE")
         return tuple(reasons)
@@ -503,6 +552,7 @@ def no_match_answer(
         discarded_segments,
         reason,
         diagnostic_codes,
+        locale,
     )
 
 
@@ -562,14 +612,18 @@ def _contains_person_reference(
 ) -> bool:
     if _OWNER_PLACEHOLDER in text:
         return True
-    policies = tuple(_load_locale_policy(item) for item in _policy_locales(locale, site_locales))
-    exclusions = tuple(exclusion for policy in policies for exclusion in policy.exclusions)
+    terms, exclusions = _person_reference_policy(locale, identities, site_locales)
     searchable = _without_exclusions(text, exclusions)
-    return any(_term_present(searchable, identity) for identity in identities) or any(
-        _term_present(searchable, reference)
-        for policy in policies
-        for reference in policy.references
-    )
+    return any(_term_present(searchable, term) for term in terms)
+
+
+def _person_reference_policy(
+    locale: Locale, identities: tuple[str, ...], site_locales: Sequence[str]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    policies = tuple(_load_locale_policy(item) for item in _policy_locales(locale, site_locales))
+    terms = (*identities, *(term for policy in policies for term in policy.references))
+    exclusions = tuple(term for policy in policies for term in policy.exclusions)
+    return terms, exclusions
 
 
 def _policy_locales(locale: Locale, site_locales: Sequence[str]) -> tuple[Locale, ...]:

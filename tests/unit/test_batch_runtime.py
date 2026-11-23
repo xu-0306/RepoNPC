@@ -326,6 +326,8 @@ def test_effective_current_policy_matches_snapshot_and_retry_transaction(tmp_pat
     current = store.get_batch(batch.batch_id, maximum_generation_attempts=3)
     assert frozen.items[0].retryable is False
     assert current.items[0].retryable is True
+    assert current.items[0].reanalyzable is False
+    assert current.items[0].retry_blocker is None
     assert current.maximum_generation_attempts == 1
     assert current.recovery_maximum_generation_attempts == 3
 
@@ -394,6 +396,9 @@ def test_terminal_elapsed_time_freezes_and_blocks_same_round_retry(tmp_path) -> 
     assert claimed is not None
     store.advance_item(claimed, state="fetching_source")
     clock.advance(seconds=12)
+    with pytest.raises(BatchRuntimeError) as exhausted:
+        store.advance_item(claimed, state="filtering")
+    assert exhausted.value.code == "ANALYSIS_TIMEOUT"
     store.fail_item(claimed, code="ANALYSIS_TIMEOUT")
 
     terminal = store.get_batch(batch.batch_id)
@@ -628,7 +633,8 @@ def test_explicit_retry_can_adopt_the_current_larger_execution_policy(tmp_path) 
     assert reclaimed.execution_budget_seconds == 1800
 
 
-def test_execution_elapsed_and_remaining_budget_survive_restart(tmp_path) -> None:
+@pytest.mark.parametrize("clock_shift_days", [9, -9])
+def test_execution_elapsed_and_remaining_budget_survive_restart(tmp_path, clock_shift_days) -> None:
     clock = Clock()
     database = RuntimeDatabase(tmp_path)
     database.initialize()
@@ -637,7 +643,11 @@ def test_execution_elapsed_and_remaining_budget_survive_restart(tmp_path) -> Non
     claimed = store.claim_next_item(batch.batch_id)
     assert claimed is not None
 
-    clock.advance(seconds=37)
+    clock.advance(seconds=17)
+    store.advance_item(claimed, state="indexing")
+    clock.advance(seconds=30)
+    store.exclude_item_wait(claimed, seconds=10)
+    clock.advance(days=clock_shift_days)
     restarted = BatchRuntimeStore(database, now=clock)
     restarted.recover_after_restart()
     resumed = restarted.claim_next_item(batch.batch_id)
@@ -903,3 +913,84 @@ def test_anonymous_resolution_cache_survives_restart_and_expires(tmp_path) -> No
             "SELECT COUNT(*) FROM github_public_resolution_cache"
         ).fetchone()
     assert remaining is not None and remaining[0] == 0
+
+
+@pytest.mark.parametrize("latest_succeeds", [True, False])
+def test_latest_terminal_attempt_supersedes_history_across_selection_changes(
+    tmp_path, latest_succeeds
+) -> None:
+    clock = Clock()
+    store = _store(tmp_path, clock)
+    old_request = _request(key="old")
+    other = replace(old_request.items[0], slug="octocat/other")
+    old, _ = store.create_batch(replace(old_request, items=(*old_request.items, other)))
+    for _ in old.items:
+        claimed = store.claim_next_item(old.batch_id)
+        assert claimed is not None
+        store.fail_item(claimed, code="PROVIDER_ERROR")
+
+    clock.advance(seconds=1)
+    new_request = _request(key="new", selection="different")
+    newer, _ = store.create_batch(
+        replace(
+            new_request,
+            items=(replace(new_request.items[0], commit_sha="b" * 40, include=()),),
+        )
+    )
+    claimed = store.claim_next_item(newer.batch_id)
+    assert claimed is not None
+    if latest_succeeds:
+        store.complete_item(claimed, result={"ok": True})
+    else:
+        store.fail_item(claimed, code="PROVIDER_ERROR")
+    old_items = store.get_batch(old.batch_id).items
+    assert old_items[0].state == "failed"
+    assert old_items[0].superseded_at == clock.value.isoformat().replace("+00:00", "Z")
+    assert not old_items[0].retryable and not old_items[0].reanalyzable
+    assert old_items[1].retryable
+    recovered, _ = store.active_or_recoverable_batch()
+    assert recovered.batch_id == (old.batch_id if latest_succeeds else newer.batch_id)
+    assert {item.item_id for item in store.latest_items()} == {
+        claimed.item_id,
+        old_items[1].item_id,
+    }
+    with pytest.raises(BatchRuntimeError) as blocked:
+        store.retry_items(old.batch_id, item_id=old_items[0].item_id)
+    assert blocked.value.code == "ANALYSIS_RETRY_NOT_AVAILABLE"
+    assert store.dismiss_old_batches() == 0
+
+    if latest_succeeds:
+        clock.advance(days=1, seconds=1)
+        store.cleanup_expired()
+        assert store.get_batch(old.batch_id).items[0].superseded_at is not None
+        assert store.active_or_recoverable_batch()[0].items[1].retryable
+
+
+def test_startup_and_manual_cleanup_preserve_newest_attempt_and_active_batch(tmp_path) -> None:
+    clock = Clock()
+    store = _store(tmp_path, clock)
+    older = _failed_batch(store, _request(key="older"))
+    newer = _failed_batch(store, _request(key="newer"))
+    # Simulate terminal records written before the upgrade.
+    database = RuntimeDatabase(tmp_path)
+    with database.connection() as connection:
+        connection.execute("DELETE FROM analysis_batch_events WHERE event_type = 'item_superseded'")
+        connection.execute(
+            "UPDATE analysis_batches SET expires_at = ? WHERE batch_id = ?",
+            (newer.expires_at, older.batch_id),
+        )
+    active, _ = store.create_batch(_request(key="active", slug="octocat/other"))
+    restarted = BatchRuntimeStore(database, now=clock)
+    restarted.cleanup_expired()
+    assert restarted.get_batch(older.batch_id).items[0].superseded_at is not None
+    assert restarted.get_batch(newer.batch_id).expires_at == newer.expires_at
+    assert restarted.dismiss_old_batches() == 1
+    assert restarted.dismiss_old_batches() == 0
+    assert restarted.active_or_recoverable_batch()[0].batch_id == active.batch_id
+    clock.advance(hours=24)
+    restarted.cleanup_expired()
+    with pytest.raises(BatchRuntimeError) as gone:
+        restarted.get_batch(older.batch_id)
+    assert gone.value.code == "NOT_FOUND"
+    assert restarted.get_batch(newer.batch_id).items[0].retryable
+    assert restarted.get_batch(active.batch_id).state == "queued"

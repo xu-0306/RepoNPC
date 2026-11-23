@@ -329,7 +329,10 @@ describe("AdminWorkspace", () => {
     expect(advanced).not.toContain('id="guided-fixture"');
     expect(advanced).not.toContain('id="character-fixture"');
     expect(advanced).toContain('id="admin-config-draft"');
-    expect(advanced).toContain("Advanced: edit raw YAML");
+    expect(advanced).toMatch(
+      /<button[^>]*aria-pressed="true"[^>]*>Advanced:[^<]+<\/button>/,
+    );
+    expect(advanced).not.toContain("edit raw YAML");
   });
 
   it("shows only the guided error surface while guided mode is active", () => {

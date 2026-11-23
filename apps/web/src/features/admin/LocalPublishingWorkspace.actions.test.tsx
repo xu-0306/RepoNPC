@@ -4,6 +4,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalPublishingWorkspace } from "./LocalPublishingWorkspace";
 import { CoverageFaqPanel } from "./CoverageFaqPanel";
@@ -806,7 +807,7 @@ const publicationErrors = [
   ["EMBEDDING_REINDEX_CANCELLED", "重新開始", "start again"],
   ["EMBEDDING_REINDEX_TIMEOUT", "電腦資源", "computer resources"],
   ["PORTFOLIO_PREPARE_FAILED", "維護", "Maintenance"],
-  ["EMBEDDING_REINDEX_FAILED", "維護", "Maintenance"],
+  ["EMBEDDING_REINDEX_FAILED", "準備 NPC", "Prepare NPC"],
   ["SERVICE_NOT_READY", "維護", "Maintenance"],
   ["REQUEST_FAILED", "網路連線", "network connection"],
   ["untrusted-runtime-canary", "無法確認原因", "cause is unknown"],
@@ -1037,5 +1038,49 @@ it.each(["zh-TW", "en"] as const)(
       zh ? "訪客內容尚未變更" : "Visitor content has not changed",
     );
     expect(notice).not.toMatch(/試用|trial|正式模式|production mode/i);
+  },
+);
+
+it.each([false, true])(
+  "explains optional missing descriptions with timing available=%s",
+  (measured) => {
+    const view = workspace("en", vi.fn() as <T>() => Promise<T>);
+    hooks.values[1] = {
+      state: "ready",
+      index_ready: true,
+      description_progress: {
+        state: "done",
+        missing: 30,
+        done_batches: 2,
+        total_batches: 2,
+      },
+      activity: measured
+        ? [
+            {
+              seq: 1,
+              stage: "describe_batch",
+              at: "2026-11-22T01:00:00Z",
+              done: 1,
+            },
+            {
+              seq: 2,
+              stage: "describe_done",
+              at: "2026-11-22T01:02:00Z",
+              done: 1,
+              described: 10,
+            },
+          ]
+        : [],
+    };
+    const message = view.render().find((node) => "minutes" in node.props);
+    expect(message).toBeDefined();
+    const html = renderToStaticMarkup(message!);
+    expect(html).toContain(
+      "Answers still work, but finding the right code may be less precise.",
+    );
+    expect(html).toContain("Publishing again is optional.");
+    expect(html).toContain(
+      measured ? "about 6 min." : "about as long as the first run.",
+    );
   },
 );

@@ -58,6 +58,8 @@ const COPY = {
   "zh-TW": {
     heading: "工作區狀態",
     progress: "設定進度",
+    aiProgress: "AI 輔助設定進度",
+    manualProgress: "手動設定進度",
     projects: "已選專案",
     chat: "分析與回答模型",
     embedding: "資料查找模型",
@@ -78,6 +80,8 @@ const COPY = {
   en: {
     heading: "Workspace status",
     progress: "Setup progress",
+    aiProgress: "AI-assisted setup progress",
+    manualProgress: "Manual setup progress",
     projects: "Selected projects",
     chat: "Analysis and chat",
     embedding: "Content finder",
@@ -112,6 +116,7 @@ export function AdminStatusCards({ locale, state, status }: Props) {
     <details className="admin-status-overview">
       <summary>
         {copy.heading} · {copy.projectCount(selected)} ·{" "}
+        {state.route === "manual" ? copy.manualProgress : copy.aiProgress} ·{" "}
         {copy.completed(progress.completed, progress.total)}
       </summary>
       <section

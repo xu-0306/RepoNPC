@@ -20,6 +20,7 @@ from typing import Final
 
 from reponpc.config.models import PublicConfig
 from reponpc.domain.evidence import EvidenceClass, EvidenceRecord, normalize_content
+from reponpc.indexing.build_files import BuildFileError, BuildStep, replace_or_unlink
 from reponpc.indexing.exclusions import (
     ExclusionPolicy,
     SourceMetadata,
@@ -56,6 +57,9 @@ _SECRET_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
     re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bASIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{50,}\b"),
+    re.compile(r"\bnpm_[A-Za-z0-9]{36}\b"),
 )
 _DOCUMENT_SUFFIXES: Final[frozenset[str]] = frozenset({".md", ".markdown", ".rst", ".txt"})
 
@@ -71,8 +75,9 @@ def _embedding_batch_size(dimension: int) -> int:
 class IndexBuildError(RuntimeError):
     """A safe build failure whose code is suitable for logs/status only."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, *, step: BuildStep | None = None) -> None:
         self.code = code
+        self.step = step
         super().__init__("index build failed")
 
 
@@ -234,8 +239,11 @@ class IndexDatabaseBuilder:
             raise IndexBuildError("index_filename_invalid")
         if output_path.resolve(strict=False).name.casefold() != "index.sqlite":
             raise IndexBuildError("index_filename_invalid")
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        temporary_path = self._temporary_database_path(output_path)
+        try:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary_path = self._temporary_database_path(output_path)
+        except OSError as exc:
+            raise IndexBuildError("index_build_failed", step="write_temp") from exc
         try:
             result = self._build_temporary(
                 config=config,
@@ -244,7 +252,7 @@ class IndexDatabaseBuilder:
                 database_path=temporary_path,
             )
             self._check_stopped()
-            os.replace(temporary_path, output_path)
+            replace_or_unlink(lambda: os.replace(temporary_path, output_path), "replace_index")
             return IndexBuildResult(
                 database_path=output_path,
                 embedding=result.embedding,
@@ -259,7 +267,7 @@ class IndexDatabaseBuilder:
             raise IndexBuildError("index_build_failed") from exc
         finally:
             # Provider failures and cancellation also leave no partial index.
-            temporary_path.unlink(missing_ok=True)
+            replace_or_unlink(lambda: temporary_path.unlink(missing_ok=True), "remove_temp")
 
     def _build_temporary(
         self,
@@ -269,7 +277,10 @@ class IndexDatabaseBuilder:
         snapshots: tuple[ResolvedRepository, ...],
         database_path: Path,
     ) -> IndexBuildResult:
-        connection = sqlite3.connect(database_path)
+        try:
+            connection = sqlite3.connect(database_path)
+        except sqlite3.Error as exc:
+            raise BuildFileError("open_index") from exc
         try:
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("PRAGMA journal_mode = DELETE")
@@ -329,7 +340,10 @@ class IndexDatabaseBuilder:
         except (sqlite3.Error, ValueError) as exc:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
-            raise IndexBuildError("index_database_write_failed") from exc
+            raise IndexBuildError(
+                "index_database_write_failed",
+                step="write_temp" if isinstance(exc, sqlite3.Error) else None,
+            ) from exc
         finally:
             connection.close()
 

@@ -29,6 +29,7 @@ from reponpc.config.models import (
     ConfigValidationError,
     PublicConfig,
     parse_public_config_bytes,
+    upgrade_legacy_include,
 )
 
 __all__ = [
@@ -106,6 +107,22 @@ def _parse_public_content(content: str) -> tuple[PublicConfig, bytes]:
         _raise("CONFIG_INVALID")
 
     return config, raw
+
+
+def _upgrade_default_includes(content: str, config: PublicConfig) -> str:
+    upgraded = {
+        index: include
+        for index, repository in enumerate(config.repositories)
+        if (include := upgrade_legacy_include(repository.include)) != repository.include
+    }
+    if not upgraded:
+        return content
+    values = yaml.safe_load(content)
+    for index, include in upgraded.items():
+        values["repositories"][index]["include"] = list(include)
+    rewritten = yaml.safe_dump(values, allow_unicode=True, sort_keys=False)
+    _parse_public_content(rewritten)
+    return rewritten
 
 
 def _canonicalize_sprite(sprite_base64: str) -> bytes:
@@ -405,6 +422,15 @@ class LocalPortfolioStore:
         except OSError:
             _raise("PORTFOLIO_CORRUPT")
 
+    def upgrade_for_publication(self, draft: LocalPortfolioDraft) -> LocalPortfolioDraft:
+        config, _ = _parse_public_content(draft.content)
+        content = _upgrade_default_includes(draft.content, config)
+        if content == draft.content:
+            return draft
+        return self.save(
+            content=content, sprite_base64=draft.sprite_base64, expected_revision=draft.revision
+        )
+
     def save(
         self,
         *,
@@ -419,7 +445,8 @@ class LocalPortfolioStore:
 
         # Validation occurs before acquiring the mutation lock.  The current
         # revision is still checked while locked immediately before replace.
-        _, sprite = _validate_draft_values(content, sprite_base64)
+        config, sprite = _validate_draft_values(content, sprite_base64)
+        content = _upgrade_default_includes(content, config)
         draft = _draft_from_validated(content, sprite)
 
         with _PORTFOLIO_LOCK:

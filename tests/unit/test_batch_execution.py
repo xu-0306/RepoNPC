@@ -280,7 +280,13 @@ def test_validated_result_cache_keeps_source_locations_but_no_repository_text(tm
     cached = store.claim_next_item(second.batch_id)
     assert cached is not None
     cached_result = runner(cached, lambda: False)
+    store.complete_item(cached, result=cached_result)
+    cached_snapshot = store.get_batch(second.batch_id).items[0]
 
+    assert cached_snapshot.cache_reused is True
+    assert cached_snapshot.cached_result_at is not None
+    assert cached_snapshot.generation_attempt_count == 0
+    assert store.get_batch(first.batch_id).items[0].cache_reused is False
     assert source.calls == onboarding.calls == 1
     assert cached_result["facts"] == result["facts"] == [_FACT]
     assert cached_result["inferences"] == result["inferences"]

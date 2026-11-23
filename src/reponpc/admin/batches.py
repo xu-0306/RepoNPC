@@ -32,6 +32,7 @@ from reponpc.admin.batch_resolver import (
 from reponpc.admin.batch_runtime import (
     BatchCreateRequest,
     BatchItemInput,
+    BatchItemSnapshot,
     BatchRuntimeError,
     BatchRuntimeStore,
     BatchSnapshot,
@@ -241,6 +242,7 @@ class AnalysisBatchService:
         plan_id: str,
         selections: Sequence[RepositorySelection],
         idempotency_key: str,
+        project_only: bool = False,
     ) -> tuple[BatchSnapshot, bool]:
         """Create a persisted batch from an unexpired exact-selection plan."""
 
@@ -313,6 +315,7 @@ class AnalysisBatchService:
                 selection_hash=plan.selection_hash,
                 idempotency_key=idempotency_key,
                 items=tuple(items),
+                project_only=project_only,
                 maximum_generation_attempts=plan.maximum_generation_attempts,
                 execution_budget_seconds=self._analysis_timeout_seconds,
                 analysis_model_pair=(
@@ -338,6 +341,15 @@ class AnalysisBatchService:
             maximum_generation_attempts=self._analysis_generation_attempts,
         )
 
+    def latest_items(
+        self,
+    ) -> tuple[tuple[BatchItemSnapshot, ...], tuple[BatchItemInput, ...], bool]:
+        selection, active = self._store.resume_selection()
+        return self._store.latest_items(), selection, active
+
+    def dismiss_old_batches(self) -> int:
+        return self._store.dismiss_old_batches()
+
     def dismiss(self, batch_id: str) -> None:
         self._store.dismiss_batch(
             batch_id,
@@ -355,10 +367,11 @@ class AnalysisBatchService:
     def events(self, batch_id: str, *, after_event_id: int | None):
         return self._store.events_after(batch_id, after_event_id=after_event_id)
 
-    def action(self, batch_id: str, *, action: str) -> BatchSnapshot:
+    def action(self, batch_id: str, *, action: str, item_id: str | None = None) -> BatchSnapshot:
         if action == "retry":
             snapshot = self._store.retry_items(
                 batch_id,
+                item_id=item_id,
                 execution_budget_seconds=self._analysis_timeout_seconds,
                 maximum_generation_attempts=self._analysis_generation_attempts,
             )
@@ -473,6 +486,7 @@ class AnalysisBatchService:
             plan_id=plan.plan_id,
             selections=(selection,),
             idempotency_key=secrets.token_urlsafe(24),
+            project_only=True,
         )
         deadline = time.monotonic() + effective_timeout
         while time.monotonic() < deadline:

@@ -397,7 +397,12 @@ def test_chat_service_uses_registry_language_and_rejects_disabled_before_generat
         answer = service.answer_for_review(message="Python API", locale=tag)
         assert answer.locale == tag
         assert not answer.insufficient_evidence
-        assert f"Respond in {english_name(tag)}." in chat.messages[0].content
+        assert answer.answer_language == tag
+        assert f"use the page language, {english_name(tag)} ({tag})" in chat.messages[0].content
+        assert "language of the visitor's latest message" in chat.messages[0].content
+        assert all(
+            f"{english_name(enabled)} ({enabled})" in chat.messages[0].content for enabled in tags
+        )
     assert set(loaded) == {*tags, "en"}
     calls = chat.calls
     for tag in (*[language.tag for language in LANGUAGES if language.tag not in tags], "unknown"):

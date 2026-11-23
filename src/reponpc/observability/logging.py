@@ -11,7 +11,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, get_args
+
+from reponpc.indexing.build_files import BuildStep
 
 MAX_TEXT_LENGTH: Final = 160
 MAX_RANKS: Final = 20
@@ -63,6 +65,9 @@ CHAT_STREAM_FAILURE_KINDS: Final = frozenset(
         "response_finish_reason",
         "response_usage",
         "response_request_id",
+        "empty_stream",
+        "unknown_item_without_message",
+        "tool_call_blocked",
         "chat_deadline_exceeded",
         "cancelled",
         "bundle_not_ready",
@@ -191,6 +196,21 @@ def _safe_event_name(value: object) -> str:
 def _sanitize_fields(fields: Mapping[str, Any], *, event: str) -> dict[str, Any]:
     """Return only the finite allowlisted diagnostics safe for structured logs."""
 
+    if event == "embedding.reindex.failed":
+        reindex_fields = {"message": "Reindex failed"}
+        step = fields.get("step")
+        if isinstance(step, str) and step in get_args(BuildStep):
+            reindex_fields["step"] = step
+        for key in ("type", "code", "cause"):
+            value = fields.get(key)
+            if isinstance(value, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,79}", value):
+                reindex_fields[key] = value
+        location = fields.get("location")
+        if isinstance(location, str) and re.fullmatch(
+            r"(?:[A-Za-z0-9_]+\.py:[0-9]+;){0,3}[A-Za-z0-9_]+\.py:[0-9]+", location
+        ):
+            reindex_fields["location"] = location
+        return reindex_fields
     if event.startswith("passage.description."):
         # Descriptions and their provider/context metadata never cross this boundary.
         return {
@@ -199,6 +219,13 @@ def _sanitize_fields(fields: Mapping[str, Any], *, event: str) -> dict[str, Any]
             if event == "passage.description.progress"
             and (count := _safe_int(fields.get(name))) is not None
         }
+    if event == "chat.scope.declined":
+        scope = fields.get("scope")
+        return (
+            {"scope": scope}
+            if isinstance(scope, str) and scope in ("implementation", "unrelated")
+            else {}
+        )
     safe: dict[str, Any] = {}
     route = fields.get("route_template")
     contribution = event.startswith("admin.contribution.")

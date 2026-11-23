@@ -109,6 +109,7 @@ export interface VisitorPageProps {
   onRetryProfile: () => void;
   chatAvailable: boolean;
   offlineFaqAvailable?: boolean;
+  chatStatusLoading?: boolean;
   pending: boolean;
   onRecheckStatus: () => void;
   characterState: CharacterState;

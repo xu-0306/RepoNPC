@@ -107,10 +107,12 @@ def test_single_project_keeps_original_schema_and_validation():
 
 
 def test_project_scope_never_weakens_markup_or_unknown_source_checks():
-    for value in (
-        segment([PROJECTS[0]], ("S99",)),
-        segment([PROJECTS[0]], text="<script>doSomething()</script>"),
-    ):
-        result = validate(value, segment([PROJECTS[1]], ("S2",)))
-        assert result.citations == ()
-        assert result.no_match_reason in {"SOURCE_ID_UNKNOWN", "MODEL_AUTHORED_MARKUP"}
+    sibling = segment([PROJECTS[1]], ("S2",))
+    unknown = validate(segment([PROJECTS[0]], ("S99",)), sibling)
+    assert unknown.citations == ()
+    assert unknown.no_match_reason == "SOURCE_ID_UNKNOWN"
+    markup = validate(segment([PROJECTS[0]], text="<script>doSomething()</script>"), sibling)
+    assert [citation.id for citation in markup.citations] == ["S2"]
+    assert markup.no_match_reason is None
+    assert "doSomething" not in markup.answer_markdown
+    assert markup.discarded_segments == ((0, ("model_authored_markup.html",)),)

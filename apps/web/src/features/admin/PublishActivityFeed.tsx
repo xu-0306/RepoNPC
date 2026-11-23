@@ -66,10 +66,6 @@ function describeEntry(
   }
 }
 
-function projectName(entry: PublicationActivity) {
-  if (entry.stage === "repository" || entry.stage === "read") return entry.slug;
-}
-
 function fileList(entry: PublicationActivity) {
   const paths = entry.paths ?? [];
   if (paths.length)
@@ -121,7 +117,7 @@ export function PublishActivityFeed({
   if (!current) return null;
 
   const newestFirst = [...entries].reverse();
-  const project = newestFirst.find(projectName)?.slug;
+  const project = current.slug;
   const name = project && <code>{project}</code>;
   const latestSample = newestFirst.find((entry) => entry.text);
   const recent = entries.slice(-6, -1);
@@ -162,7 +158,7 @@ export function PublishActivityFeed({
     <ol className="publish-activity__steps" role="list">
       {steps.map((entry) => {
         const { prefix, action, suffix } = describeEntry(copy.activity, entry);
-        const detail = [projectName(entry), fileList(entry)]
+        const detail = [entry.slug, fileList(entry)]
           .filter(Boolean)
           .join(" · ");
         const line = (

@@ -83,7 +83,7 @@ The provider returns this envelope instead of a free `answer_markdown`:
 | `project` | ≥1 `REPOSITORY_FACT` or repository metadata | Must not contain `{{owner}}` or an identity string. If the recall fallback detects a person reference, the segment is **reclassified** as `person` and revalidated. It is dropped only if that also fails. |
 | `inference` | ≥1 non-inference source | The existing cycle rule is kept. It is rendered with the existing inference label. |
 
-Envelope-level failures still reject the whole answer and produce the no-match reply (§1.8). These are invalid JSON or schema, model-authored URLs or HTML, unknown or unselected source IDs, and inference cycles. These are security or integrity failures, not content gaps. ADR-066 (owner-approved 2026-10-19) displays them as temporary rather than no_content; the complete event publishes only the coarse kind, never a reason code.
+Envelope-level failures still reject the whole answer and produce the no-match reply (§1.8). These are invalid JSON or schema, unknown or unselected source IDs, and inference cycles. ADR-111 drops segments with forbidden markup and retains grounded siblings. These are security or integrity failures, not content gaps. ADR-066 (owner-approved 2026-10-19) displays them as temporary rather than no_content; the complete event publishes only the coarse kind, never a reason code.
 
 ### 1.5 Recall fallback (non-authoritative)
 
@@ -652,7 +652,7 @@ The owner connects their own model. RepoNPC must never choose or switch provider
   - An invented number drops the segment.
   - Negative cases: 「其他功能」, 「開發工具」 and 「這個專案實作了…」 in `project` segments are **not** treated as person claims.
   - A project segment containing the owner's display name or alias is reclassified and validated.
-  - Envelope-level injection (URL, HTML, unknown ID) still rejects the whole answer.
+  - Unknown source IDs still reject the whole envelope. ADR-111 discards only the segment for forbidden URLs or HTML.
   - Zero valid segments produces the no-match reply with no provider retry call.
   - A person question with only code and participation evidence yields project + participation segments, contains no gap/"not explained" wording, and contains no personal-role assertion.
   - Dropped segments produce no visitor-facing note; reason codes appear only in the coverage report.

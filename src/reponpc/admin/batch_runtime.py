@@ -53,6 +53,37 @@ TERMINAL_BATCH_STATES: Final = frozenset(
 )
 
 
+_ITEM_SNAPSHOT_COLUMNS = """
+    SELECT item.*,
+           (item.successor_batch_id IS NOT NULL OR EXISTS(
+               SELECT 1 FROM analysis_batch_items AS successor
+               WHERE successor.source_item_id = item.item_id
+           )) AS has_successor,
+           (SELECT json_extract(event.payload_json, '$.superseded_at')
+            FROM analysis_batch_events AS event
+            WHERE event.batch_id = item.batch_id AND event.item_id = item.item_id
+              AND event.event_type = 'item_superseded'
+            ORDER BY event.event_id DESC LIMIT 1) AS superseded_at,
+           (SELECT json_extract(event.payload_json, '$.cached_result_at')
+            FROM analysis_batch_events AS event
+            WHERE item.state = 'complete' AND event.batch_id = item.batch_id
+              AND event.item_id = item.item_id AND event.event_type = 'item_cache_reused'
+              AND event.event_id > COALESCE((
+                  SELECT MAX(claim.event_id) FROM analysis_batch_events AS claim
+                  WHERE claim.batch_id = item.batch_id AND claim.item_id = item.item_id
+                    AND claim.event_type = 'item_stage'
+                    AND json_extract(claim.payload_json, '$.state') = 'resolving_commit'
+              ), 0)
+            ORDER BY event.event_id DESC LIMIT 1) AS cached_result_at,
+           (SELECT json_extract(event.payload_json, '$.state')
+            FROM analysis_batch_events AS event
+            WHERE item.state = 'complete' AND event.batch_id = item.batch_id
+              AND event.item_id = item.item_id
+              AND event.event_type IN ('item_stage', 'item_terminal')
+            ORDER BY event.event_id DESC LIMIT 1 OFFSET 1) AS last_stage
+"""
+
+
 class BatchRuntimeError(RuntimeError):
     """A stable, safe batch-state failure."""
 
@@ -253,6 +284,7 @@ class BatchCreateRequest:
     source_batch_id: str | None = None
     analysis_round: int = 1
     idempotency_request_hash: str | None = None
+    project_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,6 +307,9 @@ class BatchItemSnapshot:
     retryable: bool
     reanalyzable: bool
     retry_blocker: str | None
+    superseded_at: str | None
+    cached_result_at: str | None
+    cache_reused: bool
     error_code: str | None
     error_reason: str | None
     failure_stage: str | None
@@ -314,7 +349,8 @@ class BatchSnapshot:
             "failed": sum(item.state == "failed" for item in self.items),
             "cancelled": sum(item.state == "cancelled" for item in self.items),
             "needs_retry_confirmation": sum(
-                item.state == "needs_retry_confirmation" for item in self.items
+                item.state == "needs_retry_confirmation" and item.superseded_at is None
+                for item in self.items
             ),
             "terminal": terminal,
             "active": sum(item.state in ITEM_ACTIVE_STAGES for item in self.items),
@@ -352,6 +388,7 @@ class CacheEntry:
     derived_index_key: str
     metadata: dict[str, object]
     payload: dict[str, object]
+    created_at: str
 
 
 class SQLiteGitHubRateStateStore:
@@ -564,8 +601,8 @@ class BatchRuntimeStore:
                         raise BatchRuntimeError("ANALYSIS_REANALYZE_ITEM_INVALID")
                     placeholders = ",".join("?" for _ in source_ids)
                     source_rows = connection.execute(
-                        f"SELECT * FROM analysis_batch_items WHERE batch_id = ? "
-                        f"AND item_id IN ({placeholders})",
+                        f"{_ITEM_SNAPSHOT_COLUMNS} FROM analysis_batch_items AS item "
+                        f"WHERE item.batch_id = ? AND item.item_id IN ({placeholders})",
                         (request.source_batch_id, *source_ids),
                     ).fetchall()
                     source_by_id = {str(row["item_id"]): row for row in source_rows}
@@ -629,7 +666,8 @@ class BatchRuntimeStore:
                         connection.execute("COMMIT")
                         return self.get_batch(str(successor["batch_id"])), False
                     if any(
-                        _optional_text(row["successor_batch_id"]) is not None for row in source_rows
+                        row["superseded_at"] is not None or bool(row["has_successor"])
+                        for row in source_rows
                     ):
                         connection.execute("ROLLBACK")
                         raise BatchRuntimeError("ANALYSIS_SUCCESSOR_CONFLICT")
@@ -711,7 +749,11 @@ class BatchRuntimeStore:
                     batch_id=batch_id,
                     item_id=None,
                     event_type="batch_created",
-                    payload={"state": "queued", "items": len(item_rows)},
+                    payload={
+                        "state": "queued",
+                        "items": len(item_rows),
+                        **({"project_only": True} if request.project_only else {}),
+                    },
                     occurred_at=now,
                 )
                 connection.execute("COMMIT")
@@ -745,12 +787,8 @@ class BatchRuntimeStore:
                 rows = []
             else:
                 rows = connection.execute(
-                    """
-                    SELECT item.*,
-                           (item.successor_batch_id IS NOT NULL OR EXISTS(
-                             SELECT 1 FROM analysis_batch_items AS successor
-                             WHERE successor.source_item_id = item.item_id
-                           )) AS has_successor
+                    f"""
+                    {_ITEM_SNAPSHOT_COLUMNS}
                     FROM analysis_batch_items AS item
                     WHERE item.batch_id = ?
                     ORDER BY item.position
@@ -766,6 +804,81 @@ class BatchRuntimeStore:
             now=_timestamp(_utc(self._now())),
             execution_budget_seconds=execution_budget_seconds,
             maximum_generation_attempts=maximum_generation_attempts,
+        )
+
+    def latest_items(self) -> tuple[BatchItemSnapshot, ...]:
+        now = _timestamp(_utc(self._now()))
+        with self._database.connection() as connection:
+            connection.execute("BEGIN")
+            batches = connection.execute(
+                """
+                SELECT * FROM analysis_batches
+                WHERE owner_scope = 'singleton' AND (expires_at IS NULL OR expires_at > ?)
+                """,
+                (now,),
+            ).fetchall()
+            return tuple(
+                item
+                for batch in batches
+                for item in _snapshot(
+                    batch,
+                    connection.execute(
+                        f"""
+                        {_ITEM_SNAPSHOT_COLUMNS}
+                        FROM analysis_batch_items AS item
+                        WHERE item.batch_id = ?
+                          AND item.state IN (
+                              'complete', 'failed', 'cancelled', 'needs_retry_confirmation'
+                          )
+                        ORDER BY item.position
+                        """,
+                        (batch["batch_id"],),
+                    ).fetchall(),
+                    now=now,
+                ).items
+                if item.superseded_at is None
+            )
+
+    def resume_selection(self) -> tuple[tuple[BatchItemInput, ...], bool]:
+        now = _timestamp(_utc(self._now()))
+        with self._database.connection() as connection:
+            rows = connection.execute(
+                """
+                WITH RECURSIVE retained AS (
+                    SELECT batch_id, source_batch_id, completed_at
+                    FROM analysis_batches
+                    WHERE owner_scope = 'singleton' AND (expires_at IS NULL OR expires_at > ?)
+                ), ancestry(batch_id, source_batch_id) AS (
+                    SELECT batch_id, source_batch_id FROM retained
+                    UNION
+                    SELECT batch.batch_id, batch.source_batch_id
+                    FROM ancestry
+                    JOIN analysis_batches AS batch ON batch.batch_id = ancestry.source_batch_id
+                    WHERE batch.owner_scope = 'singleton'
+                )
+                SELECT item.*, EXISTS (
+                    SELECT 1 FROM retained WHERE completed_at IS NULL
+                ) AS selection_active
+                FROM analysis_batch_items AS item
+                WHERE item.batch_id = (
+                    SELECT batch.batch_id
+                    FROM ancestry
+                    JOIN analysis_batches AS batch ON batch.batch_id = ancestry.batch_id
+                    WHERE ancestry.source_batch_id IS NULL AND NOT EXISTS (
+                        SELECT 1 FROM analysis_batch_events AS event
+                        WHERE event.batch_id = batch.batch_id
+                          AND event.event_type = 'batch_created'
+                          AND json_extract(event.payload_json, '$.project_only') = 1
+                    )
+                    ORDER BY rtrim(batch.created_at, 'Z') DESC, batch.rowid DESC
+                    LIMIT 1
+                )
+                ORDER BY item.position
+                """,
+                (now,),
+            ).fetchall()
+        return tuple(_input_from_row(row) for row in rows), bool(
+            rows and rows[0]["selection_active"]
         )
 
     def active_batch(self) -> BatchSnapshot:
@@ -902,12 +1015,8 @@ class BatchRuntimeStore:
                     connection.execute("ROLLBACK")
                     raise BatchRuntimeError("ANALYSIS_RECOVERY_NOT_AVAILABLE")
                 rows = connection.execute(
-                    """
-                    SELECT item.*,
-                           (item.successor_batch_id IS NOT NULL OR EXISTS(
-                             SELECT 1 FROM analysis_batch_items AS successor
-                             WHERE successor.source_item_id = item.item_id
-                           )) AS has_successor
+                    f"""
+                    {_ITEM_SNAPSHOT_COLUMNS}
                     FROM analysis_batch_items AS item
                     WHERE item.batch_id = ?
                     ORDER BY item.position
@@ -1116,11 +1225,7 @@ class BatchRuntimeStore:
             placeholders = ",".join("?" for _ in requested)
             rows = connection.execute(
                 f"""
-                SELECT item.*,
-                       (item.successor_batch_id IS NOT NULL OR EXISTS(
-                         SELECT 1 FROM analysis_batch_items AS successor
-                         WHERE successor.source_item_id = item.item_id
-                       )) AS has_successor
+                {_ITEM_SNAPSHOT_COLUMNS}
                 FROM analysis_batch_items AS item
                 WHERE batch_id = ? AND item_id IN ({placeholders})
                 ORDER BY position
@@ -1147,6 +1252,7 @@ class BatchRuntimeStore:
                 or row["error_code"] == "EMPTY_REPOSITORY"
                 or retryable
                 or blocker == "SUCCESSOR_EXISTS"
+                or row["superseded_at"] is not None
             ):
                 raise BatchRuntimeError("ANALYSIS_REANALYZE_NOT_AVAILABLE")
             source = _input_from_row(row)
@@ -1220,6 +1326,8 @@ class BatchRuntimeStore:
                         occurred_at=now,
                     )
                 self._finish_batch_locked(connection, batch_id, now)
+                if target == "cancelling":
+                    self._retire_old_attempts_locked(connection, now)
                 connection.execute("COMMIT")
         except BatchRuntimeError:
             raise
@@ -1231,6 +1339,7 @@ class BatchRuntimeStore:
         self,
         batch_id: str,
         *,
+        item_id: str | None = None,
         execution_budget_seconds: int | None = None,
         maximum_generation_attempts: int | None = None,
     ) -> BatchSnapshot:
@@ -1253,6 +1362,28 @@ class BatchRuntimeStore:
                 if batch is None:
                     connection.execute("ROLLBACK")
                     raise BatchRuntimeError("NOT_FOUND")
+                if item_id is not None:
+                    scoped_item = connection.execute(
+                        "SELECT state FROM analysis_batch_items WHERE batch_id = ? AND item_id = ?",
+                        (batch_id, item_id),
+                    ).fetchone()
+                    if scoped_item is None:
+                        raise BatchRuntimeError("ANALYSIS_RETRY_NOT_AVAILABLE")
+                    replay = connection.execute(
+                        """
+                        SELECT 1 FROM analysis_batch_events
+                        WHERE batch_id = ? AND item_id = ? AND event_type = 'batch_retry'
+                        LIMIT 1
+                        """,
+                        (batch_id, item_id),
+                    ).fetchone()
+                    if (
+                        replay is not None
+                        and str(scoped_item["state"]) not in FAILED_ITEM_STATES
+                        and scoped_item["state"] not in {"cancelled", "waiting_reconnection"}
+                    ):
+                        connection.execute("COMMIT")
+                        return self.get_batch(batch_id)
                 if str(batch["state"]) not in {"failed", "completed_with_errors"}:
                     connection.execute("ROLLBACK")
                     raise BatchRuntimeError("ANALYSIS_RETRY_NOT_AVAILABLE")
@@ -1273,52 +1404,42 @@ class BatchRuntimeStore:
                     else maximum_generation_attempts
                 )
                 candidates = connection.execute(
-                    """
-                SELECT item.*,
-                           (item.successor_batch_id IS NOT NULL OR EXISTS(
-                             SELECT 1 FROM analysis_batch_items AS successor
-                             WHERE successor.source_item_id = item.item_id
-                           )) AS has_successor
+                    f"""
+                {_ITEM_SNAPSHOT_COLUMNS}
                     FROM analysis_batch_items AS item
-                    WHERE item.batch_id = ?
+                    WHERE item.batch_id = ? AND (? IS NULL OR item.item_id = ?)
                       AND item.state IN (
                         'needs_retry_confirmation', 'failed', 'waiting_reconnection'
                       )
                     """,
-                    (batch_id,),
+                    (batch_id, item_id, item_id),
                 ).fetchall()
-                changed = connection.execute(
+                eligible = [
+                    (execution_budget_seconds, now, row["item_id"])
+                    for row in candidates
+                    if _retry_eligibility(
+                        row,
+                        effective_attempts,
+                        execution_budget_seconds=execution_budget_seconds,
+                    )[0]
+                ]
+                changed = connection.executemany(
                     """
                     UPDATE analysis_batch_items
                     SET state = 'queued', error_code = NULL, error_reason = NULL,
-                        retry_at = NULL,
-                        lease_id = NULL, execution_started_at = NULL,
+                        retry_at = NULL, lease_id = NULL, execution_started_at = NULL,
                         failure_stage = NULL,
                         execution_budget_seconds = COALESCE(?, execution_budget_seconds),
                         updated_at = ?
-                    WHERE batch_id = ?
-                      AND state IN ('needs_retry_confirmation', 'failed', 'waiting_reconnection')
-                      AND COALESCE(error_code, '') <> 'EMPTY_REPOSITORY'
-                      AND generation_attempt_count < ?
-                      AND execution_elapsed_seconds < COALESCE(?, execution_budget_seconds)
-                      AND NOT EXISTS (
-                        SELECT 1 FROM analysis_batch_items AS successor
-                        WHERE successor.source_item_id = analysis_batch_items.item_id
-                      )
-                      AND successor_batch_id IS NULL
+                    WHERE item_id = ?
                     """,
-                    (
-                        execution_budget_seconds,
-                        now,
-                        batch_id,
-                        effective_attempts,
-                        execution_budget_seconds,
-                    ),
+                    eligible,
                 ).rowcount
                 if not changed:
                     connection.execute("ROLLBACK")
                     if any(bool(row["has_successor"]) for row in candidates):
                         raise BatchRuntimeError("ANALYSIS_SUCCESSOR_CONFLICT")
+                    candidates = [row for row in candidates if row["superseded_at"] is None]
                     if any(
                         int(row["generation_attempt_count"]) >= effective_attempts
                         for row in candidates
@@ -1354,7 +1475,7 @@ class BatchRuntimeStore:
                 self._event_locked(
                     connection,
                     batch_id=batch_id,
-                    item_id=None,
+                    item_id=item_id,
                     event_type="batch_retry",
                     payload={"items": int(changed), "state": "running"},
                     occurred_at=now,
@@ -1452,6 +1573,8 @@ class BatchRuntimeStore:
                 ).fetchone()
                 if row is None:
                     self._finish_batch_locked(connection, batch_id, now)
+                    if exhausted:
+                        self._retire_old_attempts_locked(connection, now)
                     connection.execute("COMMIT")
                     return None
                 changed = connection.execute(
@@ -1474,6 +1597,8 @@ class BatchRuntimeStore:
                     payload={"state": "resolving_commit"},
                     occurred_at=now,
                 )
+                if exhausted:
+                    self._retire_old_attempts_locked(connection, now)
                 connection.execute("COMMIT")
         except BatchRuntimeError:
             raise
@@ -1561,6 +1686,32 @@ class BatchRuntimeStore:
                 connection.execute("COMMIT")
         except BatchRuntimeError:
             raise
+        except sqlite3.Error as exc:
+            raise RuntimeDatabaseError("runtime_analysis_batch_failed") from exc
+
+    def record_cache_reuse(self, claimed: ClaimedBatchItem, *, cached_result_at: str) -> None:
+        now = _timestamp(_utc(self._now()))
+        try:
+            with self._database.connection() as connection:
+                changed = connection.execute(
+                    """
+                    INSERT INTO analysis_batch_events(
+                        batch_id, item_id, event_type, payload_json, occurred_at
+                    )
+                    SELECT batch_id, item_id, 'item_cache_reused', ?, ?
+                    FROM analysis_batch_items
+                    WHERE batch_id = ? AND item_id = ? AND lease_id = ?
+                    """,
+                    (
+                        _safe_json({"cached_result_at": cached_result_at}),
+                        now,
+                        claimed.batch_id,
+                        claimed.item_id,
+                        claimed.lease_id,
+                    ),
+                ).rowcount
+                if changed != 1:
+                    raise BatchRuntimeError("ANALYSIS_LEASE_LOST")
         except sqlite3.Error as exc:
             raise RuntimeDatabaseError("runtime_analysis_batch_failed") from exc
 
@@ -1659,8 +1810,8 @@ class BatchRuntimeStore:
                 connection.execute("BEGIN IMMEDIATE")
                 rows = connection.execute(
                     """
-                    SELECT item_id, batch_id, state, execution_started_at,
-                      execution_elapsed_seconds FROM analysis_batch_items
+                    SELECT item_id, batch_id, state, execution_started_at, updated_at
+                    FROM analysis_batch_items
                     WHERE lease_id IS NOT NULL OR state IN (
                       'resolving_commit', 'fetching_source', 'filtering', 'indexing',
                       'embedding', 'generating', 'validating', 'cleaning_up'
@@ -1670,7 +1821,9 @@ class BatchRuntimeStore:
                 affected_batches: set[str] = set()
                 for row in rows:
                     state = str(row["state"])
-                    elapsed = _elapsed_since(row["execution_started_at"], now)
+                    # A lease's updated_at is its last claim, stage, or
+                    # capacity-wait checkpoint. Restart time includes downtime.
+                    elapsed = _elapsed_since(row["execution_started_at"], str(row["updated_at"]))
                     batch_state = connection.execute(
                         "SELECT state FROM analysis_batches WHERE batch_id = ?",
                         (str(row["batch_id"]),),
@@ -1724,6 +1877,8 @@ class BatchRuntimeStore:
                     affected_batches.add(str(row["batch_id"]))
                 for affected_batch_id in affected_batches:
                     self._finish_batch_locked(connection, affected_batch_id, now)
+                if affected_batches:
+                    self._retire_old_attempts_locked(connection, now)
                 connection.execute("COMMIT")
         except sqlite3.Error as exc:
             raise RuntimeDatabaseError("runtime_analysis_batch_failed") from exc
@@ -1845,6 +2000,7 @@ class BatchRuntimeStore:
             derived_index_key=derived_index_key,
             metadata=metadata,
             payload=payload,
+            created_at=str(row["created_at"]),
         )
 
     def delete_cache(self, cache_key: str) -> None:
@@ -1858,20 +2014,138 @@ class BatchRuntimeStore:
         except sqlite3.Error as exc:
             raise RuntimeDatabaseError("runtime_analysis_cache_failed") from exc
 
+    @classmethod
+    def _retire_old_attempts_locked(cls, connection: sqlite3.Connection, now: str) -> None:
+        # Keep the replacement timestamp with the old attempt so a mixed batch
+        # cannot revive its failure after the newer batch expires.
+        connection.execute(
+            """
+            WITH attempts AS (
+                SELECT item.item_id, item.batch_id,
+                       FIRST_VALUE(item.item_id) OVER project AS latest_id,
+                       FIRST_VALUE(item.updated_at) OVER project AS latest_at
+                FROM analysis_batch_items AS item
+                JOIN analysis_batches AS batch ON batch.batch_id = item.batch_id
+                WHERE batch.owner_scope = 'singleton'
+                  AND item.state IN ('complete', 'failed', 'cancelled', 'needs_retry_confirmation')
+                WINDOW project AS (
+                    PARTITION BY lower(item.repository_slug)
+                    ORDER BY rtrim(item.updated_at, 'Z') DESC, item.rowid DESC
+                )
+            )
+            INSERT INTO analysis_batch_events(
+                batch_id, item_id, event_type, payload_json, occurred_at
+            )
+            SELECT batch_id, item_id, 'item_superseded',
+                   json_object('superseded_at', latest_at), ?
+            FROM attempts
+            WHERE item_id <> latest_id AND NOT EXISTS (
+                SELECT 1 FROM analysis_batch_events AS event
+                WHERE event.batch_id = attempts.batch_id AND event.item_id = attempts.item_id
+                  AND event.event_type = 'item_superseded'
+                  AND rtrim(json_extract(event.payload_json, '$.superseded_at'), 'Z')
+                      >= rtrim(latest_at, 'Z')
+            )
+            """,
+            (now,),
+        )
+        cls._shorten_expiry_locked(connection, now)
+
+    @staticmethod
+    def _shorten_expiry_locked(connection: sqlite3.Connection, now: str) -> None:
+        expiry = _timestamp(datetime.fromisoformat(now) + BATCH_TTL)
+        connection.execute(
+            """
+            UPDATE analysis_batches AS batch SET expires_at = ?
+            WHERE owner_scope = 'singleton'
+              AND state IN ('cancelled', 'completed', 'completed_with_errors', 'failed')
+              AND (expires_at IS NULL OR expires_at > ?)
+              AND NOT EXISTS (
+                  SELECT 1 FROM analysis_batch_items AS item
+                  WHERE item.batch_id = batch.batch_id
+                    AND item.state IN ('failed', 'needs_retry_confirmation')
+                    AND COALESCE(item.error_code, '') <> 'EMPTY_REPOSITORY'
+                    AND item.successor_batch_id IS NULL
+                    AND NOT EXISTS (
+                        SELECT 1 FROM analysis_batch_items AS successor
+                        WHERE successor.source_item_id = item.item_id
+                    )
+                    AND NOT EXISTS (
+                        SELECT 1 FROM analysis_batch_events AS event
+                        WHERE event.batch_id = batch.batch_id AND event.item_id = item.item_id
+                          AND event.event_type = 'item_superseded'
+                    )
+              )
+            """,
+            (expiry, expiry),
+        )
+
+    def dismiss_old_batches(self) -> int:
+        now = _timestamp(_utc(self._now()))
+        try:
+            with self._database.connection() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                self._retire_old_attempts_locked(connection, now)
+                dismissed = connection.execute(
+                    """
+                    INSERT OR IGNORE INTO analysis_batch_recovery_dismissals(
+                        owner_scope, batch_id, dismissed_at
+                    )
+                    SELECT batch.owner_scope, batch.batch_id, ?
+                    FROM analysis_batches AS batch
+                    WHERE batch.owner_scope = 'singleton'
+                      AND batch.state IN ('completed_with_errors', 'failed')
+                      AND (batch.expires_at IS NULL OR batch.expires_at > ?)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM analysis_batch_items AS item
+                          WHERE item.batch_id = batch.batch_id AND NOT EXISTS (
+                              SELECT 1 FROM analysis_batch_events AS event
+                              WHERE event.batch_id = batch.batch_id AND event.item_id = item.item_id
+                                AND event.event_type = 'item_superseded'
+                          )
+                      )
+                    """,
+                    (now, now),
+                ).rowcount
+                connection.execute("COMMIT")
+                return dismissed
+        except sqlite3.Error as exc:
+            raise RuntimeDatabaseError("runtime_analysis_batch_failed") from exc
+
     def cleanup_expired(self) -> None:
         now = _timestamp(_utc(self._now()))
         try:
             with self._database.connection() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                self._retire_old_attempts_locked(connection, now)
                 connection.execute(
                     "DELETE FROM analysis_cache_entries WHERE expires_at <= ?", (now,)
                 )
                 connection.execute(
                     """
+                    WITH RECURSIVE lineage(source_id, successor_id) AS (
+                        SELECT source_batch_id, batch_id FROM analysis_batches
+                        WHERE source_batch_id IS NOT NULL
+                        UNION
+                        SELECT source.batch_id, successor.batch_id
+                        FROM analysis_batch_items AS source
+                        JOIN analysis_batch_items AS successor
+                          ON successor.source_item_id = source.item_id
+                          OR successor.batch_id = source.successor_batch_id
+                    ), retained(batch_id) AS (
+                        SELECT batch_id FROM analysis_batches
+                        WHERE expires_at IS NULL OR expires_at > ?
+                          OR state IN ('queued', 'running', 'paused', 'cancelling')
+                        UNION
+                        SELECT lineage.source_id FROM lineage
+                        JOIN retained ON retained.batch_id = lineage.successor_id
+                    )
                     DELETE FROM analysis_batches
                     WHERE expires_at IS NOT NULL AND expires_at <= ?
                       AND state IN ('cancelled', 'completed', 'completed_with_errors', 'failed')
+                      AND batch_id NOT IN (SELECT batch_id FROM retained)
                     """,
-                    (now,),
+                    (now, now),
                 )
                 connection.execute(
                     "DELETE FROM analysis_batch_idempotency_receipts "
@@ -1879,6 +2153,7 @@ class BatchRuntimeStore:
                     "WHERE analysis_batches.batch_id = "
                     "analysis_batch_idempotency_receipts.batch_id)"
                 )
+                connection.execute("COMMIT")
         except sqlite3.Error as exc:
             raise RuntimeDatabaseError("runtime_analysis_batch_failed") from exc
 
@@ -2026,6 +2301,8 @@ class BatchRuntimeStore:
                     occurred_at=now,
                 )
                 self._finish_batch_locked(connection, claimed.batch_id, now)
+                if terminal or effective_state == "cancelled":
+                    self._retire_old_attempts_locked(connection, now)
                 connection.execute("COMMIT")
                 if cancellation_intercepted:
                     # The durable cancellation has already released the lease.
@@ -2155,6 +2432,7 @@ def _snapshot(
                     and str(row["state"]) in FAILED_ITEM_STATES
                     and row["error_code"] != "EMPTY_REPOSITORY"
                     and not bool(row["has_successor"])
+                    and row["superseded_at"] is None
                     and not _retry_eligibility(
                         row,
                         recovery_maximum_attempts,
@@ -2168,6 +2446,12 @@ def _snapshot(
                     execution_budget_seconds=execution_budget_seconds,
                     batch_state=batch_state,
                 )[1],
+                superseded_at=_optional_text(row["superseded_at"]),
+                cached_result_at=_optional_text(row["cached_result_at"]),
+                # A legacy cache hit jumped directly from claim to completion.
+                cache_reused=(
+                    row["cached_result_at"] is not None or row["last_stage"] == "resolving_commit"
+                ),
                 error_code=_optional_text(row["error_code"]),
                 error_reason=_optional_text(row["error_reason"]),
                 failure_stage=_optional_text(row["failure_stage"]),
@@ -2251,6 +2535,8 @@ def _retry_eligibility(
     # sqlite3.Row membership checks values, so inspect its named columns explicitly.
     if "has_successor" in set(row.keys()) and bool(row["has_successor"]):
         return False, "SUCCESSOR_EXISTS"
+    if row["superseded_at"] is not None:
+        return False, None
     if int(row["generation_attempt_count"]) >= maximum_attempts:
         return False, "ATTEMPTS_EXHAUSTED"
     effective_budget = (
@@ -2358,12 +2644,14 @@ def _input_from_row(row: sqlite3.Row) -> BatchItemInput:
 
 
 def _event_from_row(row: sqlite3.Row) -> BatchEvent:
+    payload = _json_object(str(row["payload_json"]))
+    payload.pop("project_only", None)
     return BatchEvent(
         event_id=int(row["event_id"]),
         batch_id=str(row["batch_id"]),
         item_id=_optional_text(row["item_id"]),
         event_type=str(row["event_type"]),
-        payload=_json_object(str(row["payload_json"])),
+        payload=payload,
         occurred_at=str(row["occurred_at"]),
     )
 

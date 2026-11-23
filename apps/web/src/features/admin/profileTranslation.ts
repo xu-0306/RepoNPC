@@ -157,6 +157,9 @@ type TranslationStatus =
   | { kind: "translated"; applied: number; discarded: number }
   | { kind: "reviewed" | "restored" }
   | null;
+// What happened to one target column in the latest run. The page-level status
+// line sits far above the fields, so each column also reports its own outcome.
+export type FieldActivity = "pending" | "skipped" | "failed";
 
 export function useProfileTranslation({
   profile,
@@ -190,10 +193,14 @@ export function useProfileTranslation({
   >({});
   const [status, setStatus] = useState<TranslationStatus>(null);
   const [errorCode, setErrorCode] = useState("");
+  const [activity, setActivity] = useState<
+    Partial<Record<FieldKey, FieldActivity>>
+  >({});
   const siteKey = supported.join(",");
 
   useEffect(() => {
     setPending(false);
+    setActivity({});
     if (reset) {
       setReviews({});
       setStatus(null);
@@ -257,9 +264,22 @@ export function useProfileTranslation({
       targetVersion:
         editVersions.current[`${item.field}:${item.target_locale}`],
     }));
+    const targetKey = (item: ProfileTranslationItem): FieldKey =>
+      `${item.field}:${item.target_locale}`;
+    const report = (outcome: (index: number) => FieldActivity | undefined) =>
+      setActivity((current) => {
+        const next = { ...current };
+        items.forEach((item, index) => {
+          const value = outcome(index);
+          if (value) next[targetKey(item)] = value;
+          else delete next[targetKey(item)];
+        });
+        return next;
+      });
     setPending(true);
     setStatus(null);
     setErrorCode("");
+    report(() => "pending");
     try {
       const results: ProfileTranslationResult[] = [];
       for (let offset = 0; offset < items.length; offset += 6) {
@@ -273,6 +293,7 @@ export function useProfileTranslation({
       let next = latestProfile.current;
       const nextReviews: Partial<Record<FieldKey, TranslationReview>> = {};
       let applied = 0;
+      const appliedIndexes = new Set<number>();
       results.forEach((result, index) => {
         const item = items[index];
         const snapshot = snapshots[index];
@@ -299,12 +320,14 @@ export function useProfileTranslation({
           method: result.method,
         };
         applied += 1;
+        appliedIndexes.add(index);
       });
       if (applied) {
         latestProfile.current = next;
         onChange(next);
         setReviews((current) => ({ ...current, ...nextReviews }));
       }
+      report((index) => (appliedIndexes.has(index) ? undefined : "skipped"));
       setStatus({
         kind: "translated",
         applied,
@@ -316,8 +339,10 @@ export function useProfileTranslation({
         generation: currentGeneration,
       };
     } catch (error) {
-      if (generation.current === currentGeneration)
+      if (generation.current === currentGeneration) {
         setErrorCode(error instanceof Error ? error.message : "REQUEST_FAILED");
+        report(() => "failed");
+      }
     } finally {
       if (generation.current === currentGeneration) {
         requestAbort.current = null;
@@ -366,6 +391,8 @@ export function useProfileTranslation({
     },
     review: (field: ProfileField, locale: LanguageTag) =>
       reviews[`${field}:${locale}`],
+    activity: (field: ProfileField, locale: LanguageTag) =>
+      activity[`${field}:${locale}`],
     unreviewedCount: PROFILE_FIELDS.reduce(
       (count, field) =>
         count +
@@ -383,6 +410,14 @@ export function useProfileTranslation({
       const key: FieldKey = `${field}:${locale}`;
       editVersions.current[key] = (editVersions.current[key] ?? 0) + 1;
       markReviewed(field, locale);
+      // A "skipped" or "failed" note is stale once the owner rewrites the column.
+      setActivity((current) =>
+        current[key] && current[key] !== "pending"
+          ? Object.fromEntries(
+              Object.entries(current).filter(([name]) => name !== key),
+            )
+          : current,
+      );
       setField(field, locale, text);
     },
     markReviewed(field: ProfileField, locale: LanguageTag) {

@@ -14,7 +14,12 @@ from reponpc.admin.analysis_selection import (
     AnalysisSelectionView,
 )
 from reponpc.admin.batch_resolver import BatchPreflightPlan, RepositorySelection
-from reponpc.admin.batch_runtime import BatchRuntimeError, BatchSnapshot
+from reponpc.admin.batch_runtime import (
+    BatchItemInput,
+    BatchItemSnapshot,
+    BatchRuntimeError,
+    BatchSnapshot,
+)
 from reponpc.admin.batches import AnalysisBatchService, BatchPreflightInput
 from reponpc.admin.chat_profiles import (
     ChatProfile,
@@ -547,28 +552,46 @@ class AdminOperations:
         self, *, session_hash: str | None = None
     ) -> tuple[BatchSnapshot, bool]:
         snapshot, recovery = self._analysis_batches().active_or_recoverable()
-        self._remember_batch_analysis(snapshot, session_hash)
+        self._remember_batch_analysis(snapshot.items, session_hash)
         return snapshot, recovery
+
+    def latest_analysis_items(
+        self, *, session_hash: str
+    ) -> tuple[tuple[BatchItemSnapshot, ...], tuple[BatchItemInput, ...], bool]:
+        items, selection, active = self._analysis_batches().latest_items()
+        self._remember_batch_analysis(items, session_hash)
+        return items, selection, active
+
+    def dismiss_old_analysis_batches(self) -> int:
+        return self._analysis_batches().dismiss_old_batches()
 
     def dismiss_analysis_batch(self, *, batch_id: str) -> None:
         self._analysis_batches().dismiss(batch_id)
 
     def analysis_batch(self, *, batch_id: str, session_hash: str | None = None) -> BatchSnapshot:
         snapshot = self._analysis_batches().get(batch_id)
-        self._remember_batch_analysis(snapshot, session_hash)
+        self._remember_batch_analysis(snapshot.items, session_hash)
         return snapshot
 
-    def _remember_batch_analysis(self, snapshot: BatchSnapshot, session_hash: str | None) -> None:
+    def _remember_batch_analysis(
+        self, items: tuple[BatchItemSnapshot, ...], session_hash: str | None
+    ) -> None:
         if session_hash is not None and self.onboarding is not None:
-            for item in snapshot.items:
-                if item.state == "complete" and item.result is not None:
+            for item in items:
+                if (
+                    item.state == "complete"
+                    and item.result is not None
+                    and item.superseded_at is None
+                ):
                     self.onboarding.remember_analysis(session_hash, item.result)
 
     def analysis_batch_events(self, *, batch_id: str, after_event_id: int | None):
         return self._analysis_batches().events(batch_id, after_event_id=after_event_id)
 
-    def analysis_batch_action(self, *, batch_id: str, action: str) -> BatchSnapshot:
-        return self._analysis_batches().action(batch_id, action=action)
+    def analysis_batch_action(
+        self, *, batch_id: str, action: str, item_id: str | None = None
+    ) -> BatchSnapshot:
+        return self._analysis_batches().action(batch_id, action=action, item_id=item_id)
 
     def reanalyze_batch_items(
         self,

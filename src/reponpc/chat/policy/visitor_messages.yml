@@ -16,6 +16,11 @@ messages:
     zh-CN: "这次没能整理出可靠的回答，请再问一次。"
     en: "I couldn't put together a reliable answer this time. Please ask again."
     es: "Esta vez no pude preparar una respuesta fiable. Vuelve a preguntar."
+  scope_declined:
+    zh-TW: "這裡介紹專案做什麼、怎麼設計；程式碼細節請到 GitHub 查看。"
+    zh-CN: "这里介绍项目做什么、怎么设计；代码细节请到 GitHub 查看。"
+    en: "This portfolio explains what the projects do and how they're designed. See GitHub for code details."
+    es: "Aquí se explica qué hacen los proyectos y cómo están diseñados. Consulta GitHub para ver los detalles del código."
   owner_prefix:
     zh-TW: "{owner} 自述：{text}"
     zh-CN: "{owner} 自述：{text}"

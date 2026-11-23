@@ -1,8 +1,36 @@
 type Item = { text: string; number?: number };
 type Block = { kind: "paragraph" | "ol" | "ul"; items: Item[] };
 
-/** A small text-only subset: paragraphs and flat lists, never model HTML. */
-export function AnswerText({ text, lang }: { text: string; lang: string }) {
+function answerInline(text: string) {
+  const parts = [];
+  let offset = 0;
+  for (const match of text.matchAll(
+    /(?<!`)`([^`\r\n]+)`(?!`)|(?<!\*)\*\*([^*\r\n]+)\*\*(?!\*)/g,
+  )) {
+    parts.push(text.slice(offset, match.index));
+    parts.push(
+      match[1] === undefined ? (
+        <strong key={match.index}>{match[2]}</strong>
+      ) : (
+        <code key={match.index}>{match[1]}</code>
+      ),
+    );
+    offset = match.index + match[0].length;
+  }
+  parts.push(text.slice(offset));
+  return parts;
+}
+
+/** Paragraphs, flat lists and two inline forms rendered as React text and elements. */
+export function AnswerText({
+  text,
+  lang,
+  inline = false,
+}: {
+  text: string;
+  lang: string;
+  inline?: boolean;
+}) {
   const blocks: Block[] = [];
   let current: Block | undefined;
   for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
@@ -39,7 +67,7 @@ export function AnswerText({ text, lang }: { text: string; lang: string }) {
     if (block.kind === "paragraph")
       return (
         <p key={index} lang={lang}>
-          {block.items[0].text}
+          {inline ? answerInline(block.items[0].text) : block.items[0].text}
         </p>
       );
     const items = block.items.map((item, position) => (
@@ -52,7 +80,7 @@ export function AnswerText({ text, lang }: { text: string; lang: string }) {
             : undefined
         }
       >
-        {item.text}
+        {inline ? answerInline(item.text) : item.text}
       </li>
     ));
     return block.kind === "ol" ? (

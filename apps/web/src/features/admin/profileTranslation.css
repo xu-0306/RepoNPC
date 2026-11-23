@@ -5,6 +5,50 @@
   gap: 8px;
   min-width: 0;
 }
+/* Language columns share five rows (label, text, note, buttons, hint), so the
+   text boxes are equally tall and the buttons line up whatever each column
+   shows in its note and hint. An empty row takes no space: spacing is a
+   margin on the rows that exist. Where subgrid is missing the column is one
+   ordinary stacked grid. */
+.profile-translation__fieldset {
+  row-gap: 0;
+}
+.profile-translation__field {
+  gap: 0;
+  grid-row: span 5;
+  grid-template-rows: subgrid;
+}
+.profile-translation__field
+  > :where(
+    textarea,
+    .profile-translation__note,
+    .profile-translation__actions,
+    .profile-translation__hint
+  ) {
+  margin-top: 8px;
+}
+.profile-translation__field > label {
+  grid-row: 1;
+}
+.profile-translation__field > textarea {
+  align-self: stretch;
+  grid-row: 2;
+}
+.profile-translation__field > .profile-translation__note {
+  grid-row: 3;
+}
+.profile-translation__field > .profile-translation__actions {
+  grid-row: 4;
+}
+.profile-translation__field > .profile-translation__hint {
+  grid-row: 5;
+}
+/* The third and later languages start a new pair of columns. */
+.profile-translation__fieldset
+  > .profile-translation__field:nth-child(n + 4)
+  > label {
+  margin-top: 12px;
+}
 /* Grow with the text so the owner never has to drag the corner.
    Browsers without field-sizing are fitted by ProfileTranslationFields. */
 /* Beats pixel.css `.px-field.px-field { min-height: 44px }`; 24px = padding + border. */
@@ -13,6 +57,7 @@
   min-height: calc(var(--profile-rows, 1) * 1lh + 24px);
 }
 .profile-translation__actions {
+  align-content: flex-start;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;

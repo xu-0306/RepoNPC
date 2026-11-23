@@ -31,7 +31,9 @@ from reponpc.bundles.manager import (
     BundleManager,
 )
 from reponpc.config.models import parse_public_config_bytes
+from reponpc.indexing.build_files import BuildFileError
 from reponpc.indexing.github import GitHubSourceResolver, SourceResolutionError
+from reponpc.indexing.index_database import IndexBuildError
 from reponpc.indexing.passage_cache import PassageVectorCache
 from reponpc.indexing.passage_descriptions import (
     DESCRIPTION_BUILD_TIMEOUT_SECONDS,
@@ -380,18 +382,29 @@ class EmbeddingReindexCoordinator:
                     math.ceil(self._now().timestamp() + source_failure.retry_after_seconds), UTC
                 ).isoformat()
             frames = traceback.extract_tb(exc.__traceback__)
-            logging.getLogger(__name__).warning(
-                "Reindex failed type=%s code=%s cause=%s location=%s",
-                type(exc).__name__,
-                error_code,
-                source_failure.code.value
+            cause = exc.__cause__
+            file_error = next(
+                (error for error in (exc, cause) if isinstance(error, BuildFileError)), None
+            )
+            step = (
+                file_error.step
+                if file_error
+                else (exc.step if isinstance(exc, IndexBuildError) else None)
+            )
+            if file_error is not None:
+                cause = file_error.__cause__
+            SafeLogger(logging.getLogger(__name__)).emit(
+                logging.WARNING,
+                "embedding.reindex.failed",
+                type=type(exc).__name__,
+                code=error_code,
+                cause=source_failure.code.value
                 if source_failure is not None
-                else (
-                    exc.__cause__.code
-                    if isinstance(exc.__cause__, BundleError)
-                    else type(exc.__cause__).__name__
+                else (cause.code if isinstance(cause, BundleError) else type(cause).__name__),
+                location=";".join(
+                    f"{Path(frame.filename).name}:{frame.lineno}" for frame in frames[-4:]
                 ),
-                ";".join(f"{Path(frame.filename).name}:{frame.lineno}" for frame in frames[-4:]),
+                step=step,
             )
             # Notification failures cannot undo a committed verified activation.
             if activated_bundle_id is not None:
@@ -402,7 +415,11 @@ class EmbeddingReindexCoordinator:
                 profile.profile_id,
                 profile.reindex_generation,
                 None
-                if source_failures_reported_by_caller and source_failure is not None
+                if source_failures_reported_by_caller
+                and (
+                    source_failure is not None
+                    or (step is not None and error_code == "EMBEDDING_REINDEX_FAILED")
+                )
                 else error_code,
             )
             if on_finished is not None:

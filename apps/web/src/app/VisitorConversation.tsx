@@ -1,4 +1,4 @@
-import { messageLocale, messages } from "../i18n/messages";
+import { messageLocale, messages, outsideScopeStatus } from "../i18n/messages";
 import type { LanguageTag } from "../i18n/languages";
 import { useEffect, useState } from "react";
 import { AnswerText } from "./AnswerText";
@@ -22,11 +22,70 @@ export interface Citation {
   url: string;
 }
 
+export function citationExcerpt({ path, excerpt }: Citation): string {
+  if (!/\.(?:md|markdown|mdown|mkd)$/i.test(path)) return excerpt;
+  const code: string[] = [];
+  let marker = "\0";
+  while (excerpt.includes(marker)) marker += "\0";
+  // Keep a line boundary after each masked fence for the prose cleanup.
+  const keepCode = (content: string, fenced = false) =>
+    `${marker}${code.push(content) - 1}${fenced ? "f" + marker + "\n" : marker}`;
+  const inlineCode = (prose: string) =>
+    prose.replace(
+      /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/g,
+      (_, _ticks, content: string) => keepCode(content),
+    );
+  const openingFence =
+    /^ {0,3}(`{3,})([^`\r\n]*)(?:\r?\n|$)|^ {0,3}(~{3,})([^\r\n]*)(?:\r?\n|$)/gm;
+  let offset = 0;
+  let prose = "";
+  for (let open; (open = openingFence.exec(excerpt)); ) {
+    const fence = open[1] ?? open[3];
+    const info = open[2] ?? open[4];
+    const bodyStart = openingFence.lastIndex;
+    const closingFence = new RegExp(
+      `^ {0,3}${fence[0]}{${fence.length},}[ \\t]*(\\r?\\n|$)`,
+      "gm",
+    );
+    closingFence.lastIndex = bodyStart;
+    const close = closingFence.exec(excerpt);
+    prose += inlineCode(excerpt.slice(offset, open.index));
+    const language = info.trim().split(/\s+/, 1)[0].toLowerCase();
+    prose += /^(?:mermaid|plantuml|graphviz|dot|nomnoml|d2)$/.test(language)
+      ? (close?.[1] ?? "")
+      : keepCode(excerpt.slice(bodyStart, close?.index), true);
+    offset = close ? closingFence.lastIndex : excerpt.length;
+    openingFence.lastIndex = offset;
+  }
+  prose += inlineCode(excerpt.slice(offset));
+
+  // Bare hyphenated names are ambiguous placeholders. Strip plain ASCII tag names
+  // with structurally valid attributes, plus closed comments, outside code.
+  return prose
+    .replace(
+      /<!--[\s\S]*?-->|<\/[a-z][a-z0-9]*\s*>|<[a-z][a-z0-9]*(?:\s+[a-z_:][\w:.-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=`<>]+))?)*\s*\/?>/gi,
+      "",
+    )
+    .replace(/^ {0,3}(?:#{1,6}|>|[-+*]|\d+[.)])[ \t]+/gm, "")
+    .replace(/^ {0,3}[-=_*]{3,}[ \t]*$/gm, "")
+    .replace(/!?\[([^\]\n]*)\]\([^\n)]*\)/g, "$1")
+    .replace(
+      /(?<![\p{L}\p{N}\p{M}_*\\])(\*{1,3}|_{1,3}|~~)(\S(?:[^\n]*?\S)?)\1(?![\p{L}\p{N}\p{M}_*])/gu,
+      "$2",
+    )
+    .trim()
+    .replace(
+      new RegExp(`${marker}(\\d+)(?:f${marker}\\n?|${marker})`, "g"),
+      (_, index: string) => code[Number(index)],
+    );
+}
+
 export interface VisitorTurn {
   id: string;
   role: "user" | "assistant";
   content: string;
   locale?: LanguageTag;
+  answerLanguage?: LanguageTag;
   contentKey?:
     | "offlineFaqNoMatch"
     | "offlineFaqNoMatchWithoutSuggestions"
@@ -36,10 +95,12 @@ export interface VisitorTurn {
     | "processingCancelled";
   citations?: Citation[];
   failed?: boolean;
-  noMatchKind?: "no_content" | "temporary";
+  noMatchKind?: "no_content" | "temporary" | "scope_declined";
+  repeatNoMatchHint?: boolean;
   retryQuestion?: string;
   suggestedQuestions?: string[];
   contactLink?: { label: string; url: string };
+  projectLinks?: { label: string; url: string }[];
   process?: ChatProcess;
 }
 
@@ -130,14 +191,17 @@ export function VisitorConversation({
           <div
             className="turn__body"
             lang={
-              turn.contentKey ? messageLocale(locale) : (turn.locale ?? locale)
+              turn.contentKey
+                ? messageLocale(locale)
+                : (turn.answerLanguage ?? turn.locale ?? locale)
             }
           >
             <AnswerText
+              inline={turn.role === "assistant"}
               lang={
                 turn.contentKey
                   ? messageLocale(locale)
-                  : (turn.locale ?? locale)
+                  : (turn.answerLanguage ?? turn.locale ?? locale)
               }
               text={
                 turn.contentKey
@@ -149,6 +213,7 @@ export function VisitorConversation({
               }
             />
           </div>
+          {turn.repeatNoMatchHint && <p>{copy.rephraseQuestion}</p>}
           {turn.suggestedQuestions && turn.suggestedQuestions.length > 0 && (
             <ul className="answer-suggestions">
               {[...new Set(turn.suggestedQuestions)].map((suggestion) => (
@@ -164,6 +229,17 @@ export function VisitorConversation({
                   >
                     {suggestion}
                   </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {turn.projectLinks && turn.projectLinks.length > 0 && (
+            <ul>
+              {turn.projectLinks.map(({ label, url }) => (
+                <li key={label}>
+                  <a href={url} rel="noopener noreferrer" target="_blank">
+                    {label}
+                  </a>
                 </li>
               ))}
             </ul>
@@ -205,7 +281,9 @@ export function VisitorConversation({
                     >
                       {citation.id}: {citation.title}
                     </a>
-                    <p lang={turn.locale ?? locale}>{citation.excerpt}</p>
+                    <p lang={turn.locale ?? locale}>
+                      {citationExcerpt(citation)}
+                    </p>
                     <dl>
                       <dt>{copy.citationClass}</dt>
                       <dd>
@@ -261,12 +339,23 @@ function ProcessingDetails({
   const latest = process.currentStage ?? process.stages.at(-1);
   return (
     <div className="chat-process" aria-live="off" lang={messageLocale(locale)}>
-      <p className="chat-process__status" role="status" aria-live="polite">
+      <p
+        className="chat-process__status"
+        role="status"
+        aria-live="polite"
+        lang={
+          process.status === "outsideScope" && locale === "es"
+            ? locale
+            : undefined
+        }
+      >
         {process.status === "pending"
           ? latest
             ? copy.processingStages[latest]
             : copy.processingConnecting
-          : copy.processingStatus[process.status]}
+          : process.status === "outsideScope"
+            ? outsideScopeStatus[locale]
+            : copy.processingStatus[process.status]}
       </p>
       <details className="chat-process__details">
         <summary aria-label={copy.processingDetails}>

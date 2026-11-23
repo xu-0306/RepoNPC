@@ -8,6 +8,7 @@ import {
   type LanguageTag as Locale,
 } from "../../i18n/languages";
 import { ConfirmButton } from "./ConfirmDialog";
+import { translateActionLabel } from "./translateActionLabel";
 import {
   profileTranslationBody,
   type ContributionField,
@@ -103,8 +104,6 @@ export function ContributionTranslate({
   const zh = chromeLocale(locale) === "zh-TW";
   const tpl = adminTemplate(locale);
   const names = targets.map(endonym).join(zh ? "、" : ", ");
-  // Latin names get a space on each side of CJK text.
-  const gap = (name: string) => (/[A-Za-z]/.test(name) ? ` ${name} ` : name);
   const many = targets.length > 1;
   const targetName = many
     ? zh
@@ -113,9 +112,7 @@ export function ContributionTranslate({
         ? "the empty languages"
         : "the other languages"
     : endonym(targets[0]);
-  const label = zh
-    ? tpl`把${gap(endonym(source))}翻成${many ? targetName : gap(targetName)}`.trim()
-    : `Translate ${endonym(source)} to ${targetName}`;
+  const label = translateActionLabel(locale, endonym(source), targetName);
   const reason =
     busyReason ??
     (targets.some((tag) => !deriveConverter(source, tag)) ? modelReason : null);
@@ -205,7 +202,7 @@ export function ContributionTranslate({
   const actionProps = {
     "aria-describedby": `${id}-status`,
     "aria-disabled": Boolean(reason) || pending,
-    className: "px-button px-button--secondary",
+    className: "px-button px-button--body px-button--secondary",
   };
   return (
     <div

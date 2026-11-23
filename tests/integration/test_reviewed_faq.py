@@ -47,7 +47,11 @@ class SyntheticChat:
         return ProviderHealth(True, "2026-09-28T00:00:00Z")
 
     def generate(self, messages, response_schema, max_output_tokens, timeout):
-        assert response_schema["required"] == ["segments", "insufficient_evidence"]
+        assert response_schema["required"] == [
+            "segments",
+            "insufficient_evidence",
+            "answer_language",
+        ]
         self.calls += 1
         if self.hook:
             self.hook()

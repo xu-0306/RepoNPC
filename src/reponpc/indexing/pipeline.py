@@ -28,6 +28,7 @@ from reponpc.bundles.manifest import (
 from reponpc.cards.production import build_public_card_assets
 from reponpc.config.models import PublicConfig, load_public_config
 from reponpc.domain.evidence import COMMIT_RE
+from reponpc.indexing.build_files import replace_or_unlink
 from reponpc.indexing.github import GitHubSourceResolver
 from reponpc.indexing.index_database import IndexDatabaseBuilder
 from reponpc.indexing.manifests import SOURCE_POLICY_VERSION
@@ -384,4 +385,4 @@ def _write_new_file(path: Path, payload: bytes, *, conflict_code: str) -> None:
         raise IndexPipelineError("local_artifact_write_failed") from exc
     finally:
         if temporary is not None:
-            temporary.unlink(missing_ok=True)
+            replace_or_unlink(lambda: temporary.unlink(missing_ok=True), "remove_temp")

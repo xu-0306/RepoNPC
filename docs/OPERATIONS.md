@@ -653,6 +653,7 @@ RepoNPC's own sanitized JSON event lines go to stderr: the source launcher saves
 
 | Private service event | Level | Meaning and fields |
 | --- | --- | --- |
+| `embedding.reindex.failed` (ADR-109, formerly `Reindex failed`) | WARNING | Safe failure `type`, `code`, `cause` and up to four code basenames with line numbers in `location`. File operations add a closed `step`: `write_temp`, `open_index`, `replace_index`, `remove_temp`, `write_progress`, `replace_progress`, `replace_archive`, `promote_bundle`, `replace_pointer`, or `remove_pointer`. Other failures omit `step`. No filesystem path or exception message. |
 | `admin.contribution.<stage>.<failure_kind>` (ADR-107) | WARNING, or ERROR for `unknown` | One event per failed suggest request, including individual batch attempts. For example, `admin.contribution.role.schema_missing_field` means the first model answer lacked a required field. The suffixes are closed in Technical Specification §10. Fields are the fixed route template, local HTTP status, and latency in milliseconds. The project and recovery action appear in the owner's card. This event carries no project, request ID, model name, exception, or model text. |
 
 Start with `.env.example` public-chat defaults: 10 requests/minute/IP, two concurrent generations, 200 accepted chats/UTC day, 2,000-character questions, six history messages, and a 16,384-token generation ceiling (maximum 32,768 for chat/probes, ADR-076). Lower them for expensive providers or small hardware.
@@ -748,7 +749,7 @@ Use authenticated Preview & share to save a draft, prepare/apply, and try the lo
 
 `local-portfolio/draft.json` contains public YAML and canonical PNG; `local-portfolio/publication.json` records safe job status. Explicit preparation writes `local-portfolio/source-local` before queueing. Failed or cancelled work retains the previously activated bundle. After a crash, an unfinished receipt becomes interrupted and may be retried. A missing provider requires testing the configured model before retrying. The `passage-cache` folder is disposable (30-day TTL, 256 MiB cap); it contains vectors and digests, not raw passages. New question embeddings are still computed during chat.
 
-ADR-052 R12-B work-count tests show that a failed analysis and a restarted service reuse unchanged passage vectors; a corrupted entry is discarded and only that passage is embedded again. Source resolution, transient index construction, query embedding and generation still run on retry. The cache is under the data directory, outside the runtime SQLite backup and the verified bundle/public export payloads. R11 keeps failed and `completed_with_errors` batch metadata for seven days so an owner can resume an actionable terminal batch after reload; the owner can dismiss that recovery without deleting the batch. Other terminal batches retain the 24-hour expiration.
+ADR-052 R12-B work-count tests show that a failed analysis and a restarted service reuse unchanged passage vectors; a corrupted entry is discarded and only that passage is embedded again. Source resolution, transient index construction, query embedding and generation still run on retry. The cache is under the data directory, outside the runtime SQLite backup and the verified bundle/public export payloads. R11 keeps actionable recent failures for at most seven days. ADR-110 limits recovery to each project's newest attempt and shortens batches with no actionable items to the 24-hour completed lifetime. The owner can dismiss a recovery or confirm cleanup of fully superseded recoveries from analysis diagnostics.
 
 Stop the service before a full data-directory backup, which includes runtime database, secret encryption material and retained immutable bundles. Keep this backup private. A portable YAML backup must include the canonical custom PNG at its configured relative path. Do not run two writers against the same data directory.
 
@@ -832,3 +833,26 @@ The admin page, in the optional 回答設定 / Answer settings section, stores t
 | Read-only lookup (`tools_enabled`) | on | on/off | Before answering, the model may search the active index, read a file that is in the index and pick the chunks to use. It cannot read the host, run commands or use the network. Measured: more correct answers, about 4 more seconds at the median, up to five more model calls per question; every call is counted in the daily token and cost recording. |
 
 `REPONPC_CHAT_MAX_OUTPUT_TOKENS` now defaults to 8192 (the override and the 32768 maximum are unchanged). Rollback: set the chunk count to 8 and switch lookup off. Migration 43 creates the `chat_answer_settings` table.
+
+
+### Analysis timeline changes (ADR-110)
+
+- `item_superseded` records an older item's replacement. Its only payload field is `superseded_at`, the newer terminal item's UTC timestamp.
+- `batch_retry` retains the requeued item count and batch state. A scoped retry also identifies the item through the existing event item ID. Restart recovery records the same `item_recovered` event after settling through the last persisted lease activity.
+
+
+### Chat answer validation diagnostics (ADR-111)
+
+- `chat.answer.language_fallback` means an answer or an index-tool refusal used the page language because the model did not supply an enabled locale. The event carries only timestamp, severity and the fixed event name.
+- The existing `chat.answer.model_authored_markup.{url,html,link,source_marker}` events can occur on a successful partial answer. The matching `chat.answer.segment_dropped.model_authored_markup.*` event reports removal of a segment. When no segment survives and forbidden markup was present, the existing `chat.answer.no_match.model_authored_markup` records the temporary outcome.
+
+
+### Guided setup and preparation after reload (ADR-112)
+
+- Reopening guided setup uses retained server evidence and the existing owner session. If a batch is active, resume analysis. When saved data supports only an earlier step, continue from the step shown.
+- The `item_cache_reused` event carries only `cached_result_at`, the original result timestamp. Legacy cached completion inferred from stages can display reuse without a date.
+- The description estimate uses existing completed description activity and the remaining passage count. Activity is in memory. After restart or when no usable duration was observed, the page gives the first-run comparison. Republishing for missing descriptions is optional.
+
+### Visitor question scope (ADR-116)
+
+With read-only index tools enabled, visitors can ask about projects and their design, including brief README usage. The selection step can decline implementation or unrelated requests before answer generation. These requests still count toward the visitor limit. The usage ledger tracks reported tokens from actual chat calls. With tools disabled, the answer prompt still directs project-level explanations and no selection call runs. Owner FAQ coverage continues to reflect the evidence available to the review.

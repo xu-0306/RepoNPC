@@ -438,6 +438,7 @@ def test_activity_names_each_batch_its_files_retry_and_one_sample(tmp_path):
     assert [stage for stage, _ in events] == ["describe_batch", "describe_retry", "describe_done"]
     start, retry, done = (fields for _, fields in events)
     assert start == {
+        "slug": records[0].repository_slug,
         "done": 1,
         "total": 1,
         "count": 4,
@@ -455,6 +456,22 @@ def test_activity_names_each_batch_its_files_retry_and_one_sample(tmp_path):
     assert events[0][1]["cached"] == 4 and events[0][1]["described"] == 0
     assert "path" not in events[0][1]
     assert len(chat.calls) == 2
+
+
+def test_activity_uses_batch_project_even_when_paths_overlap(tmp_path):
+    value, _, _ = generator(tmp_path)
+    records = [
+        evidence(1, repository_slug="example/second", path="src/main.py"),
+        evidence(2, repository_slug="example/first", path="src/main.py"),
+    ]
+    events = []
+    describe(value, records, activity=lambda stage, fields: events.append((stage, fields)))
+    assert [(stage, fields["slug"]) for stage, fields in events] == [
+        ("describe_batch", "example/first"),
+        ("describe_done", "example/first"),
+        ("describe_batch", "example/second"),
+        ("describe_done", "example/second"),
+    ]
 
 
 def test_permit_waits_check_cancellation_without_dispatch(tmp_path):

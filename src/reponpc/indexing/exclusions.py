@@ -138,10 +138,21 @@ _BUILD_GENERATED_OR_CACHE_DIRECTORIES: Final[frozenset[str]] = frozenset(
 )
 _CREDENTIAL_OR_KEY_NAMES: Final[frozenset[str]] = frozenset(
     {
+        ".boto",
+        ".dockercfg",
+        ".git-credentials",
+        ".htpasswd",
+        ".netrc",
+        ".npmrc",
+        ".pgpass",
+        ".pypirc",
+        "_netrc",
+        "credentials",
         "id_dsa",
         "id_ecdsa",
         "id_ed25519",
         "id_rsa",
+        "kubeconfig",
     }
 )
 _CREDENTIAL_OR_KEY_PREFIXES: Final[tuple[str, ...]] = (
@@ -161,6 +172,10 @@ _CREDENTIAL_OR_KEY_SUFFIXES: Final[tuple[str, ...]] = (
     ".p12",
     ".pem",
     ".pfx",
+    ".tfstate",
+    ".tfstate.backup",
+    ".tfvars",
+    ".tfvars.json",
 )
 _ARCHIVE_MEDIA_OR_DATABASE_SUFFIXES: Final[tuple[str, ...]] = (
     ".tar.zst",
@@ -325,7 +340,7 @@ def _mandatory_path_reason(parts: tuple[str, ...]) -> ExclusionReason | None:
     filename = lowercase_parts[-1]
     if filename.startswith(".env"):
         return ExclusionReason.ENVIRONMENT_FILE
-    if _is_credential_or_key(filename):
+    if _is_credential_or_key(filename) or lowercase_parts[-2:] == (".docker", "config.json"):
         return ExclusionReason.CREDENTIAL_OR_KEY
     if ".git" in lowercase_parts:
         return ExclusionReason.GIT_METADATA

@@ -5,7 +5,7 @@ zh-TW:
   greeting: 你好
   unconfirmed: 尚未確認
   suggested_questions:
-    - 這個專案做什麼?
+    - 這個專案做什麼？
   call_to_action: 詢問 RepoNPC
 # Generated once from the zh-TW entry via reponpc.i18n.convert.convert(value, source, target)
 # for every scalar (including list elements); test_profile_defaults_conversion_drift repeats it.
@@ -15,7 +15,7 @@ zh-CN:
   greeting: 你好
   unconfirmed: 尚未确认
   suggested_questions:
-    - 这个项目做什么?
+    - 这个项目做什么？
   call_to_action: 询问 RepoNPC
 en:
   headline: Guided setup

@@ -197,7 +197,10 @@ def test_batch_result_read_is_bound_to_the_reading_session(tmp_path):
     data = _analysis(description="STORED BATCH DESCRIPTION").model_dump(mode="json")
     result = {"repository": data, "inferences": data["inferences"]}
     snapshot = cast(
-        BatchSnapshot, SimpleNamespace(items=(SimpleNamespace(state="complete", result=result),))
+        BatchSnapshot,
+        SimpleNamespace(
+            items=(SimpleNamespace(state="complete", result=result, superseded_at=None),)
+        ),
     )
     batches = cast(
         AnalysisBatchService,

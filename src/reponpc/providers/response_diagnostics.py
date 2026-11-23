@@ -25,3 +25,23 @@ class ProviderResponseError(ProviderError):
         super().__init__(ProviderFailureCode.INVALID_RESPONSE, kind=kind)
         self.issue = issue
         self.diagnostic_message = f"RepoNPC response check: {issue.value}"
+
+
+class ResponsesFailureKind(StrEnum):
+    EMPTY_STREAM = "empty_stream"
+    UNKNOWN_ITEM_WITHOUT_MESSAGE = "unknown_item_without_message"
+    TOOL_CALL_BLOCKED = "tool_call_blocked"
+
+
+class ResponsesPayloadError(ProviderError):
+    """Private Responses diagnostics with no upstream values."""
+
+    def __init__(self, kind: ResponsesFailureKind) -> None:
+        if not isinstance(kind, ResponsesFailureKind):
+            raise TypeError("kind must be a ResponsesFailureKind")
+        super().__init__(
+            ProviderFailureCode.UNAVAILABLE
+            if kind is ResponsesFailureKind.EMPTY_STREAM
+            else ProviderFailureCode.INVALID_RESPONSE
+        )
+        self.stream_failure_kind = kind

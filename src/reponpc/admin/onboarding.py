@@ -40,7 +40,13 @@ from reponpc.bundles.index_reader import (
 )
 from reponpc.chat.answers import schema_diagnostic
 from reponpc.chat.limits import ChatLimitError, ChatLimits, ProviderLane
-from reponpc.config.models import LocalesConfig, PublicConfig, validate_public_config
+from reponpc.config.models import (
+    DEFAULT_INCLUDE_PATTERNS,
+    LocalesConfig,
+    PublicConfig,
+    upgrade_legacy_include,
+    validate_public_config,
+)
 from reponpc.i18n.convert import can_convert, convert
 from reponpc.i18n.languages import Locale, allowed_scripts, english_name, language_tags, title_max
 from reponpc.i18n.plan import ANALYSIS_LOCALES, plan_languages
@@ -51,7 +57,6 @@ from reponpc.indexing.github import (
     normalize_github_repository,
 )
 from reponpc.indexing.index_database import IndexBuildError, IndexDatabaseBuilder
-from reponpc.indexing.manifests import DEPENDENCY_MANIFEST_PATTERNS
 from reponpc.indexing.parsing import (
     callable_definition_lines,
     source_references,
@@ -172,41 +177,6 @@ ANALYSIS_TOKEN_ESTIMATOR_VERSION = "estimated-tokens-v3"
 ANALYSIS_TERMINATION_VALIDATION_VERSION = "finish-reason-length-reject-v1"
 _ANALYSIS_CONTEXT_SAFETY_MARGIN_TOKENS = 256
 _CONTRIBUTION_CONTEXT_SAFETY_MARGIN_TOKENS = 256
-_DEFAULT_INCLUDE_PATTERNS = (
-    "*.md",
-    "*.markdown",
-    "docs/**",
-    "src/**",
-    "apps/**",
-    *DEPENDENCY_MANIFEST_PATTERNS,
-    "*.c",
-    "*.cc",
-    "*.cpp",
-    "*.cs",
-    "*.css",
-    "*.go",
-    "*.h",
-    "*.hpp",
-    "*.html",
-    "*.java",
-    "*.js",
-    "*.jsx",
-    "*.kt",
-    "*.kts",
-    "*.php",
-    "*.py",
-    "*.rb",
-    "*.rs",
-    "*.sh",
-    "*.sql",
-    "*.swift",
-    "*.ts",
-    "*.tsx",
-    "*.vue",
-    "*.ps1",
-    "*.bat",
-    "*.cmd",
-)
 _ENGLISH_PERSON = (
     r"(?:owner|author|maintainer|contributor|developer|engineer|employee|"
     r"team[ -]member|person|individual)"
@@ -1374,7 +1344,9 @@ class GuidedOnboardingService:
                 "tags": list(repository.tags)
                 if repository.tags is not None
                 else existing_repositories.get(repository.slug, {}).get("tags", []),
-                "include": list(repository.include or _DEFAULT_INCLUDE_PATTERNS),
+                "include": list(
+                    upgrade_legacy_include(repository.include) or DEFAULT_INCLUDE_PATTERNS
+                ),
                 "exclude": list(repository.exclude),
                 "claims": [
                     {
@@ -1717,7 +1689,7 @@ def _analysis_config(
                 "summary": {locale: defaults[locale]["unconfirmed"] for locale in ANALYSIS_LOCALES},
                 "tags": [],
                 "demo_url": None,
-                "include": list(include or _DEFAULT_INCLUDE_PATTERNS),
+                "include": list(upgrade_legacy_include(include) or DEFAULT_INCLUDE_PATTERNS),
                 "exclude": list(exclude),
                 "claims": [],
             }
@@ -2652,14 +2624,30 @@ def _confirmed_cards(content: str | dict[str, Any], count: int) -> frozenset[int
     """Return the card indexes the review marked `ok`; a malformed answer confirms none."""
 
     try:
-        verdicts = _provider_payload(content)["verdicts"]
-        answers = {item["id"]: item["verdict"] for item in verdicts}
-    except ValueError, KeyError, TypeError:
+        payload = _provider_payload(content)
+    except ValueError, TypeError:
         return frozenset()
-    names = [f"c{number}" for number in range(1, count + 1)]
-    if len(verdicts) != count or set(answers) != set(names):
+    verdicts = payload.get("verdicts")
+    if payload.keys() != {"verdicts"} or not isinstance(verdicts, list) or len(verdicts) != count:
         return frozenset()
-    return frozenset(index for index, name in enumerate(names) if answers[name] == "ok")
+    indexes = {f"c{index + 1}": index for index in range(count)}
+    seen: set[str] = set()
+    confirmed: set[int] = set()
+    for item in verdicts:
+        if not isinstance(item, dict) or item.keys() != {"id", "verdict"}:
+            return frozenset()
+        name, verdict = item["id"], item["verdict"]
+        if (
+            not isinstance(name, str)
+            or name not in indexes
+            or name in seen
+            or verdict not in ("ok", "person")
+        ):
+            return frozenset()
+        seen.add(name)
+        if verdict == "ok":
+            confirmed.add(indexes[name])
+    return frozenset(confirmed)
 
 
 def _parse_analysis(

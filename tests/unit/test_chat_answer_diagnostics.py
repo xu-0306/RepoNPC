@@ -40,6 +40,7 @@ EXPECTED_CODES = {
     "model_authored_markup.html",
     "model_authored_markup.link",
     "model_authored_markup.source_marker",
+    "language_fallback",
     "validation_unexpected.value",
     "validation_unexpected.type",
     "validation_unexpected.attribute",
@@ -67,7 +68,9 @@ def envelope(*segments, **changes):
     return {"segments": list(segments), "insufficient_evidence": False} | changes
 
 
-def log_answer(raw, stream, locale="en", **kwargs):
+def log_answer(raw, stream, locale="en", *, add_language=True, **kwargs):
+    if add_language and isinstance(raw, dict):
+        raw = {"answer_language": locale, **raw}
     result = validate_v2_answer(raw, SELECTED, locale, **kwargs)
     _log_discarded_segments(result)
     _log_no_match(result)
@@ -185,7 +188,7 @@ def test_json_decode_exception_retains_same_parse_subcode(monkeypatch, log_strea
     def reject(*args, **kwargs):
         raise JSONDecodeError("EXCEPTION_MESSAGE_CANARY", "RAW_DOCUMENT_CANARY", 0)
 
-    monkeypatch.setattr(answers.AnswerEnvelope, "model_validate_json", reject)
+    monkeypatch.setattr(answers, "loads", reject)
     result, events = log_answer("untrusted", log_stream)
     assert_rejected(result, events, "en", "ENVELOPE_SCHEMA_INVALID", "envelope_invalid.json_parse")
     assert "CANARY" not in log_stream.getvalue()
@@ -197,14 +200,28 @@ def test_json_decode_exception_retains_same_parse_subcode(monkeypatch, log_strea
         (envelope(segment(source_ids=["not_a_source"])), "SOURCE_ID_UNKNOWN", "invalid_format"),
         (envelope(segment(source_ids=["S48"])), "SOURCE_ID_UNKNOWN", "not_selected"),
         (envelope(segment(text="See https://untrusted.invalid")), "MODEL_AUTHORED_MARKUP", "url"),
-        (envelope(segment(text="<b>unsafe</b>")), "MODEL_AUTHORED_MARKUP", "html"),
+        (envelope(segment(text="<img src=x onerror=run()>")), "MODEL_AUTHORED_MARKUP", "html"),
         (envelope(segment(text="[unsafe](relative)")), "MODEL_AUTHORED_MARKUP", "link"),
         (envelope(segment(text="Inline [S1]")), "MODEL_AUTHORED_MARKUP", "source_marker"),
     ],
 )
 def test_other_multi_cause_reasons_have_fixed_subcodes(raw, reason, code, log_stream):
     result, events = log_answer(raw, log_stream)
-    assert_rejected(result, events, "en", reason, reason.lower() + "." + code)
+    diagnostic = reason.lower() + "." + code
+    if reason == "MODEL_AUTHORED_MARKUP":
+        expected = no_match_answer("en", reason=reason)
+        assert (
+            replace(result, diagnostic_codes=(), discarded_reason_codes=(), discarded_segments=())
+            == expected
+        )
+        assert result.discarded_segments == ((0, (diagnostic,)),)
+        assert events == [
+            "chat.answer.segment_dropped." + diagnostic,
+            "chat.answer.no_match.model_authored_markup",
+            "chat.answer." + diagnostic,
+        ]
+    else:
+        assert_rejected(result, events, "en", reason, diagnostic)
 
 
 @pytest.mark.parametrize(
@@ -247,7 +264,10 @@ def test_valid_upper_bounds_still_pass_without_diagnostics(log_stream):
         f"S{ordinal}": replace(SELECTED["S1"], evidence_id=f"E_synthetic_{ordinal}")
         for ordinal in range(1, 9)
     }
-    raw = envelope(*[segment(text="x" * 4000, source_ids=list(selected)) for _ in range(16)])
+    raw = envelope(
+        *[segment(text="x" * 4000, source_ids=list(selected)) for _ in range(16)],
+        answer_language="en",
+    )
     result = validate_v2_answer(raw, selected, "en")
     _log_no_match(result)
     assert not result.insufficient_evidence
@@ -258,4 +278,18 @@ def test_valid_upper_bounds_still_pass_without_diagnostics(log_stream):
 
 def test_diagnostic_event_vocabulary_is_exact_and_closed():
     assert {code.value for code in AnswerDiagnostic} == EXPECTED_CODES
-    assert len(AnswerDiagnostic) == 19
+    assert len(AnswerDiagnostic) == 20
+
+
+@pytest.mark.parametrize("value", [None, "ja", "es", ["en"], "PRIVATE_LANGUAGE_CANARY"])
+def test_invalid_or_missing_answer_language_falls_back_with_only_a_closed_event(value, log_stream):
+    raw = envelope(segment(text="The code validates input."))
+    if value is not None:
+        raw["answer_language"] = value
+    result, events = log_answer(
+        raw, log_stream, "zh-TW", add_language=False, site_locales=("zh-TW", "en")
+    )
+    assert not result.insufficient_evidence
+    assert result.answer_language == "zh-TW"
+    assert events == ["chat.answer.language_fallback"]
+    assert "PRIVATE_LANGUAGE_CANARY" not in log_stream.getvalue()

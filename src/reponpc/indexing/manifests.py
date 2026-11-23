@@ -2,7 +2,7 @@
 
 from fnmatch import fnmatchcase
 
-SOURCE_POLICY_VERSION = "source-policy-v2-package-manifests"
+SOURCE_POLICY_VERSION = "source-policy-v3-open-include"
 DEPENDENCY_MANIFEST_PATTERNS = (
     "pyproject.toml",
     "package.json",

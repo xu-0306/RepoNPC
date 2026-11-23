@@ -341,6 +341,56 @@ describe("profile translation lifecycle", () => {
     }
   });
 
+  it("reports each target column as pending while it translates and clears it once applied", async () => {
+    const current = profile();
+    current.headline["zh-TW"] = "來源";
+    const pending = deferred();
+    const translate = vi.fn<TranslateProfile>(() => pending.promise);
+    const view = harness(current, translate);
+    const items = emptyProfileTranslationItems(current);
+    expect(items.map((item) => item.field)).toEqual(["headline"]);
+    const request = view.render().run(items);
+    expect(view.render().activity("headline", "en")).toBe("pending");
+    expect(view.render().activity("headline", "zh-TW")).toBeUndefined();
+    expect(view.render().activity("bio", "en")).toBeUndefined();
+    pending.resolve(translated(items));
+    await request;
+    expect(view.options.profile.headline.en).not.toBe("");
+    expect(view.render().activity("headline", "en")).toBeUndefined();
+  });
+
+  it("marks a column skipped when its source changed during translation, until the owner rewrites it", async () => {
+    const current = profile();
+    current.headline["zh-TW"] = "來源";
+    const pending = deferred();
+    const translate = vi.fn<TranslateProfile>(() => pending.promise);
+    const view = harness(current, translate);
+    const items = emptyProfileTranslationItems(current);
+    const request = view.render().run(items);
+    view.render().edit("headline", "zh-TW", "來源，又改了一次");
+    expect(view.render().activity("headline", "en")).toBe("pending");
+    pending.resolve(translated(items));
+    await request;
+    expect(view.options.profile.headline.en).toBe("");
+    expect(view.render().activity("headline", "en")).toBe("skipped");
+    view.render().edit("headline", "en", "My own wording");
+    expect(view.render().activity("headline", "en")).toBeUndefined();
+  });
+
+  it("marks the requested columns failed when the request fails and keeps the error code", async () => {
+    const current = profile();
+    current.headline["zh-TW"] = "來源";
+    const translate = vi.fn<TranslateProfile>(async () => {
+      throw new Error("PROVIDER_TIMEOUT");
+    });
+    const view = harness(current, translate);
+    await view.render().run(emptyProfileTranslationItems(current));
+    expect(view.render().errorCode).toBe("PROVIDER_TIMEOUT");
+    expect(view.render().activity("headline", "en")).toBe("failed");
+    expect(view.render().activity("bio", "en")).toBeUndefined();
+    expect(view.options.profile.headline.en).toBe("");
+  });
+
   it("rejects a model response for a derive pair and blocks model items while no model is accepted", async () => {
     const target = LANGUAGES.find((language) => "derive" in language)!;
     const source = LANGUAGES.find(

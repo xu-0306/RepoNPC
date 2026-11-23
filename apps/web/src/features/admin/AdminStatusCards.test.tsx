@@ -100,6 +100,52 @@ describe("admin workspace navigation and status", () => {
     expect(markup).not.toContain("connection_id");
   });
 
+  it.each([
+    ["zh-TW", "AI 輔助設定進度 · 已完成 2/6", "手動設定進度 · 已完成 4/4"],
+    ["zh-CN", "AI 辅助设置进度 · 已完成 2/6", "手动设置进度 · 已完成 4/4"],
+    [
+      "en",
+      "AI-assisted setup progress · 2/6 complete",
+      "Manual setup progress · 4/4 complete",
+    ],
+  ] as const)(
+    "identifies which setup steps the summary counts in %s",
+    (locale, ai, manual) => {
+      const model = {
+        model: null,
+        connection: null,
+        provider: null,
+        state: "unconfigured",
+      } as const;
+      const status = { chat: model, embedding: model, publicBundleId: null };
+      const state = initialGuidedOnboardingState();
+      const analysis = renderToStaticMarkup(
+        <AdminStatusCards
+          locale={locale}
+          state={{ ...state, step: "analysis", route: "ai" }}
+          status={status}
+        />,
+      );
+      const draft = renderToStaticMarkup(
+        <AdminStatusCards
+          locale={locale}
+          state={{ ...state, step: "draft", route: "manual" }}
+          status={status}
+        />,
+      );
+      expect(
+        analysis
+          .match(/<summary>(.*?)<\/summary>/)?.[1]
+          ?.replaceAll("<!-- -->", ""),
+      ).toContain(ai);
+      expect(
+        draft
+          .match(/<summary>(.*?)<\/summary>/)?.[1]
+          ?.replaceAll("<!-- -->", ""),
+      ).toContain(manual);
+    },
+  );
+
   it("keeps an icon on the model card when the built-in local model has no brand", () => {
     const markup = renderToStaticMarkup(
       <AdminStatusCards

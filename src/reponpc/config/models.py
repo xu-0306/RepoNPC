@@ -31,6 +31,65 @@ CHARACTER_PACK_ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:[._/-][a-z0-9]+)*$")
 CHARACTER_OPTION_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 GITHUB_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
 MAX_CONFIG_BYTES = 1024 * 1024
+DEFAULT_INCLUDE_PATTERNS = ("**",)
+# Frozen to the historical guided preset, even if manifest conventions change.
+_LEGACY_DEFAULT_INCLUDE_PATTERNS = (
+    "*.md",
+    "*.markdown",
+    "docs/**",
+    "src/**",
+    "apps/**",
+    "pyproject.toml",
+    "package.json",
+    "Cargo.toml",
+    "go.mod",
+    "requirements*.txt",
+    "requirements*.in",
+    "Pipfile",
+    "setup.py",
+    "setup.cfg",
+    "Gemfile",
+    "composer.json",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "settings.gradle.kts",
+    "gradle.properties",
+    "mix.exs",
+    "pubspec.yaml",
+    "Package.swift",
+    "*.csproj",
+    "*.fsproj",
+    "*.vbproj",
+    "*.c",
+    "*.cc",
+    "*.cpp",
+    "*.cs",
+    "*.css",
+    "*.go",
+    "*.h",
+    "*.hpp",
+    "*.html",
+    "*.java",
+    "*.js",
+    "*.jsx",
+    "*.kt",
+    "*.kts",
+    "*.php",
+    "*.py",
+    "*.rb",
+    "*.rs",
+    "*.sh",
+    "*.sql",
+    "*.swift",
+    "*.ts",
+    "*.tsx",
+    "*.vue",
+    "*.ps1",
+    "*.bat",
+    "*.cmd",
+)
 SECRET_KEY_PARTS = (
     "api_key",
     "apikey",
@@ -191,7 +250,7 @@ class RepositoryConfig(StrictModel):
         default=(), max_length=100
     )
     demo_url: str | None = None
-    include: tuple[str, ...]
+    include: tuple[str, ...] = DEFAULT_INCLUDE_PATTERNS
     exclude: tuple[str, ...] = ()
     claims: tuple[ClaimConfig, ...] = ()
 
@@ -209,6 +268,12 @@ class RepositoryConfig(StrictModel):
     @classmethod
     def validate_patterns(cls, values: tuple[str, ...]) -> tuple[str, ...]:
         return tuple(_relative_pattern(value) for value in values)
+
+
+def upgrade_legacy_include(patterns: tuple[str, ...]) -> tuple[str, ...]:
+    if {pattern.strip() for pattern in patterns} == set(_LEGACY_DEFAULT_INCLUDE_PATTERNS):
+        return DEFAULT_INCLUDE_PATTERNS
+    return patterns
 
 
 class BuiltinCharacterPackConfig(StrictModel):

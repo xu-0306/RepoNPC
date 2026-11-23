@@ -62,6 +62,7 @@ const reply = (
   insufficient: boolean,
   suggestions: string[] = [],
   kind?: unknown,
+  answerLanguage?: LanguageTag,
 ) =>
   new Response(
     frame("metadata", {}) +
@@ -70,6 +71,7 @@ const reply = (
         insufficient_evidence: insufficient,
         suggested_questions: suggestions,
         no_match_kind: kind,
+        answer_language: answerLanguage,
       }),
   );
 
@@ -133,6 +135,7 @@ async function app(
   faqQuestions: string[] = [],
   online = true,
   liveChatConfigured = true,
+  statusResponse?: Promise<{ chat_available: boolean }>,
 ) {
   const profile: PublicProfile = {
     schema_version: 1,
@@ -171,10 +174,14 @@ async function app(
   };
   data.profile.mockResolvedValue(profile);
   data.faq.mockResolvedValue(faq);
-  data.status.mockResolvedValue({
-    chat_available: online,
-    ...(liveChatConfigured ? {} : { live_chat_configured: false }),
-  });
+  data.status.mockImplementation(
+    () =>
+      statusResponse ??
+      Promise.resolve({
+        chat_available: online,
+        ...(liveChatConfigured ? {} : { live_chat_configured: false }),
+      }),
+  );
   const render = () => {
     hooks.cursor = 0;
     hooks.effects = [];
@@ -196,19 +203,66 @@ async function app(
   return { render, markup, submit };
 }
 
+it.each([true, false])(
+  "shows a neutral state while checking chat before availability becomes %s",
+  async (available) => {
+    let resolve!: (result: { chat_available: boolean }) => void;
+    const status = new Promise<{ chat_available: boolean }>((done) => {
+      resolve = done;
+    });
+    const view = await app(
+      "zh-TW",
+      [],
+      ["Fixture question"],
+      true,
+      true,
+      status,
+    );
+    const copy = messages["zh-TW"];
+    expect(view.markup()).toContain(copy.statusLoading);
+    expect(view.markup()).not.toContain(copy.statusUnavailable);
+    expect(view.markup()).not.toContain(copy.restingBadge);
+    expect(view.markup()).not.toContain(
+      `<span class="px-badge">${copy.statusAvailable}</span>`,
+    );
+    expect(view.render().offlineFaqAvailable).toBe(false);
+    resolve({ chat_available: available });
+    await vi.waitFor(() =>
+      expect(view.markup()).toContain(
+        available ? copy.statusReady : copy.statusUnavailable,
+      ),
+    );
+    expect(view.markup()).not.toContain(copy.statusLoading);
+    expect(view.render().offlineFaqAvailable).toBe(!available);
+  },
+);
+
 describe("visitor no-match UX", () => {
-  it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
-    "distinguishes success, temporary failure and absent information in %s",
-    async (locale) => {
+  it.each([
+    ["zh-TW", "這題不在介紹範圍內"],
+    ["zh-CN", "这题不在介绍范围内"],
+    ["en", "This site doesn’t cover this question"],
+    ["es", "Esta pregunta queda fuera del alcance del sitio"],
+  ] as const)(
+    "distinguishes success, temporary failure, absent information and a scope decline in %s",
+    async (locale, outsideScope) => {
       const copy = messages[locale].processingStatus;
-      const expected = [copy.complete, copy.unanswered, copy.notInPortfolio];
-      expect(new Set(expected).size).toBe(3);
+      const expected = [
+        copy.complete,
+        copy.unanswered,
+        copy.notInPortfolio,
+        outsideScope,
+      ];
+      expect(new Set(expected).size).toBe(4);
       const send = vi
         .fn()
         .mockResolvedValueOnce(reply("Synthetic result", false))
         .mockResolvedValueOnce(reply("Synthetic result", true, [], "temporary"))
         .mockResolvedValueOnce(
           reply("Synthetic result", true, [], "no_content"),
+        )
+        .mockResolvedValueOnce(
+          reply("Synthetic result", true, [], "scope_declined"),
         );
       vi.stubGlobal("fetch", send);
       const view = await app(locale, []);
@@ -216,6 +270,7 @@ describe("visitor no-match UX", () => {
         "complete",
         "unanswered",
         "notInPortfolio",
+        "outsideScope",
       ].entries()) {
         await view.submit("Synthetic input");
         expect(view.render().turns.at(-1)?.process?.status).toBe(status);
@@ -225,8 +280,10 @@ describe("visitor no-match UX", () => {
             turns={[view.render().turns.at(-1)!]}
           />,
         );
+        const lang =
+          locale === "es" && status === "outsideScope" ? ' lang="es"' : "";
         expect(markup).toContain(
-          `<p class="chat-process__status" role="status" aria-live="polite">${expected[index]}</p>`,
+          `<p class="chat-process__status" role="status" aria-live="polite"${lang}>${expected[index]}</p>`,
         );
         expect(markup.includes(`>${messages[locale].askAgain}</button>`)).toBe(
           status === "unanswered",
@@ -577,4 +634,105 @@ describe("locale changes in conversation history", () => {
     expect(view.markup()).not.toContain(messages.en.genericError);
     expect(view.render().turns[0].content).toBe("保留實際對話");
   });
+});
+
+it("marks a live answer with its language and renders only supported inline markers", async () => {
+  const text =
+    "**Check** `python <skill-dir>/check.py`\nRead <path>. a < b > c. `unmatched **marker";
+  const send = vi
+    .fn()
+    .mockImplementation(async () => reply(text, false, [], undefined, "en"));
+  vi.stubGlobal("fetch", send);
+  const view = await app("zh-TW", []);
+  await view.submit("How do I check the files?");
+  const markup = view.markup();
+  expect(markup).toContain('<div class="turn__body" lang="en">');
+  expect(markup).toContain("<strong>Check</strong>");
+  expect(markup).toContain("<code>python &lt;skill-dir&gt;/check.py</code>");
+  expect(markup).toContain("&lt;path&gt;. a &lt; b &gt; c.");
+  expect(markup).toContain("`unmatched **marker");
+  expect(markup).not.toContain("<skill-dir>");
+});
+
+it.each(["zh-TW", "en"] as const)(
+  "hints once after two consecutive temporary failures on the same question in %s",
+  async (locale) => {
+    const suggestions = [
+      "Question A?",
+      "Question B?",
+      "Question C?",
+      "Question D?",
+    ];
+    const send = vi
+      .fn()
+      .mockImplementation(async () =>
+        reply(
+          "Temporary unavailable.",
+          true,
+          ["Ignore suggestions from a temporary response"],
+          "temporary",
+        ),
+      );
+    vi.stubGlobal("fetch", send);
+    const view = await app(locale, suggestions);
+    const hint = messages[locale].rephraseQuestion;
+    await view.submit("Try this question?");
+    expect(view.markup()).not.toContain(hint);
+    expect(view.render().turns.at(-1)?.suggestedQuestions).toEqual([]);
+    await view.submit("A different question?");
+    expect(view.markup()).not.toContain(hint);
+    await view.submit("Try this question?");
+    expect(view.markup()).not.toContain(hint);
+    await view.submit("Try this question?");
+    expect(view.markup().split(hint)).toHaveLength(2);
+    expect(view.render().turns.at(-1)?.suggestedQuestions).toEqual(
+      suggestions.slice(0, 3),
+    );
+    await view.submit("Try this question?");
+    expect(view.markup().split(hint)).toHaveLength(2);
+    expect(send).toHaveBeenCalledTimes(5);
+  },
+);
+
+it("renders only GitHub project links for a scope decline", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(
+          frame("metadata", {}) +
+            frame("token", { delta: "See GitHub for code details." }) +
+            frame("complete", {
+              insufficient_evidence: true,
+              no_match_kind: "scope_declined",
+              answer_language: "en",
+              suggested_questions: ["What does the project do?"],
+              project_links: [
+                {
+                  label: "sample/river-tools",
+                  url: "https://github.com/sample/river-tools",
+                },
+                {
+                  label: "sample/tide-clock",
+                  url: "https://github.com/sample/tide-clock",
+                },
+                { label: "Unsafe link", url: "https://invalid.example/a/b" },
+              ],
+            }),
+        ),
+    ),
+  );
+  const view = await app("zh-TW", []);
+  await view.submit("Paste the code.");
+  const markup = view.markup();
+  expect(markup).toContain('<div class="turn__body" lang="en">');
+  expect(markup).toContain("See GitHub for code details.");
+  expect(markup).toContain(
+    'href="https://github.com/sample/river-tools" rel="noopener noreferrer"',
+  );
+  expect(markup).toContain(
+    'href="https://github.com/sample/tide-clock" rel="noopener noreferrer"',
+  );
+  expect(markup).toContain("What does the project do?");
+  expect(markup).not.toContain("Unsafe link");
 });

@@ -75,34 +75,7 @@ repositories:
       - RAG
     demo_url: https://demo.example.com
     include:
-      - README.md
-      - docs/**
-      - pyproject.toml
-      - package.json
-      # Root dependency manifests; shared defaults live in indexing/manifests.py.
-      - Cargo.toml
-      - go.mod
-      - requirements*.txt
-      - requirements*.in
-      - Pipfile
-      - setup.py
-      - setup.cfg
-      - Gemfile
-      - composer.json
-      - pom.xml
-      - build.gradle
-      - build.gradle.kts
-      - settings.gradle
-      - settings.gradle.kts
-      - gradle.properties
-      - mix.exs
-      - pubspec.yaml
-      - Package.swift
-      - "*.csproj"
-      - "*.fsproj"
-      - "*.vbproj"
-      - src/**
-      - apps/**
+      - "**" # All text paths, subject to exclusions and size limits.
     exclude:
       - docs/generated/**
       - "**/*.min.js"
@@ -132,10 +105,7 @@ repositories:
       - Developer Tools
     demo_url: null
     include:
-      - README.md
-      - docs/**
-      - package.json
-      - src/**
+      - "**" # All text paths, subject to exclusions and size limits.
     exclude:
       - dist/**
     claims:

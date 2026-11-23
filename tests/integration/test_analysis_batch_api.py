@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event
 
 import pytest
 from argon2 import PasswordHasher, Type
@@ -346,6 +348,86 @@ def test_legacy_analysis_is_projected_from_the_durable_batch_event_store(
     assert "event: item_terminal" in event_body
 
 
+def test_project_only_analysis_preserves_latest_owner_selection(tmp_path: Path) -> None:
+    started = Event()
+    released = Event()
+    project = "octocat/project-0"
+
+    def runner(item, _cancelled):
+        rerun = item.input.slug == project and item.input.ref == "rerun"
+        if rerun:
+            started.set()
+            assert released.wait(10)
+        return {"repository": {"slug": item.input.slug}, "rerun": rerun}
+
+    app, _ = _application(tmp_path, runner=runner)
+    root = "/api/admin/onboarding/analysis-batches"
+    full = [_selection(f"octocat/project-{index}") for index in range(5)]
+    changed = [*full[:2], _selection("octocat/new-project")]
+    with TestClient(app, base_url=ORIGIN) as client:
+        headers = {"Origin": ORIGIN, "X-CSRF-Token": _login(client)}
+
+        def start_batch(selections, key):
+            plan = client.post(
+                f"{root}/preflight", headers=headers, json={"selections": selections}
+            )
+            assert plan.status_code == 200, plan.text
+            created = client.post(
+                root,
+                headers=headers,
+                json={
+                    "plan_id": plan.json()["plan_id"],
+                    "idempotency_key": key,
+                    "selections": selections,
+                },
+            )
+            assert created.status_code == 200, created.text
+            return created.json()["batch"]["batch_id"]
+
+        def latest(selections, *, active):
+            response = client.get(f"{root}/latest", headers=headers)
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert [item["slug"] for item in body["selection"]] == [
+                selection["slug"] for selection in selections
+            ]
+            assert body["selection_active"] is active
+            return {item["slug"]: item for item in body["items"]}
+
+        def wait_for_completion(batch_id):
+            for _attempt in range(200):
+                body = client.get(f"{root}/{batch_id}", headers=headers).json()
+                if body["state"] == "completed":
+                    return
+                time.sleep(0.01)
+            pytest.fail(f"Batch did not complete: {body['state']}")
+
+        wait_for_completion(start_batch(full, "resume-full-selection"))
+        original = latest(full, active=False)[project]["item_id"]
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(
+                client.post,
+                "/api/admin/onboarding/repositories/analyze",
+                headers=headers,
+                json={"slug": project, "ref": "rerun", "include": [], "exclude": []},
+            )
+            try:
+                assert started.wait(10)
+                assert latest(full, active=True)[project]["item_id"] == original
+            finally:
+                released.set()
+            result = pending.result()
+        assert result.status_code == 200, result.text
+        newer = latest(full, active=False)[project]
+        assert newer["item_id"] != original
+        assert newer["result"]["rerun"] is True
+
+        wait_for_completion(start_batch(changed, "resume-changed-selection"))
+        latest(changed, active=False)
+        wait_for_completion(start_batch(full[-1:], "resume-single-selection"))
+        latest(full[-1:], active=False)
+
+
 @pytest.mark.parametrize(
     "reason", ["PROVIDER_OUTPUT_SCHEMA_INVALID", "PROVIDER_OUTPUT_LIMIT_REACHED"]
 )
@@ -618,6 +700,11 @@ def test_partial_batch_recovers_only_failed_item_and_preserves_successes(
             f"/api/admin/onboarding/analysis-batches/{source_batch_id}",
             headers={"Origin": ORIGIN},
         ).json()
+        latest = client.get("/api/admin/onboarding/analysis-batches/latest", headers=headers).json()
+        assert [item["slug"] for item in latest["selection"]] == [
+            selection["slug"] for selection in selections
+        ]
+        assert latest["selection_active"] is False
 
     assert len(succeeded) == 2
     assert {item["result"]["inferences"][0]["title"]["en"] for item in succeeded} == {
@@ -657,3 +744,129 @@ def test_partial_batch_recovers_only_failed_item_and_preserves_successes(
         "octocat/fails-once": 2,
         "octocat/two": 1,
     }
+
+
+def test_scoped_retry_only_requeues_its_item_and_can_be_replayed(tmp_path: Path) -> None:
+    released = Event()
+
+    def runner(item, _cancelled):
+        assert released.wait(5)
+        return {"repository": {"slug": item.input.slug}}
+
+    app, database = _application(tmp_path, runner=runner)
+    store = BatchRuntimeStore(database)
+    batch, _ = store.create_batch(
+        BatchCreateRequest(
+            plan_id="scoped-retry",
+            selection_hash="a" * 64,
+            idempotency_key="scoped-retry",
+            items=tuple(
+                BatchItemInput(slug=slug, ref=None, include=(), exclude=(), commit_sha=SHA)
+                for slug in ("octocat/one", "octocat/two")
+            ),
+        )
+    )
+    for _ in batch.items:
+        claimed = store.claim_next_item(batch.batch_id)
+        assert claimed is not None
+        store.fail_item(claimed, code="PROVIDER_ERROR")
+    root = "/api/admin/onboarding/analysis-batches"
+    retry = f"{root}/{batch.batch_id}/retry"
+    item_id = batch.items[0].item_id
+    body = {"item_id": item_id}
+
+    with TestClient(app, base_url=ORIGIN) as client:
+        try:
+            assert client.post(retry, headers={"Origin": ORIGIN}, json=body).status_code == 401
+            headers = {"Origin": ORIGIN, "X-CSRF-Token": _login(client)}
+            assert client.post(retry, headers={"Origin": ORIGIN}, json=body).status_code == 403
+            assert (
+                client.post(
+                    retry, headers={**headers, "Origin": "https://other.example"}, json=body
+                ).status_code
+                == 403
+            )
+            assert client.post(retry, headers=headers, json={**body, "extra": 1}).status_code == 400
+            assert (
+                client.post(retry, headers=headers, json={"item_id": "missing"}).status_code == 409
+            )
+            for _ in range(2):
+                response = client.post(retry, headers=headers, json=body)
+                assert response.status_code == 200
+                assert response.json()["items"][1]["state"] == "failed"
+            latest = client.get(f"{root}/latest", headers=headers).json()
+            assert [item["slug"] for item in latest["selection"]] == [
+                item.slug for item in batch.items
+            ]
+            assert latest["selection_active"] is True
+            assert (
+                sum(
+                    event.event_type == "batch_retry"
+                    for event in store.events_after(batch.batch_id, after_event_id=None)
+                )
+                == 1
+            )
+            assert app.openapi()["paths"][f"{root}/{{batch_id}}/retry"]["post"]["requestBody"][
+                "content"
+            ]["application/json"]["schema"]["anyOf"][0]["$ref"].endswith(
+                "AnalysisBatchRetryRequest"
+            )
+        finally:
+            released.set()
+
+
+def test_clear_old_batches_is_owner_only_and_latest_remains_readable(tmp_path: Path) -> None:
+    app, database = _application(tmp_path)
+    store = BatchRuntimeStore(database)
+    snapshots = []
+    for key in ("previous", "current"):
+        snapshot, _ = store.create_batch(
+            BatchCreateRequest(
+                plan_id=key,
+                selection_hash="a" * 64,
+                idempotency_key=key,
+                items=(
+                    BatchItemInput(
+                        slug="octocat/repo", ref=None, include=(), exclude=(), commit_sha=SHA
+                    ),
+                ),
+            )
+        )
+        claimed = store.claim_next_item(snapshot.batch_id)
+        assert claimed is not None
+        if key == "previous":
+            store.fail_item(claimed, code="PROVIDER_ERROR")
+        else:
+            store.complete_item(claimed, result={"repository": {"slug": "octocat/repo"}})
+        snapshots.append(snapshot)
+    previous, current = snapshots
+    root = "/api/admin/onboarding/analysis-batches"
+    path = f"{root}/clear-old"
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.post(path, headers={"Origin": ORIGIN}).status_code == 401
+        assert client.get(f"{root}/latest", headers={"Origin": ORIGIN}).status_code == 401
+        headers = {"Origin": ORIGIN, "X-CSRF-Token": _login(client)}
+        assert client.post(path, headers={"Origin": ORIGIN}).status_code == 403
+        assert (
+            client.post(path, headers={**headers, "Origin": "https://other.example"}).status_code
+            == 403
+        )
+        assert (
+            client.get(f"{root}/latest", headers={"Origin": "https://other.example"}).status_code
+            == 403
+        )
+        assert client.post(path, headers=headers).json() == {"dismissed": 1}
+        assert client.post(path, headers=headers).json() == {"dismissed": 0}
+        assert client.get(f"{root}/active", headers=headers).status_code == 404
+        latest = client.get(f"{root}/latest", headers=headers)
+        assert latest.headers["Cache-Control"] == "no-store"
+        assert [item["item_id"] for item in latest.json()["items"]] == [current.items[0].item_id]
+        assert latest.json()["selection"] == [
+            {"slug": "octocat/repo", "ref": None, "include": [], "exclude": []}
+        ]
+        assert latest.json()["selection_active"] is False
+        assert latest.json()["items"][0]["result"]["repository"]["slug"] == "octocat/repo"
+        history = client.get(f"{root}/{previous.batch_id}", headers=headers).json()["items"][0]
+        assert history["superseded_at"] is not None
+        assert history["error_code"] == "PROVIDER_ERROR"
+        assert "post" in app.openapi()["paths"][path]

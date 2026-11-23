@@ -20,6 +20,7 @@ const catalogs = {
     chatTitle: "詢問作品集",
     statusReady: "聊天目前可以使用。",
     statusUnavailable: "聊天目前休息中，作品集仍可瀏覽。",
+    statusLoading: "正在確認聊天狀態…",
     npcOnline: "NPC 線上",
     npcResting: "NPC 休息中",
     recheckStatus: "重新檢查聊天狀態",
@@ -54,6 +55,7 @@ const catalogs = {
     dailyBudget: "今天的聊天額度已用完。請明天再試。",
     retry: "重試這個問題",
     askAgain: "再問一次",
+    rephraseQuestion: "可以換個說法再問。",
     retryProfile: "重新載入作品集",
     avatarLink: "查看頭像",
     streamingAnswer: "正在接收回答…",
@@ -70,6 +72,7 @@ const catalogs = {
       complete: "回答完成",
       unanswered: "這次沒有答出來",
       notInPortfolio: "作品集裡沒有這項資訊",
+      outsideScope: "這題不在介紹範圍內",
       failed: "這次回答未完成",
       cancelled: "已停止處理",
     },
@@ -116,6 +119,7 @@ const catalogs = {
     visitorWelcomeText:
       "從下方問題開始，或直接輸入你想了解的內容。回答會附上可查證的來源。",
     questionEvidenceHint: "RepoNPC 會根據這裡的專案資料回答。",
+    questionKeyboardHint: "按 Enter 送出，按 Shift+Enter 換行。",
     suggestionItems: [
       "這些專案解決了哪些問題？",
       "哪些專案用了 Python？它幫忙做什麼？",
@@ -136,6 +140,7 @@ const catalogs = {
     chatTitle: "询问作品集",
     statusReady: "聊天目前可以使用。",
     statusUnavailable: "聊天目前休息中，作品集仍可浏览。",
+    statusLoading: "正在确认聊天状态…",
     npcOnline: "NPC 在线",
     npcResting: "NPC 休息中",
     recheckStatus: "重新检查聊天状态",
@@ -170,6 +175,7 @@ const catalogs = {
     dailyBudget: "今天的聊天额度已用完。请明天再试。",
     retry: "重试这个问题",
     askAgain: "再问一次",
+    rephraseQuestion: "可以换个说法再问。",
     retryProfile: "重新加载作品集",
     avatarLink: "查看头像",
     streamingAnswer: "正在接收回答…",
@@ -186,6 +192,7 @@ const catalogs = {
       complete: "回答完成",
       unanswered: "这次没有答出来",
       notInPortfolio: "作品集里没有这项信息",
+      outsideScope: "这题不在介绍范围内",
       failed: "这次回答未完成",
       cancelled: "已停止处理",
     },
@@ -232,6 +239,7 @@ const catalogs = {
     visitorWelcomeText:
       "从下方问题开始，或直接输入你想了解的内容。回答会附上可查证的来源。",
     questionEvidenceHint: "RepoNPC 会根据这里的项目数据回答。",
+    questionKeyboardHint: "按 Enter 送出，按 Shift+Enter 换行。",
     suggestionItems: [
       "这些项目解决了哪些问题？",
       "哪些项目用了 Python？它帮忙做什么？",
@@ -254,6 +262,7 @@ const catalogs = {
     chatTitle: "Ask about the portfolio",
     statusReady: "Chat is available.",
     statusUnavailable: "Chat is resting. The portfolio remains available.",
+    statusLoading: "Checking chat status…",
     npcOnline: "NPC online",
     npcResting: "NPC resting",
     recheckStatus: "Recheck chat status",
@@ -291,6 +300,7 @@ const catalogs = {
       "Today's chat budget has been used up. Please try again tomorrow.",
     retry: "Retry this question",
     askAgain: "Ask again",
+    rephraseQuestion: "Try asking in different words.",
     retryProfile: "Reload portfolio",
     avatarLink: "Open avatar",
     streamingAnswer: "Receiving the answer…",
@@ -307,6 +317,7 @@ const catalogs = {
       complete: "Answer complete",
       unanswered: "No answer this time",
       notInPortfolio: "Not in this portfolio",
+      outsideScope: "This site doesn’t cover this question",
       failed: "This answer could not be completed",
       cancelled: "Processing stopped",
     },
@@ -354,6 +365,7 @@ const catalogs = {
     visitorWelcomeText:
       "Choose a question below or ask in your own words. Answers include sources you can check.",
     questionEvidenceHint: "RepoNPC answers using the project information here.",
+    questionKeyboardHint: "Press Enter to send or Shift+Enter for a new line.",
     suggestionItems: [
       "What problems do these projects solve?",
       "Which projects use Python, and what does it help them do?",
@@ -371,6 +383,14 @@ export function messageLocale(tag: LanguageTag): keyof typeof catalogs {
 export const messages = Object.fromEntries(
   LANGUAGES.map(({ tag }) => [tag, catalogs[messageLocale(tag)]]),
 ) as Record<LanguageTag, (typeof catalogs)[keyof typeof catalogs]>;
+
+// Spanish uses English chrome with a localized scope-decline status.
+export const outsideScopeStatus = {
+  "zh-TW": catalogs["zh-TW"].processingStatus.outsideScope,
+  "zh-CN": catalogs["zh-CN"].processingStatus.outsideScope,
+  en: catalogs.en.processingStatus.outsideScope,
+  es: "Esta pregunta queda fuera del alcance del sitio",
+} satisfies Record<LanguageTag, string>;
 
 // Activity lines hold only fixed wording and counts. Repository names, file paths and
 // model-written text are rendered by the component, never passed through these

@@ -15,7 +15,13 @@ from reponpc.i18n.languages import is_language_tag, language_tags
 
 POLICY_DIR = Path(__file__).with_name("policy")
 _MESSAGE_KEYS = frozenset(
-    {"no_match", "no_match_without_suggestions", "temporary_no_match", "owner_prefix"}
+    {
+        "no_match",
+        "no_match_without_suggestions",
+        "temporary_no_match",
+        "owner_prefix",
+        "scope_declined",
+    }
 )
 
 

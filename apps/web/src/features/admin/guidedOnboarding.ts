@@ -228,6 +228,9 @@ export interface GuidedOnboardingState {
   discoveryHasMore: boolean;
   repositories: GuidedRepository[];
   selectionConfirmed: boolean;
+  // The owner-written text offered to every project that has no statement yet.
+  // It lives here, not in the field, so it survives leaving and re-entering the step.
+  sharedStatement: string;
   profile: GuidedProfile;
   locales: SiteLocales;
   profileConfirmed: boolean;
@@ -271,6 +274,7 @@ export type GuidedOnboardingAction =
   | { type: "ANALYSIS_UNAVAILABLE"; slug: string; errorCode?: string }
   | { type: "CONTINUE_TO_CONTRIBUTIONS" }
   | { type: "SET_OWNER_STATEMENT"; slug: string; statement: string }
+  | { type: "SET_SHARED_STATEMENT"; statement: string }
   | { type: "APPLY_DEFAULT_OWNER_STATEMENT"; statement: string }
   | { type: "BEGIN_MANUAL_CONTRIBUTION"; slug: string }
   | { type: "OPEN_CLAIM_EDITOR"; slug: string; kind: SuggestedClaim["kind"] }
@@ -316,12 +320,14 @@ export interface GuidedOnboardingViewProps {
   errorCode: string;
   errorFields?: GuidedFieldError[];
   batchAnalysisView?: ReactNode;
+  analysisCleanup?: ReactNode;
   batchAnalysisTerminal?: boolean;
   batchAnalysisActive?: boolean;
   batchCanCreate?: boolean;
   batchCreatePending?: boolean;
   batchPreflight?: import("./BatchAnalysisPanel").BatchPreflightState;
   batchActions?: import("./BatchAnalysisPanel").BatchActionState;
+  completedSingleAnalysisSlug?: string | null;
   modelSetupView?: ReactNode;
   modelSetupReturn?: boolean;
   analysisSelection: AnalysisSelectionView | null;
@@ -331,7 +337,6 @@ export interface GuidedOnboardingViewProps {
   onResolve: (repository: string, ref: string | null) => void;
   onAnalyze: (slug: string) => void;
   onCreateBatch?: () => void;
-  onRetryBatchPreflight?: () => void;
   onRefreshAnalysisSelection: () => void;
   onSuggestContribution: (slug: string) => void;
   onSuggestAllContributions?: () => void;
@@ -363,6 +368,7 @@ interface PersistedGuidedOnboarding {
   profileConfirmed: boolean;
   modelsConfigured?: boolean;
   route?: "ai" | "manual";
+  sharedStatement?: string;
   repositories: PersistedRepository[];
 }
 
@@ -395,6 +401,7 @@ export function initialGuidedOnboardingState(
     discoveryHasMore: false,
     repositories: [],
     selectionConfirmed: false,
+    sharedStatement: "",
     profile: emptyGuidedProfile(supported),
     profileConfirmed: false,
     rawYamlHasUnmappedChanges: false,
@@ -483,6 +490,7 @@ export function guidedOnboardingFromConfig(
     discoveryHasMore: false,
     repositories,
     selectionConfirmed: true,
+    sharedStatement: "",
     profile: {
       displayName: profileValue.display_name,
       githubLogin: profileValue.github_login,
@@ -497,6 +505,42 @@ export function guidedOnboardingFromConfig(
     rawYamlHasUnmappedChanges: false,
     modelsConfigured: false,
     route: "manual",
+  };
+}
+
+export interface StoredAnalysisSelection {
+  slug: string;
+  ref: string | null;
+  include: string[];
+  exclude: string[];
+}
+
+export function guidedOnboardingFromAnalysisSelection(
+  state: GuidedOnboardingState,
+  selection: readonly StoredAnalysisSelection[],
+): GuidedOnboardingState {
+  return {
+    ...state,
+    step: "analysis",
+    selectionConfirmed: true,
+    repositories: selection.map(({ slug, ref, include, exclude }) => ({
+      metadata: metadataFromConfig(slug),
+      ref,
+      include,
+      exclude,
+      selected: true,
+      confirmedSelectionFingerprint: selectionFingerprint({
+        ref,
+        include,
+        exclude,
+      }),
+      analysisStatus: "idle",
+      analysis: null,
+      ownerStatement: "",
+      proposal: null,
+      previousContribution: null,
+      confirmedContribution: null,
+    })),
   };
 }
 
@@ -752,6 +796,9 @@ export function guidedOnboardingReducer(
           confirmedContribution: null,
         };
       });
+    case "SET_SHARED_STATEMENT":
+      requireStep(state, "contributions");
+      return { ...state, sharedStatement: action.statement };
     case "APPLY_DEFAULT_OWNER_STATEMENT": {
       requireStep(state, "contributions");
       // The owner wrote this text; it only fills projects that are still empty.
@@ -1025,6 +1072,7 @@ export function serializeGuidedOnboarding(
     profileConfirmed: state.profileConfirmed,
     modelsConfigured: state.modelsConfigured,
     route: state.modelSetupReturn?.route ?? state.route,
+    sharedStatement: state.sharedStatement,
     repositories: selectedRepositories(state).map((repository) => ({
       slug: repository.metadata.slug,
       metadata: { ...repository.metadata },
@@ -1116,6 +1164,8 @@ export function parseGuidedOnboarding(
       discoveryHasMore: value.discoveryHasMore,
       repositories,
       selectionConfirmed: value.selectionConfirmed,
+      sharedStatement:
+        typeof value.sharedStatement === "string" ? value.sharedStatement : "",
       profile,
       locales,
       profileConfirmed: value.profileConfirmed,

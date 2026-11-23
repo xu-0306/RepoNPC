@@ -36,6 +36,14 @@ export interface EmbeddingProfileView {
   compute_device?: "cpu" | "gpu";
 }
 
+export function embeddingModelName(
+  profile: Pick<EmbeddingProfileView, "provider" | "model_id">,
+): string {
+  return profile.provider === "builtin_onnx"
+    ? profile.model_id.replace(/:[\da-f]{40}$/i, "")
+    : profile.model_id;
+}
+
 export interface EmbeddingModelCatalogEntry {
   provider: "ollama";
   model_id: string;
@@ -164,7 +172,7 @@ const COPY = {
   },
 } as const;
 
-function connectionLabel(
+export function connectionLabel(
   connections: ModelConnectionView[],
   connectionId: string | null,
   locale: Locale,
@@ -178,8 +186,8 @@ function connectionLabel(
   if (connection.source === "host-managed") {
     return copyFor(
       locale,
-      "環境預設連線（資料查找）",
-      "Environment connection (content finding)",
+      "啟動時設定的資料查找服務",
+      "Content finder service set at startup",
     );
   }
   return connection.display_name;
@@ -382,7 +390,7 @@ export function EmbeddingProfilePanel({
                   modelId={profile.model_id}
                   provider={profile.provider}
                 />
-                <strong>{profile.model_id}</strong>
+                <strong>{embeddingModelName(profile)}</strong>
                 <span className="model-card__provider">
                   {profile.last_error_code
                     ? copyFor(locale, "測試失敗", "Test failed")
@@ -427,6 +435,17 @@ export function EmbeddingProfilePanel({
               {managementActions && profile.active && (
                 <strong className="model-card__state">{copy.active}</strong>
               )}
+              {profile.status === "reindex_required" &&
+                profile.last_probed_at &&
+                !profile.last_error_code && (
+                  <p>
+                    {copyFor(
+                      locale,
+                      "搜尋用的網站資料尚未準備完成。",
+                      "The website data for search still needs to be prepared.",
+                    )}
+                  </p>
+                )}
               {profile.last_error_code && (
                 <p
                   role="alert"
@@ -451,7 +470,7 @@ export function EmbeddingProfilePanel({
                   <button
                     type="button"
                     disabled={pending}
-                    aria-label={`${copyFor(locale, "編輯", "Edit")} ${profile.model_id} · ${connectionLabel(connections, profile.connection_reference, locale)}`}
+                    aria-label={`${copyFor(locale, "編輯", "Edit")} ${embeddingModelName(profile)} · ${connectionLabel(connections, profile.connection_reference, locale)}`}
                     onClick={() => edit(profile)}
                   >
                     {copyFor(locale, "編輯", "Edit")}
@@ -459,7 +478,7 @@ export function EmbeddingProfilePanel({
                 )}
               <button
                 disabled={pending || profile.status === "reindexing"}
-                aria-label={`${copyFor(locale, "測試模型", "Test model")} ${profile.model_id} · ${connectionLabel(connections, profile.connection_reference, locale)}`}
+                aria-label={`${copyFor(locale, "測試模型", "Test model")} ${embeddingModelName(profile)} · ${connectionLabel(connections, profile.connection_reference, locale)}`}
                 onClick={() => onProbe(profile.profile_id)}
                 type="button"
               >
@@ -506,7 +525,7 @@ export function EmbeddingProfilePanel({
               )}
               <DeleteSettingButton
                 locale={locale}
-                name={profile.model_id}
+                name={embeddingModelName(profile)}
                 kind="model"
                 pending={pending}
                 blockedReason={
@@ -568,6 +587,12 @@ export function EmbeddingProfilePanel({
               <details className="model-card__technical">
                 <summary>{copy.technical}</summary>
                 <dl>
+                  {embeddingModelName(profile) !== profile.model_id && (
+                    <>
+                      <dt>{copyFor(locale, "模型版本", "Model version")}</dt>
+                      <dd>{profile.model_id}</dd>
+                    </>
+                  )}
                   <dt>{copy.dimension}</dt>
                   <dd>
                     {profile.dimension ??
@@ -629,13 +654,11 @@ export function EmbeddingProfilePanel({
                     key={modelConnection.connection_id}
                     value={modelConnection.connection_id}
                   >
-                    {modelConnection.source === "host-managed"
-                      ? copyFor(
-                          locale,
-                          "環境預設連線（資料查找）",
-                          "Environment connection (content finding)",
-                        )
-                      : modelConnection.display_name}
+                    {connectionLabel(
+                      connections,
+                      modelConnection.connection_id,
+                      locale,
+                    )}
                   </option>
                 ))}
               </select>

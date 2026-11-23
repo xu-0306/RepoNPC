@@ -106,7 +106,7 @@ export interface CharacterAssetConverterProps {
 const COPY = {
   "zh-TW": {
     heading: "製作角色動畫",
-    eyebrow: "WORKSHOP / CHARACTER",
+    eyebrow: "角色工作區",
     subtitle: "上傳素材，預覽七種動作後套用到作品集。",
     howTo: "製作步驟",
     empty: "上傳素材後即可預覽角色。",
@@ -202,7 +202,7 @@ const COPY = {
   },
   en: {
     heading: "Create character animation",
-    eyebrow: "WORKSHOP / CHARACTER",
+    eyebrow: "Character workshop",
     subtitle:
       "Upload art, preview seven actions and apply it to your portfolio.",
     howTo: "Creation steps",

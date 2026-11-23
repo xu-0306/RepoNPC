@@ -4,7 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { LanguageTag as Locale } from "../../i18n/languages";
 import type { ChatProfileView } from "./ChatProfilePanel";
-import type { EmbeddingProfileView } from "./EmbeddingProfilePanel";
+import {
+  connectionLabel as embeddingConnectionLabel,
+  embeddingModelName,
+  type EmbeddingProfileView,
+} from "./EmbeddingProfilePanel";
 import type { ModelConnectionView } from "./ModelConnectionPanel";
 
 export type AnalysisSelectionRoleView = {
@@ -149,16 +153,23 @@ export function AnalysisSelectionPanel({
       "connection_id" in profile
         ? profile.connection_id
         : profile.connection_reference;
-    const service = connections?.find(
-      (c) => c.connection_id === connectionId,
-    )?.display_name;
+    const model =
+      "connection_id" in profile
+        ? profile.model_id
+        : embeddingModelName(profile);
+    const service =
+      "connection_id" in profile
+        ? connections?.find((c) => c.connection_id === connectionId)
+            ?.display_name
+        : connectionId &&
+          embeddingConnectionLabel(connections ?? [], connectionId, locale);
     const peers = [...chatProfiles, ...embeddingProfiles].filter(
       (p) =>
-        p.model_id === profile.model_id &&
+        ("connection_id" in p ? p.model_id : embeddingModelName(p)) === model &&
         ("connection_id" in p ? p.connection_id : p.connection_reference) ===
           connectionId,
     );
-    return `${profile.model_id}${service ? ` · ${service}` : ""}${peers.length > 1 ? ` · ${profile.profile_id.slice(-6)}` : ""}`;
+    return `${model}${service ? ` · ${service}` : ""}${peers.length > 1 ? ` · ${profile.profile_id.slice(-6)}` : ""}`;
   }
   const unavailableReason = value?.reason.includes("REVISION_STALE")
     ? copyFor(

@@ -17,7 +17,11 @@ from reponpc.providers import (
     ProviderMessage,
     ProviderResult,
 )
+from reponpc.providers.openai_responses import OpenAIResponsesChatProvider
+from reponpc.providers.response_diagnostics import ResponsesFailureKind, ResponsesPayloadError
 from reponpc.providers.runtime import ProviderRuntime
+from tests.unit.test_chat_stream import CAP, sse
+from tests.unit.test_openai_responses import ANSWER, SequentialStreamTransport, completed, events
 
 IDENTITY = EmbeddingIdentity(
     adapter="ollama",
@@ -113,6 +117,68 @@ def test_transient_chat_failure_retries_same_provider_once_within_deadline() -> 
 
     assert result.content == "ok"
     assert chat.calls == [1.0, 0.9]
+
+
+@pytest.mark.parametrize("second_empty", [False, True])
+def test_responses_empty_stream_retries_inside_same_deadline(second_empty: bool) -> None:
+    transport = SequentialStreamTransport(
+        sse("[DONE]"),
+        [] if second_empty else sse({"type": "response.completed", "response": completed()}),
+    )
+    chat = OpenAIResponsesChatProvider(
+        "https://example.invalid/v1", "fixture", CAP, transport=transport
+    )
+    clock = iter([0.0, 0.0, 0.25])
+    runtime = ProviderRuntime(
+        chat=chat,
+        embedding=FixtureEmbedding(READY),
+        retry_base_seconds=0,
+        monotonic=lambda: next(clock),
+    )
+
+    def run():
+        return runtime.generate_with_progress(
+            (ProviderMessage("user", "question"),),
+            {},
+            10,
+            1.0,
+            on_progress=lambda _: None,
+            cancelled=lambda: False,
+        )
+
+    if second_empty:
+        with pytest.raises(ResponsesPayloadError) as error:
+            run()
+        assert error.value.code is ProviderFailureCode.UNAVAILABLE
+        assert error.value.stream_failure_kind is ResponsesFailureKind.EMPTY_STREAM
+    else:
+        assert run().content == ANSWER
+    assert transport.timeouts == [1.0, 0.75]
+    assert transport.requests[0] == transport.requests[1]
+
+
+def test_responses_with_output_but_without_terminal_event_is_not_retried() -> None:
+    transport = SequentialStreamTransport(
+        [line for frame in events()[:-1] for line in sse(frame)] + sse("[DONE]")
+    )
+    runtime = ProviderRuntime(
+        chat=OpenAIResponsesChatProvider(
+            "https://example.invalid/v1", "fixture", CAP, transport=transport
+        ),
+        embedding=FixtureEmbedding(READY),
+        retry_base_seconds=0,
+    )
+    with pytest.raises(ProviderError) as error:
+        runtime.generate_with_progress(
+            (ProviderMessage("user", "question"),),
+            {},
+            10,
+            1.0,
+            on_progress=lambda _: None,
+            cancelled=lambda: False,
+        )
+    assert error.value.code is ProviderFailureCode.INVALID_RESPONSE
+    assert len(transport.requests) == 1
 
 
 def test_nontransient_failure_never_retries() -> None:

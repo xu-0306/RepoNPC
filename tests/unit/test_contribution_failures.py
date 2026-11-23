@@ -47,6 +47,7 @@ REFUSAL = {
     "output": [
         {
             "type": "message",
+            "id": "msg_refusal_fixture",
             "role": "assistant",
             "status": "completed",
             "content": [{"type": "refusal", "refusal": "Upstream refusal content"}],

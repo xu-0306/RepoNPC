@@ -141,7 +141,7 @@ const COPY = {
     },
     authRequired: "請先登入管理員工作階段，才能編輯公開設定。",
     draftHeading: "公開設定草稿",
-    draftLabel: "reponpc.yml raw YAML",
+    draftLabel: "reponpc.yml settings file",
     draftHelp: "先驗證並預覽這份草稿，再到分享工作區儲存在本機。",
     validate: "驗證設定",
     preview: "預覽變更",
@@ -173,7 +173,7 @@ const COPY = {
     copyReady: "片段已準備好。",
     guidedMode: "引導設定",
     characterMode: "角色與動畫",
-    advancedMode: "進階：編輯 raw YAML",
+    advancedMode: "進階：編輯設定檔",
     maintenanceMode: "維護",
     modelInfo: "模型與裝置資訊",
   },
@@ -230,7 +230,7 @@ const COPY = {
     copyReady: "Snippet is ready.",
     guidedMode: "Guided setup",
     characterMode: "Character & animation",
-    advancedMode: "Advanced: edit raw YAML",
+    advancedMode: "Advanced: edit the settings file",
     maintenanceMode: "Maintenance",
     modelInfo: "Models and device information",
   },
@@ -333,6 +333,7 @@ export function AdminWorkspace({
       lang={locale}
       onFocusCapture={(event) => {
         const target = event.target as HTMLElement;
+        if (target.hasAttribute("data-analysis-status")) return;
         requestAnimationFrame(() => {
           const rect = target.getBoundingClientRect();
           const hit = document.elementFromPoint(

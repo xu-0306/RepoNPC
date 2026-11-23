@@ -26,10 +26,31 @@ from reponpc.providers.openai_compatible import (
     _validate_request,
 )
 from reponpc.providers.public_summary import PublicSummaryFilter
-from reponpc.providers.response_diagnostics import ProviderResponseError, ResponseIssue
+from reponpc.providers.response_diagnostics import (
+    ProviderResponseError,
+    ResponseIssue,
+    ResponsesFailureKind,
+    ResponsesPayloadError,
+)
 
 
-def _result(payload: dict[str, Any], duration_ms: float) -> ProviderResult:
+def _reject_tool_item(item: object) -> None:
+    item_type = item.get("type") if isinstance(item, dict) else None
+    if isinstance(item_type, str) and (
+        item_type.endswith("_call") or item_type in {"mcp_list_tools", "mcp_approval_request"}
+    ):
+        raise ResponsesPayloadError(ResponsesFailureKind.TOOL_CALL_BLOCKED)
+
+
+def _result(
+    payload: dict[str, Any],
+    duration_ms: float,
+    saw_unknown_item: bool = False,
+) -> ProviderResult:
+    output = payload.get("output")
+    if isinstance(output, list):
+        for item in output:
+            _reject_tool_item(item)
     details = payload.get("incomplete_details")
     if (
         payload.get("status") == "incomplete"
@@ -45,21 +66,25 @@ def _result(payload: dict[str, Any], duration_ms: float) -> ProviderResult:
             else ProviderErrorKind.UNREADABLE
         )
         raise ProviderError(ProviderFailureCode.INVALID_RESPONSE, kind=kind)
-    output = payload.get("output")
     if not isinstance(output, list):
         raise ProviderError(ProviderFailureCode.INVALID_RESPONSE)
     text = ""
+    has_message = False
     for item in output:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or not isinstance(item.get("type"), str):
             raise ProviderError(ProviderFailureCode.INVALID_RESPONSE)
         if item.get("type") == "reasoning":
             continue  # Never consume encrypted/private traces as answers.
+        if item["type"] != "message":
+            saw_unknown_item = True
+            continue
         if (
-            item.get("type") != "message"
+            not isinstance(item.get("id"), str)
             or item.get("role") != "assistant"
             or item.get("status") != "completed"
         ):
             raise ProviderError(ProviderFailureCode.INVALID_RESPONSE)
+        has_message = True
         parts = item.get("content")
         if not isinstance(parts, list):
             raise ProviderError(ProviderFailureCode.INVALID_RESPONSE)
@@ -76,6 +101,8 @@ def _result(payload: dict[str, Any], duration_ms: float) -> ProviderResult:
                 raise ProviderError(ProviderFailureCode.INVALID_RESPONSE)
             text += part["text"]
     if not text:
+        if not has_message and saw_unknown_item:
+            raise ResponsesPayloadError(ResponsesFailureKind.UNKNOWN_ITEM_WITHOUT_MESSAGE)
         raise ProviderError(ProviderFailureCode.INVALID_RESPONSE)
     usage = payload.get("usage")
     try:
@@ -108,7 +135,11 @@ class ResponsesStreamParser:
         self._privacy = privacy
         self._data: list[str] = []
         self._items: dict[tuple[object, object], str] = {}
+        self._ignored_items: set[tuple[object, object]] = set()
+        self._saw_unknown_item = False
         self._summaries: set[tuple[object, object, object]] = set()
+        self._saw_output_item = False
+        self._done = False
         self.payload: dict[str, Any] | None = None
 
     def line(self, line: bytes) -> None:
@@ -126,6 +157,11 @@ class ResponsesStreamParser:
             return
         data = "\n".join(self._data)
         self._data.clear()
+        if self._done:
+            raise ValueError
+        if data.strip() == "[DONE]":
+            self._done = True
+            return
         chunk = json.loads(data)
         if not isinstance(chunk, dict) or self.payload is not None:
             raise ValueError
@@ -133,13 +169,30 @@ class ResponsesStreamParser:
         key = (chunk.get("item_id"), chunk.get("output_index"))
         if kind == "response.output_item.added":
             item = chunk["item"]
-            item_type = item.get("type")
-            if item_type not in {"reasoning", "message"} or not isinstance(item.get("id"), str):
+            _reject_tool_item(item)
+            self._saw_output_item = True
+            if not isinstance(item, dict):
                 raise ValueError
-            self._items[(item["id"], chunk.get("output_index"))] = item_type
+            item_type = item.get("type")
+            if not isinstance(item_type, str):
+                raise ValueError
+            item_id = item.get("id")
+            if item_type not in {"reasoning", "message"}:
+                self._saw_unknown_item = True
+                if isinstance(item_id, str):
+                    self._ignored_items.add((item_id, chunk.get("output_index")))
+                return
+            if not isinstance(item_id, str):
+                raise ValueError
+            self._items[(item_id, chunk.get("output_index"))] = item_type
             if item_type == "reasoning":
                 self._on_activity("thinking")
+        elif kind == "response.output_item.done":
+            _reject_tool_item(chunk.get("item"))
+            self._saw_output_item = True
         elif kind == "response.reasoning_summary_text.done":
+            if key in self._ignored_items:
+                return
             index = chunk.get("summary_index")
             if self._items.get(key) != "reasoning" or type(index) is not int or index < 0:
                 raise ValueError
@@ -151,6 +204,8 @@ class ResponsesStreamParser:
             if text is not None:
                 self._on_summary(text)
         elif kind == "response.output_text.delta":
+            if key in self._ignored_items:
+                return
             if self._items.get(key) != "message" or not isinstance(chunk.get("delta"), str):
                 raise ValueError
             if chunk["delta"]:
@@ -172,8 +227,12 @@ class ResponsesStreamParser:
         try:
             self._flush()
             if self.payload is None:
+                if not self._saw_output_item:
+                    raise ResponsesPayloadError(ResponsesFailureKind.EMPTY_STREAM)
+                if self._saw_unknown_item and "message" not in self._items.values():
+                    raise ResponsesPayloadError(ResponsesFailureKind.UNKNOWN_ITEM_WITHOUT_MESSAGE)
                 raise ValueError
-            return _result(self.payload, duration_ms)
+            return _result(self.payload, duration_ms, self._saw_unknown_item)
         except ValueError, KeyError, TypeError:
             raise ProviderError(ProviderFailureCode.INVALID_RESPONSE) from None
 
@@ -198,6 +257,7 @@ class OpenAIResponsesChatProvider(OpenAICompatibleChatProvider):
             "input": [{"role": message.role, "content": message.content} for message in messages],
             "max_output_tokens": max_output_tokens,
             "store": False,
+            "tool_choice": "none",
             "reasoning": {"summary": "auto"},
             "stream": on_progress is not None,
         }

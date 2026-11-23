@@ -497,7 +497,7 @@ export function GitHubShareGuide({
           )}
           <button
             type="button"
-            className="px-button px-button--secondary"
+            className="px-button px-button--secondary px-button--body"
             disabled={!pagesReady}
             aria-disabled={busy || !pagesReady}
             aria-describedby="github-share-readme-placement github-share-readme-download-status"
@@ -508,7 +508,7 @@ export function GitHubShareGuide({
             {copy.downloadReadme}
           </button>
           <button
-            className="px-button px-button--secondary"
+            className="px-button px-button--secondary px-button--body"
             type="button"
             aria-disabled={busy}
             disabled={false}
@@ -522,7 +522,8 @@ export function GitHubShareGuide({
         </div>
         {!pagesReady && (
           <p className="publication-preview-label" role="status">
-            {localPreviewLabel ?? previewLabel(locale)}.{" "}
+            {localPreviewLabel ?? previewLabel(locale)}
+            {copyFor(locale, "。", ". ")}
             {copyFor(
               locale,
               "先看內容。核對 Pages 後才能下載與分享。",

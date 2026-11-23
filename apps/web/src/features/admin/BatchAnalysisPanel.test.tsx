@@ -12,10 +12,34 @@ import { chromeText } from "../../i18n/adminChrome";
 
 import {
   BatchAnalysisPanel,
+  repositoryErrorMessage,
   type BatchAnalysisPanelProps,
   type BatchJobSnapshot,
   type BatchPreflightState,
 } from "./BatchAnalysisPanel";
+
+it.each(["zh-TW", "en"] as const)(
+  "uses closed failure details in %s for older stored card codes",
+  (locale) => {
+    const scope = "repository";
+    for (const reason of [
+      "PROVIDER_PERSONAL_INFERENCE_REJECTED",
+      "PROVIDER_CONTEXT_OVERFLOW",
+      "PROVIDER_EVIDENCE_ID_INVALID",
+    ]) {
+      const separate = repositoryErrorMessage(
+        { scope, code: "PROVIDER_ERROR", reason },
+        locale,
+      );
+      expect(repositoryErrorMessage({ scope, code: reason }, locale)).toBe(
+        separate,
+      );
+      expect(separate).not.toBe(
+        repositoryErrorMessage({ scope, code: "UNKNOWN" }, locale),
+      );
+    }
+  },
+);
 
 function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
   return Children.toArray(node).flatMap((child) =>
@@ -209,7 +233,7 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("Batch analysis");
     expect(markup).toContain('data-preflight-status="ready"');
     expect(markup).toContain(
-      "This check belongs to the current batch; check again before starting a new one.",
+      "This check applies to the current batch. Starting another batch runs a fresh check.",
     );
     expect(markup).not.toContain("The batch can be created.");
     expect(markup).toContain("Anonymous GitHub REST budget");
@@ -573,7 +597,9 @@ describe("BatchAnalysisPanel", () => {
     );
 
     expect(markup).toContain("批次分析");
-    expect(markup).toContain("這份檢查對應目前批次；開始下一批前請重新檢查。");
+    expect(markup).toContain(
+      "這份檢查供目前批次使用。開始下一批時會自動重新檢查。",
+    );
     expect(markup).toContain("即時進度已連接。");
     expect(markup).toContain("暫停批次");
     expect(markup).toContain("取消批次");
@@ -737,7 +763,7 @@ describe("BatchAnalysisPanel", () => {
       );
 
       expect(markup).toContain(
-        "This check belongs to the current batch; check again before starting a new one.",
+        "This check applies to the current batch. Starting another batch runs a fresh check.",
       );
       expect(markup).not.toContain("The batch can be created.");
       for (const label of [
@@ -886,3 +912,34 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).not.toContain("Dismiss this batch");
   });
 });
+
+it.each([undefined, "2026-11-22T01:00:00Z"])(
+  "labels reused results and omits counters when the cache time is %s",
+  (cachedResultAt) => {
+    const html = renderToStaticMarkup(
+      <BatchAnalysisPanel
+        {...props({
+          job: {
+            id: "cached-batch",
+            status: "completed",
+            items: [
+              {
+                ...job.items[0],
+                state: "complete",
+                stage: "complete",
+                cacheReused: true,
+                cachedResultAt,
+                executionElapsedSeconds: 0,
+                generationAttemptCount: 0,
+              },
+            ],
+          },
+        })}
+      />,
+    );
+    expect(html).toContain("Reused the previous analysis result");
+    expect(html).not.toContain("Active execution time");
+    expect(html).not.toContain("Model attempts");
+    if (cachedResultAt) expect(html).toContain(cachedResultAt);
+  },
+);

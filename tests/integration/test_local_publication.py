@@ -9,19 +9,21 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from reponpc.admin.analysis_selection import AnalysisSelectionRegistry
 from reponpc.admin.batch_resolver import BatchResolverError
 from reponpc.admin.embedding_reindex import EmbeddingReindexCoordinator
-from reponpc.admin.local_portfolio import LocalPortfolioStore
+from reponpc.admin.local_portfolio import LocalPortfolioStore, _draft_from_validated
 from reponpc.admin.local_publication import LocalPortfolioBuilder, LocalPublication
+from reponpc.config.models import _LEGACY_DEFAULT_INCLUDE_PATTERNS
 from reponpc.indexing.github import SourceResolutionError
 from reponpc.indexing.sources import ParticipationCommit, RepositoryParticipation
 from reponpc.main import create_app
 from reponpc.providers.contracts import ProviderError, ProviderFailureCode
 from tests.integration.test_bundle_producer_consumer import _fixture_snapshot
-from tests.integration.test_embedding_reindex import _profile, _system
+from tests.integration.test_embedding_reindex import _candidate, _profile, _system
 from tests.integration.test_index_build import FIXTURE_CONFIG
 from tests.security.test_admin_assets import ORIGIN, _login, _sprite, local_admin_application
 
@@ -562,7 +564,12 @@ def test_local_source_failure_keeps_probe_selection_and_allows_retry(
         assert selection.view().embedding["tested"] is True
         assert canary not in json.dumps(status)
         assert canary not in caplog.text
-        assert f"code={expected_code} cause={expected_code}" in caplog.text
+        assert any(
+            event["code"] == event["cause"] == expected_code
+            for record in caplog.records
+            if '"event":"embedding.reindex.failed"' in record.getMessage()
+            for event in (json.loads(record.getMessage()),)
+        )
         assert current.cancel()["retry_at"] == retry_at
         saved = json.loads(current.path.read_text(encoding="utf-8"))
         assert saved["retry_at"] == retry_at
@@ -643,6 +650,82 @@ def test_local_provider_failure_still_writes_profile_error(tmp_path, monkeypatch
         coordinator.shutdown()
 
 
+def test_index_file_lock_keeps_tested_model_and_preparation_can_resume(
+    tmp_path, monkeypatch, caplog
+):
+    from reponpc.indexing import build_files, index_database
+
+    _database, providers, manager, registry, _, transition = _system(tmp_path)
+    original_profile = registry.probe(registry.create(_profile(providers["a"])).profile_id)
+    original_bundle = _candidate(tmp_path, original_profile, providers["a"], 1).verified
+    previous_bundle = original_bundle.manifest.bundle_id
+    manager.activate(original_bundle)
+    registry.reconcile_active_bundle(original_profile.identity, previous_bundle)
+    profile = registry.probe(registry.create(_profile(providers["b"])).profile_id)
+    store = LocalPortfolioStore(tmp_path / "data")
+    draft = store.save(
+        content=FIXTURE_CONFIG.read_text(encoding="utf-8"),
+        sprite_base64=None,
+        expected_revision=None,
+    )
+    original_replace = index_database.os.replace
+    blocked = True
+    pointer_attempts = 0
+
+    def replace(source, target):
+        nonlocal pointer_attempts
+        if blocked and Path(target).name == "index.sqlite":
+            raise PermissionError("sensitive-path-canary")
+        if Path(target) == manager._pointer:
+            pointer_attempts += 1
+            if pointer_attempts == 1:
+                raise PermissionError("locked pointer")
+        original_replace(source, target)
+
+    monkeypatch.setattr(index_database.os, "replace", replace)
+    monkeypatch.setattr(build_files, "sleep", lambda _: None)
+    coordinator = EmbeddingReindexCoordinator(
+        registry=registry,
+        manager=manager,
+        builder=lambda *args: None,
+        provider_transition=transition,
+    )
+    publication = LocalPublication(
+        store=store,
+        data_directory=tmp_path / "data",
+        coordinator=coordinator,
+        registry=registry,
+        manager=manager,
+        resolver=FixtureResolver(),
+        max_bundle_bytes=10 * 1024 * 1024,
+        transition_factory=lambda _: transition,
+        stop_remote=lambda: None,
+    )
+    try:
+
+        def prepare():
+            publication.prepare(
+                expected_revision=draft.revision,
+                embedding_profile_id=profile.profile_id,
+                chat_profile_id="chat",
+            )
+            return coordinator.wait(profile.profile_id, timeout=20)
+
+        failed = prepare()
+        assert failed.status == "reindex_required" and failed.last_error_code is None
+        assert failed.last_probed_at == profile.last_probed_at
+        assert manager.status().active_bundle_id == previous_bundle
+        assert publication.status()["error_code"] == "EMBEDDING_REINDEX_FAILED"
+        assert '"step":"replace_index"' in caplog.text
+        assert "sensitive-path-canary" not in caplog.text
+        blocked = False
+        assert prepare().active
+        assert pointer_attempts == 2
+        assert publication.status()["state"] == "ready"
+    finally:
+        coordinator.shutdown()
+
+
 def test_portfolio_status_retry_at_http_contract_without_local_preparation(tmp_path):
     app = local_admin_application(tmp_path)
     with TestClient(app, base_url=ORIGIN) as client:
@@ -651,3 +734,32 @@ def test_portfolio_status_retry_at_http_contract_without_local_preparation(tmp_p
         assert response.status_code == 200
         assert response.json()["retry_at"] is None
         assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("action", ["save", "publish"])
+def test_local_draft_replaces_only_the_legacy_default_include(tmp_path, action):
+    store = LocalPortfolioStore(tmp_path)
+    content = yaml.safe_load(FIXTURE_CONFIG.read_text(encoding="utf-8"))
+    legacy = [*reversed(_LEGACY_DEFAULT_INCLUDE_PATTERNS), "  *.md  "]
+    custom = ["docs/**", "!docs/scratch/**", "src/**"]
+    original = content["repositories"][0]
+    original["include"] = legacy
+    content["repositories"].append(
+        {**original, "slug": "fixture-owner/custom", "include": custom, "claims": []}
+    )
+    raw = yaml.safe_dump(content)
+
+    if action == "publish":
+        # Seed the format written by the previous version without invoking the new save.
+        with store.mutation_lock():
+            saved = _draft_from_validated(raw, None)
+            store.write_draft_locked(saved)
+        assert store.read() == saved
+        updated = store.upgrade_for_publication(saved)
+        assert updated.revision != saved.revision
+    else:
+        updated = store.save(content=raw, sprite_base64=None, expected_revision=None)
+
+    assert yaml.safe_load(updated.content)["repositories"][0]["include"] == ["**"]
+    assert yaml.safe_load(updated.content)["repositories"][1]["include"] == custom
+    assert store.read() == updated

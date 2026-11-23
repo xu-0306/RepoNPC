@@ -966,18 +966,28 @@ html[data-visitor-mode="dark"]
     display: none;
   }
 
-  .visitor-projects-trigger,
-  .visitor-appearance-trigger,
-  .visitor-language-switcher .px-chip {
+  .visitor-topbar
+    .px-button:is(.visitor-projects-trigger, .visitor-appearance-trigger),
+  .visitor-topbar .visitor-language-switcher .px-chip {
     font-size: 14px;
     min-height: 40px;
     padding-inline: 8px;
+    overflow-wrap: normal;
     white-space: nowrap;
+  }
+
+  .visitor-topbar,
+  .visitor-topbar__controls,
+  .visitor-language-switcher {
+    flex-wrap: wrap;
+  }
+
+  .visitor-topbar__brand-group {
+    flex-shrink: 0;
   }
 
   .visitor-topbar__controls {
     flex-shrink: 1;
-    flex-wrap: nowrap;
   }
 
   /* The open appearance panel borrows the scene's space, as in the prototype. */

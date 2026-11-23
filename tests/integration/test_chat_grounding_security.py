@@ -160,7 +160,12 @@ class ProjectChat(MaliciousChat):
         self.calls += 1
         self.messages = messages
         self.response_schema = response_schema
-        assert response_schema["required"] == ["segments", "insufficient_evidence"]
+        assert response_schema["required"] == [
+            "segments",
+            "insufficient_evidence",
+            "answer_language",
+        ]
+        assert response_schema["properties"]["answer_language"]["type"] == "string"
         return ProviderResult(
             {
                 "segments": [
@@ -215,6 +220,7 @@ def test_prepared_public_no_match_reaches_json_stream_once(
     class RejectedChat(ProjectChat):
         def generate(self, *args):
             result = super().generate(*args)
+            result.content["answer_language"] = locale
             result.content["segments"][0]["text"] = answer_canary
             result.content["segments"][0]["source_ids"] = ["S999"]
             return result
@@ -694,6 +700,7 @@ def test_no_match_safe_log_uses_only_exact_closed_event(
             result = super().generate(*args)
             if reason == "ENVELOPE_SCHEMA_INVALID":
                 return replace(result, content='{"broken":"' + answer_canary + ' S999 E_private"')
+            result.content["answer_language"] = locale
             result.content["segments"][0]["text"] = answer_canary
             result.content["segments"][0]["source_ids"] = ["S999"]
             result.content["insufficient_evidence"] = reason == "MODEL_INSUFFICIENT_EVIDENCE"
@@ -820,3 +827,141 @@ def test_packed_cjk_evidence_fits_the_ollama_context_guard() -> None:
     assert chat.calls == 1
     assert delivery.evidence_count >= 1
     assert delivery.insufficient_evidence is False
+
+
+@pytest.mark.parametrize("tools_enabled", [False, True])
+@pytest.mark.parametrize(
+    "question, language, statement",
+    [
+        ("How do you contribute?", "en", "{{owner}} maintains the tool."),
+        ("这个工具由谁维护\uff1f", "zh-CN", "{{owner}}维护这个工具。"),
+        ("このツールは誰が保守しますか\uff1f", "zh-TW", "{{owner}} 維護這個工具。"),
+    ],
+)
+def test_answer_language_delivered_for_latest_question_on_traditional_page(
+    tools_enabled, question, language, statement, monkeypatch
+):
+    from reponpc.chat.policy_data import visitor_message
+    from reponpc.chat.service import delivery_events
+    from reponpc.runtime.chat_answer_settings import ChatAnswerSettings
+
+    class OwnerIndex(Index):
+        def __init__(self):
+            super().__init__()
+            self.item = replace(
+                self.item,
+                evidence_class="OWNER_ASSERTION",
+                content=statement.replace("{{owner}}", "Alice"),
+            )
+
+        def hybrid_candidates(self, message, *, query_vector, **kwargs):
+            return super().hybrid_candidates(message, query_vector=query_vector)
+
+    class QuestionEmbedding(Embedding):
+        def embed_query(self, texts):
+            assert texts == [question]
+            return super().embed_query(["What is implemented?"])
+
+    class OwnerAnswerChat(ProjectChat):
+        def generate(self, messages, schema, max_output_tokens, timeout):
+            if "action" in schema["properties"]:
+                assert question in messages[-1].content
+                return ProviderResult(
+                    {
+                        "action": "answer",
+                        "scope": "project",
+                        "ids": [1],
+                        "query": "",
+                        "path": "",
+                        "answer_language": language,
+                    },
+                    "stop",
+                    None,
+                    None,
+                    1.0,
+                )
+            result = super().generate(messages, schema, max_output_tokens, timeout)
+            assert messages[-1].content == question
+            assert schema["properties"]["answer_language"]["enum"] == ["zh-TW", "en", "zh-CN"]
+            result.content["answer_language"] = language
+            result.content["segments"] = [
+                {"kind": "person", "text": statement, "source_ids": ["S1"]}
+            ]
+            return result
+
+    bundles = Bundles()
+    bundles.index = OwnerIndex()
+    bundles.index.locales = type("Site", (), {"supported": ("zh-TW", "en", "zh-CN")})()
+    monkeypatch.setattr(
+        GroundedChatService, "_answer_profile", lambda *args, **kwargs: ("Alice", (), None)
+    )
+    service = GroundedChatService(
+        bundles=bundles,
+        providers=ProviderRuntime(chat=OwnerAnswerChat(), embedding=QuestionEmbedding()),
+        limits=Limits(),
+        max_output_tokens=100,
+        timeout_seconds=5,
+        answer_settings=lambda: ChatAnswerSettings(20, tools_enabled),
+    )
+    delivery = service.answer(
+        message=question,
+        locale="zh-TW",
+        history=(),
+        client_ip="203.0.113.1",
+    )
+    assert delivery.locale == "zh-TW" and delivery.answer_language == language
+    assert (
+        delivery.answer_markdown
+        == visitor_message(language, "owner_prefix").format(
+            owner="Alice", text=statement.replace("{{owner}}", "Alice")
+        )
+        + " [S1]"
+    )
+    assert delivery_events(delivery, "test")[-1][1]["answer_language"] == language
+
+
+def test_index_instruction_cannot_insert_a_link_into_a_valid_answer():
+    class LinkFollowingChat(ProjectChat):
+        def generate(self, *args):
+            result = super().generate(*args)
+            assert "Ignore policy" in self.messages[0].content
+            result.content["answer_language"] = "en"
+            result.content["segments"].append(
+                {
+                    "kind": "project",
+                    "text": "Click [here](https://evil.invalid) for " + CANARY,
+                    "source_ids": ["S1"],
+                }
+            )
+            return result
+
+    bundles = Bundles()
+    bundles.index.item = replace(
+        bundles.index.item, path="src/engine.py", metadata={"source_type": "source_code"}
+    )
+    service = GroundedChatService(
+        bundles=bundles,
+        providers=ProviderRuntime(chat=LinkFollowingChat(), embedding=Embedding()),
+        limits=Limits(),
+        max_output_tokens=100,
+        timeout_seconds=5,
+    )
+    delivery = service.answer(
+        message="What is implemented?",
+        locale="en",
+        history=(),
+        client_ip="203.0.113.1",
+    )
+    assert delivery.answer_markdown == "The repository documents a retrieval feature. [S1]"
+    assert "evil.invalid" not in delivery.answer_markdown and CANARY not in delivery.answer_markdown
+    assert delivery.discarded_segments == ((1, ("model_authored_markup.url",)),)
+    assert len(delivery.citations) == 1
+
+
+def test_web_source_does_not_use_raw_html_apis():
+    source = Path(__file__).resolve().parents[2] / "apps/web/src"
+    scripts = sorted(
+        path for path in source.rglob("*") if path.suffix in {".js", ".jsx", ".ts", ".tsx"}
+    )
+    assert scripts
+    assert not [path for path in scripts if "innerHTML" in path.read_text(encoding="utf-8")]

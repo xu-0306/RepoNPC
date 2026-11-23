@@ -2,7 +2,10 @@ import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { EmbeddingProfilePanel } from "./EmbeddingProfilePanel";
+import {
+  EmbeddingProfilePanel,
+  embeddingModelName,
+} from "./EmbeddingProfilePanel";
 import { embeddingProfileErrorMessage } from "./embeddingProfileError";
 import { ConfirmButton } from "./ConfirmDialog";
 
@@ -12,6 +15,22 @@ vi.mock("./ConfirmDialog", async (importOriginal) => {
 });
 
 describe("EmbeddingProfilePanel", () => {
+  it("keeps provider tags but hides a built-in artifact revision from the display name", () => {
+    const name = "example/doc-encoder";
+    const model_id = `${name}:${"a".repeat(40)}`;
+    expect(
+      embeddingModelName({
+        provider: "builtin_onnx",
+        model_id,
+      }),
+    ).toBe(name);
+    expect(
+      embeddingModelName({
+        provider: "ollama",
+        model_id,
+      }),
+    ).toBe(model_id);
+  });
   it.each(["zh-TW", "en"] as const)(
     "renders specific test-required and download-in-progress errors in %s",
     (locale) => {

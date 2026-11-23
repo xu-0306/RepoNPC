@@ -14,13 +14,14 @@ import pytest
 
 from reponpc.bundles.index_reader import ReadOnlyIndex
 from reponpc.chat.answers import validate_v2_answer
-from reponpc.config.models import load_public_config
-from reponpc.indexing.exclusions import SourceEntryKind
+from reponpc.config.models import load_public_config, validate_public_config
+from reponpc.indexing.exclusions import ExclusionReason, SourceEntryKind
 from reponpc.indexing.index_database import (
     INDEX_SCHEMA_VERSION,
     IndexBuildError,
     IndexDatabaseBuilder,
     _embedding_batch_size,
+    collect_repository_evidence,
 )
 from reponpc.indexing.sources import (
     EmbeddingIdentity,
@@ -390,3 +391,59 @@ def test_onboarding_placeholder_does_not_create_participation(tmp_path: Path) ->
         assert connection.execute(
             "SELECT COUNT(*) FROM evidence WHERE evidence_class = 'PARTICIPATION'"
         ).fetchone() == (0,)
+
+
+def test_default_source_policy_admits_text_and_preserves_exclusion_boundaries() -> None:
+    values = load_public_config(FIXTURE_CONFIG).model_dump(mode="json")
+    values["repositories"][0].pop("include")
+    values["repositories"][0]["exclude"] = ["owner-excluded/**"]
+    config = validate_public_config(values)
+    included = (
+        "tool.zig",
+        "app.dart",
+        "Makefile",
+        "deploy/compose.yaml",
+        "scripts/run.mjs",
+        "LICENSE",
+    )
+    excluded = {
+        "package-lock.json": ExclusionReason.LOCK_FILE,
+        "pnpm-lock.yaml": ExclusionReason.LOCK_FILE,
+        ".env.local": ExclusionReason.ENVIRONMENT_FILE,
+        "id_rsa": ExclusionReason.CREDENTIAL_OR_KEY,
+        ".npmrc": ExclusionReason.CREDENTIAL_OR_KEY,
+        ".pypirc": ExclusionReason.CREDENTIAL_OR_KEY,
+        ".netrc": ExclusionReason.CREDENTIAL_OR_KEY,
+        ".dockercfg": ExclusionReason.CREDENTIAL_OR_KEY,
+        ".docker/config.json": ExclusionReason.CREDENTIAL_OR_KEY,
+        ".aws/credentials": ExclusionReason.CREDENTIAL_OR_KEY,
+        "test.pem": ExclusionReason.CREDENTIAL_OR_KEY,
+        "test.p12": ExclusionReason.CREDENTIAL_OR_KEY,
+        "test.keystore": ExclusionReason.CREDENTIAL_OR_KEY,
+        "infra/test.tfvars": ExclusionReason.CREDENTIAL_OR_KEY,
+        "infra/test.tfvars.json": ExclusionReason.CREDENTIAL_OR_KEY,
+        "infra/terraform.tfstate": ExclusionReason.CREDENTIAL_OR_KEY,
+        "infra/terraform.tfstate.backup": ExclusionReason.CREDENTIAL_OR_KEY,
+        "x.min.js": ExclusionReason.MINIFIED_OR_SOURCE_MAP,
+        "a.js.map": ExclusionReason.MINIFIED_OR_SOURCE_MAP,
+        "logo.png": ExclusionReason.ARCHIVE_MEDIA_OR_DATABASE,
+        "node_modules/x.js": ExclusionReason.DEPENDENCY_OR_VENDOR,
+        "dist/app.js": ExclusionReason.BUILD_GENERATED_OR_CACHE,
+        "settings.yml": ExclusionReason.HIGH_CONFIDENCE_SECRET,
+        "binary.txt": ExclusionReason.BINARY,
+        "owner-excluded/source.zig": ExclusionReason.REPOSITORY_EXCLUDED,
+    }
+    contents = {
+        "settings.yml": b"auth: github_pat_" + b"X" * 60,
+        "binary.txt": b"looks like text\x00",
+    }
+    blobs = []
+    for path in (*included, *excluded):
+        content = contents.get(path, b"Some project text.\n")
+        blobs.append(RepositoryBlob(path, SourceEntryKind.REGULAR_FILE, len(content), content))
+    snapshot = replace(_fixture_snapshot(), blobs=tuple(blobs))
+
+    result = collect_repository_evidence(config=config, snapshot=snapshot)
+
+    assert {source.path for source in result.sources} == set(included)
+    assert {source.path: source.reason_code for source in result.skipped_sources} == excluded

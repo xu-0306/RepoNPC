@@ -47,6 +47,7 @@ from reponpc.admin.scene import write_presentation_receipt
 from reponpc.bundles.archive import verify_bundle_archive
 from reponpc.bundles.manager import BundleManager
 from reponpc.config.models import parse_public_config_bytes
+from reponpc.indexing.build_files import BuildFileError, replace_or_unlink
 from reponpc.indexing.github import GitHubSourceResolver
 from reponpc.indexing.passage_cache import PassageVectorCache
 from reponpc.indexing.passage_descriptions import (
@@ -425,6 +426,7 @@ class LocalPublication:
             profile = self.registry.get(embedding_profile_id)
             if profile.last_probed_at is None or profile.last_error_code is not None:
                 raise LocalPortfolioError("EMBEDDING_PROBE_REQUIRED")
+            draft = self.store.upgrade_for_publication(draft)
             self.stop_remote()
             self.job = {
                 "state": "preparing",
@@ -536,13 +538,19 @@ class LocalPublication:
             self._persist()
 
     def _persist(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd, name = tempfile.mkstemp(prefix="publication-", dir=self.path.parent)
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump(self.job, stream, sort_keys=True)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(name, self.path)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            fd, name = tempfile.mkstemp(prefix="publication-", dir=self.path.parent)
+        except OSError as exc:
+            raise BuildFileError("write_progress") from exc
+        try:
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    json.dump(self.job, stream, sort_keys=True)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            except OSError as exc:
+                raise BuildFileError("write_progress") from exc
+            replace_or_unlink(lambda: os.replace(name, self.path), "replace_progress")
         finally:
-            Path(name).unlink(missing_ok=True)
+            replace_or_unlink(lambda: Path(name).unlink(missing_ok=True), "remove_temp")

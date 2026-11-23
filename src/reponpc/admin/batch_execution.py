@@ -41,6 +41,7 @@ from reponpc.admin.onboarding import (
 from reponpc.domain.evidence import EVIDENCE_ID_RE
 from reponpc.i18n.languages import title_max
 from reponpc.i18n.plan import ANALYSIS_LOCALES
+from reponpc.indexing.manifests import SOURCE_POLICY_VERSION
 from reponpc.providers.runtime import ProviderRuntime
 
 
@@ -115,6 +116,7 @@ class PinnedBatchItemRunner:
                 ):
                     cached_result = _parse_cached_payload(cached.payload, item)
                 if cached_result is not None:
+                    self._store.record_cache_reuse(item, cached_result_at=cached.created_at)
                     return cached_result
                 self._store.delete_cache(result_key)
             repository = _immutable_repository(item)
@@ -238,6 +240,7 @@ class PinnedBatchItemRunner:
             item.input.commit_sha,
             policy,
             self._parser_identity,
+            SOURCE_POLICY_VERSION,
             pair.cache_embedding_identity() if pair is not None else self._embedding_identity,
         )
         return derived, _cache_key(

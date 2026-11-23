@@ -80,6 +80,11 @@
 .p4-w2__fields > * {
   min-width: 0;
 }
+/* Labels are grids; without this the spare height of a taller neighbour is
+   shared between the label text and the input, pushing the input down. */
+.p4-w2__fields > label {
+  align-content: start;
+}
 .p4-w2__wide,
 .p4-w2__fields > legend {
   grid-column: 1 / -1;
@@ -200,9 +205,16 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 12px 0;
 }
-.p4-w2__review-profile dl > div {
+.admin-workspace .p4-w2__review-profile dl > div {
   border-top: 1px dashed var(--px-muted);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: subgrid;
+  grid-row: span 6;
   padding-top: 12px;
+}
+.p4-w2__review-profile dd {
+  overflow-wrap: anywhere;
 }
 .p4-w2 dt {
   color: var(--px-muted);
@@ -266,7 +278,6 @@
   }
   .p4-w2 .p4-w2__fields,
   .p4-w2-claim.p4-w2__fields,
-  .p4-w2__review-profile dl,
   .p4-w2__review-repositories > li {
     grid-template-columns: minmax(0, 1fr);
   }

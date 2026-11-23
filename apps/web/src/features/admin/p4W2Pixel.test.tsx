@@ -61,7 +61,7 @@ it.each(["zh-TW", "en"] as const)(
 );
 
 it.each(["zh-TW", "en"] as const)(
-  "links every missing profile field to adjacent validation in %s",
+  "links every missing profile field and delays its adjacent error until blur in %s",
   (locale) => {
     const html = markup("profile", locale);
     const fieldIds = [
@@ -77,12 +77,12 @@ it.each(["zh-TW", "en"] as const)(
     for (const field of fieldIds) {
       const id = `guided-profile-${field}`;
       expect(html).toContain(`href="#${id}"`);
-      expect(html).toMatch(
-        new RegExp(
-          `id="${id}"[^>]*aria-invalid="true"[^>]*aria-describedby="${id}-required"`,
-        ),
-      );
-      expect(html).toContain(`id="${id}-required"`);
+      const input = html.match(
+        new RegExp(`<(?:input|textarea)[^>]*id="${id}"[^>]*>`),
+      )?.[0];
+      expect(input).toContain('required=""');
+      expect(input).not.toContain("aria-invalid");
+      expect(html).not.toContain(`id="${id}-required"`);
     }
     expect(html).toMatch(
       /<footer class="p4-w2__confirm"><button aria-describedby="guided-profile-confirm-reason" disabled="" class="ux-primary px-button px-button--primary"/,

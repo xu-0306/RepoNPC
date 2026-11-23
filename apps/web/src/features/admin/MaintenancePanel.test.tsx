@@ -298,14 +298,15 @@ describe("MaintenancePanel", () => {
       "檢查備份",
       "我了解還原會取代目前的 SQLite 設定",
       "剛上傳備份的密碼加密備份目前設定",
-      "gateway 會保持關閉",
+      "訪客連線會保持關閉",
       "重新開啟管理頁並登入",
       "回復保留網站資料",
-      "停止訪客 gateway",
+      "停止訪客",
       "執行較新版安裝程式",
       "不會要求其憑證",
     ])
       expect(markup).toContain(text);
+    expect(markup).not.toContain("訪客 gateway");
     expect(markup).not.toContain('checked=""');
     expectAssociatedReferences(markup);
   });

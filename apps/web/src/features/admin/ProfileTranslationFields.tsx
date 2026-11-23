@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 
+import { copyFor } from "../../i18n/adminChrome";
 import {
   deriveConverter,
   endonym,
@@ -7,6 +8,7 @@ import {
 } from "../../i18n/languages";
 import { localizedTags, type GuidedProfile } from "./guidedOnboarding";
 import { ConfirmButton } from "./ConfirmDialog";
+import { translateActionLabel } from "./translateActionLabel";
 import {
   PROFILE_FIELDS,
   fitHeight,
@@ -21,16 +23,21 @@ export function ProfileTranslationFields({
   locale,
   profile,
   supported = localizedTags(profile.headline),
+  touched,
   busy,
   modelReason,
+  failureMessage = "",
   translation,
   copy,
 }: {
   locale: Locale;
   profile: GuidedProfile;
   supported?: Locale[];
+  touched: ReadonlySet<string>;
   busy: boolean;
   modelReason: string | null;
+  // The page-level error text, repeated next to the column that failed.
+  failureMessage?: string;
   translation: ReturnType<typeof useProfileTranslation>;
   copy: {
     headlineLabel: string;
@@ -39,8 +46,9 @@ export function ProfileTranslationFields({
     p4Required: string;
     disabledBusy: string;
     translatingProfile: string;
+    translatingField: string;
+    translationSkipped: string;
     translationSourceRequired: string;
-    retranslate: string;
     retranslateDescription: string;
     translationUnreviewed: string;
     conversionUnreviewed: string;
@@ -49,11 +57,16 @@ export function ProfileTranslationFields({
   };
 }) {
   return PROFILE_FIELDS.map((field) => (
-    <fieldset className="p4-w2__fields p4-w2__wide" disabled={busy} key={field}>
+    <fieldset
+      className="p4-w2__fields p4-w2__wide profile-translation__fieldset"
+      disabled={busy}
+      key={field}
+    >
       <legend>{copy[`${field}Label`]}</legend>
       {profileLanguages(supported).map(({ tag, direction }) => {
         const id = `guided-profile-${field}-${tag}`;
         const value = profile[field][tag];
+        const invalid = touched.has(id) && !value.trim();
         const source = profileTranslationSource(profile, field, tag, supported);
         const review = translation.review(field, tag);
         const unreviewed =
@@ -67,12 +80,27 @@ export function ProfileTranslationFields({
               ? null
               : (modelReason ??
                 (source ? null : copy.translationSourceRequired));
-        // The section status line already says "translating"; six more copies are noise.
-        const hint = !busy && translation.pending ? null : reason;
+        const activity = translation.activity(field, tag);
+        // The section status line already says "translating"; only the columns
+        // being translated repeat it, next to the button the owner pressed.
+        const hint =
+          (activity === "pending"
+            ? copy.translatingField
+            : activity === "skipped"
+              ? copy.translationSkipped
+              : activity === "failed"
+                ? failureMessage
+                : null) || (!busy && translation.pending ? null : reason);
+        const label = translateActionLabel(
+          locale,
+          source ? endonym(source.source_locale) : null,
+          endonym(tag),
+        );
         const actionProps = {
           "aria-describedby": hint ? `${id}-translate-reason` : undefined,
           "aria-disabled": Boolean(reason),
-          className: "px-button px-button--secondary",
+          // Body font: the label names a language ("English") beside CJK text.
+          className: "px-button px-button--body px-button--secondary",
         };
         const translate = () => {
           if (!reason && source) void translation.run([source]);
@@ -85,12 +113,9 @@ export function ProfileTranslationFields({
               id={id}
               dir={direction}
               lang={tag}
-              aria-invalid={!value.trim() || undefined}
+              aria-invalid={invalid || undefined}
               aria-describedby={
-                [
-                  !value.trim() && `${id}-required`,
-                  unreviewed && `${id}-review`,
-                ]
+                [invalid && `${id}-required`, unreviewed && `${id}-review`]
                   .filter(Boolean)
                   .join(" ") || undefined
               }
@@ -103,13 +128,19 @@ export function ProfileTranslationFields({
               ref={(element) => fitHeight(element)}
               value={value}
             />
-            {!value.trim() && (
-              <span className="p4-w2__required" id={`${id}-required`}>
+            {invalid && (
+              <span
+                className="p4-w2__required profile-translation__note"
+                id={`${id}-required`}
+              >
                 {copy.p4Required}
               </span>
             )}
             {unreviewed && (
-              <p className="profile-translation__marker" id={`${id}-review`}>
+              <p
+                className="profile-translation__marker profile-translation__note"
+                id={`${id}-review`}
+              >
                 {review.method === "converted"
                   ? copy.conversionUnreviewed
                   : copy.translationUnreviewed}
@@ -119,9 +150,9 @@ export function ProfileTranslationFields({
               <ConfirmButton
                 {...actionProps}
                 locale={locale}
-                title={`${copy.retranslate} — ${copy[`${field}Label`]} (${endonym(tag)})`}
+                title={`${label} — ${copy[`${field}Label`]}`}
                 description={copy.retranslateDescription}
-                confirmLabel={copy.retranslate}
+                confirmLabel={copyFor(locale, "翻譯", "Translate")}
                 onClickCapture={(event) => {
                   if (reason || !value.trim()) {
                     event.stopPropagation();
@@ -130,7 +161,7 @@ export function ProfileTranslationFields({
                 }}
                 onConfirm={translate}
               >
-                {copy.retranslate}
+                {label}
               </ConfirmButton>
               {review && (
                 <>
@@ -157,7 +188,7 @@ export function ProfileTranslationFields({
             </div>
             {hint && (
               <p
-                className="guided-onboarding__disabled-reason"
+                className="guided-onboarding__disabled-reason profile-translation__hint"
                 id={`${id}-translate-reason`}
               >
                 {hint}

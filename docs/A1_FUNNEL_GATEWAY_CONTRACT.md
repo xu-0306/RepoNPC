@@ -379,8 +379,9 @@ progress. Successful validated events remain `metadata`, `token`, `citations`
 with the existing error-envelope schema. Pre-stream route, CORS, credential,
 body, validation, readiness and in-flight-capacity failures retain HTTP JSON.
 Daily/rate/provider failures discovered during the worker produce terminal SSE
-errors. The gateway never retries; local chat retains its bounded retry policy.
-Neither path falls back to another provider.
+errors. ADR-113 permits one default same-adapter attempt after an empty Responses
+answer stream within the existing deadline. The gateway otherwise makes one
+attempt per provider call. Neither path falls back to another provider.
 
 Disable proxy buffering; reuse `no-store` and `X-Accel-Buffering: no`. Disconnect,
 total deadline or owner stop signals the existing worker cancellation flag.
@@ -399,10 +400,10 @@ response alone cannot prove transport behavior.
 | Events | Validated metadata/token/citations/complete; local usage | Same validated events; usage null, safe finish reason | Parameterized projection retains each |
 | Heartbeat | No comments while waiting | Connected and periodic keepalive | Both heartbeat handler; no unvalidated text |
 | Identity/admission | Socket identity and service limits | Aggregate or explicit loopback proxy; worker retention | Retain each identity/admission boundary |
-| Cancel/deadline/retry | Disconnect and total deadline; bounded provider retry | Disconnect/stop/deadline; no retry | Shared cancellation/deadline, explicit retry policy |
+| Cancel/deadline/retry | Disconnect and total deadline; bounded provider retry | Disconnect/stop/deadline; ADR-113 empty Responses stream retry only | Shared cancellation/deadline, explicit retry policy |
 
-The deadline permits a retry within the remaining time, so allow_retry remains.
-Only the gateway forbids retries. No new admission state is added to local chat.
+Both paths permit the ADR-113 retry within the remaining time after a single
+visitor admission. The gateway still disables generic provider retries.
 
 ## 8. Verification, rollback and boundaries
 

@@ -22,6 +22,8 @@ from reponpc.providers.contracts import (
     ResponseSchema,
     RuntimeEmbeddingProvider,
 )
+from reponpc.providers.openai_responses import OpenAIResponsesChatProvider
+from reponpc.providers.response_diagnostics import ResponsesFailureKind, ResponsesPayloadError
 
 _TRANSIENT_FAILURES = frozenset(
     {
@@ -186,31 +188,50 @@ class ProviderRuntime:
         cancelled: Callable[[], bool],
         on_summary: Callable[[str], None] | None = None,
     ) -> ProviderResult:
-        """One call, closed activity labels and optional privacy-checked public summaries."""
+        """Stream activity with one bounded Responses empty-stream retry when eligible."""
         with self._lock:
             chat = self.chat
         generate_summary = getattr(chat, "generate_with_public_summary", None)
-        if on_summary is not None and callable(generate_summary):
-            return generate_summary(
-                messages,
-                response_schema,
-                max_output_tokens,
-                timeout,
-                on_progress=on_progress,
-                cancelled=cancelled,
-                on_summary=on_summary,
-            )
         generate = getattr(chat, "generate_with_progress", None)
-        if callable(generate):
-            return generate(
-                messages,
-                response_schema,
-                max_output_tokens,
-                timeout,
-                on_progress=on_progress,
-                cancelled=cancelled,
-            )
-        return chat.generate(messages, response_schema, max_output_tokens, timeout)
+
+        def call(remaining: float) -> ProviderResult:
+            if on_summary is not None and callable(generate_summary):
+                return generate_summary(
+                    messages,
+                    response_schema,
+                    max_output_tokens,
+                    remaining,
+                    on_progress=on_progress,
+                    cancelled=cancelled,
+                    on_summary=on_summary,
+                )
+            if callable(generate):
+                return generate(
+                    messages,
+                    response_schema,
+                    max_output_tokens,
+                    remaining,
+                    on_progress=on_progress,
+                    cancelled=cancelled,
+                )
+            return chat.generate(messages, response_schema, max_output_tokens, remaining)
+
+        if not isinstance(chat, OpenAIResponsesChatProvider):
+            return call(timeout)
+
+        def check_stopped() -> None:
+            if cancelled():
+                raise InterruptedError
+
+        return self._within_deadline(
+            timeout,
+            call,
+            check_stopped=check_stopped,
+            retry_if=lambda error: (
+                isinstance(error, ResponsesPayloadError)
+                and error.stream_failure_kind is ResponsesFailureKind.EMPTY_STREAM
+            ),
+        )
 
     def embed_query(self, texts: list[str], *, timeout: float) -> NDArray[np.float32]:
         """Embed a query batch with bounded same-adapter transient retries."""
@@ -269,6 +290,7 @@ class ProviderRuntime:
         *,
         on_attempt: Callable[[int], None] | None = None,
         check_stopped: Callable[[], None] | None = None,
+        retry_if: Callable[[ProviderError], bool] | None = None,
     ) -> T:
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
             raise ProviderError(ProviderFailureCode.TIMEOUT)
@@ -284,7 +306,11 @@ class ProviderRuntime:
                     on_attempt(attempt + 1)
                 return operation(remaining)
             except ProviderError as exc:
-                if exc.code not in _TRANSIENT_FAILURES or attempt + 1 >= self._max_attempts:
+                if (
+                    exc.code not in _TRANSIENT_FAILURES
+                    or attempt + 1 >= self._max_attempts
+                    or (retry_if is not None and not retry_if(exc))
+                ):
                     raise
                 delay = min(self._retry_base_seconds * (2**attempt), remaining)
                 if delay > 0:

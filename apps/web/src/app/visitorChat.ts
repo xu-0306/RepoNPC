@@ -23,6 +23,7 @@ export type ProcessStatus =
   | "complete"
   | "unanswered"
   | "notInPortfolio"
+  | "outsideScope"
   | "failed"
   | "cancelled";
 

@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from reponpc.api.public import SetupState
 from reponpc.chat.answers import Citation, NoMatchReason, no_match_answer, no_match_kind
 from reponpc.chat.limits import ChatLimitError
-from reponpc.chat.service import ChatDelivery, delivery_events
+from reponpc.chat.service import ChatDelivery, GroundedChatService, delivery_events
 from reponpc.main import create_app
 from reponpc.providers import ProviderUsage
 
@@ -561,7 +561,7 @@ def test_no_content_public_stream_adds_only_coarse_kind_to_pre_reason_wire_contr
         'Try one of these questions."}\n\n'
         'event: complete\ndata: {"finish_reason":"stop",'
         '"usage":{"input_tokens":4,"output_tokens":2},'
-        '"insufficient_evidence":true,"no_match_kind":"no_content",'
+        '"insufficient_evidence":true,"answer_language":"en","no_match_kind":"no_content",'
         '"suggested_questions":["What does this project do?"],'
         '"contact_link":{"label":"Contact","url":"https://example.com/contact"},'
         '"elapsed_ms":' + str(elapsed) + "}\n\n"
@@ -611,11 +611,13 @@ def test_no_match_complete_exposes_only_coarse_kind_locally_and_through_gateway(
         complete = data[-1]
         assert complete["no_match_kind"] == kind
         assert complete["insufficient_evidence"] is True
+        assert complete["answer_language"] == locale
         assert complete["suggested_questions"] == ([] if kind == "temporary" else ["Next?"])
         assert set(complete) == {
             "finish_reason",
             "usage",
             "insufficient_evidence",
+            "answer_language",
             "no_match_kind",
             "suggested_questions",
             "elapsed_ms",
@@ -625,3 +627,150 @@ def test_no_match_complete_exposes_only_coarse_kind_locally_and_through_gateway(
         assert b"no_match_reason" not in response.content
         assert all(code.encode() not in response.content for code in get_args(NoMatchReason))
         assert service.calls == 1
+
+
+@pytest.mark.parametrize("second_empty", [False, True])
+def test_visitor_responses_retry_delivers_once_and_charges_one_question(tmp_path, second_empty):
+    from reponpc.providers.openai_responses import OpenAIResponsesChatProvider
+    from reponpc.providers.runtime import ProviderRuntime
+    from tests.integration.test_chat_grounding_security import Bundles, Embedding
+    from tests.integration.test_chat_visitor_limits import make
+    from tests.security.test_visitor_gateway_review import _gateway
+    from tests.unit.test_chat_stream import CAP, sse
+    from tests.unit.test_openai_responses import SequentialStreamTransport, completed
+
+    answer = "The repository documents a retrieval feature."
+    payload = completed(
+        json.dumps(
+            {
+                "segments": [{"kind": "project", "text": answer, "source_ids": ["S1"]}],
+                "insufficient_evidence": False,
+                "answer_language": "en",
+            }
+        )
+    )
+    transport = SequentialStreamTransport(
+        sse("[DONE]"),
+        [] if second_empty else sse({"type": "response.completed", "response": payload}),
+    )
+    database, limits, usage = make(
+        tmp_path, visitor_limit=1, input_cost_per_million=2.0, output_cost_per_million=4.0
+    )
+    service = GroundedChatService(
+        bundles=Bundles(),
+        providers=ProviderRuntime(
+            chat=OpenAIResponsesChatProvider(
+                "https://example.invalid/v1", "fixture", CAP, transport=transport
+            ),
+            embedding=Embedding(),
+            retry_base_seconds=0,
+        ),
+        limits=limits,
+        max_output_tokens=100,
+        timeout_seconds=5,
+    )
+    application, _ = _gateway(tmp_path, service=service, identity_source="cloudflare")
+    with TestClient(
+        application, base_url="https://fixture.ts.net", client=("127.0.0.1", 55555)
+    ) as client:
+        response = client.post(
+            "/api/public/chat/stream",
+            headers={"CF-Connecting-IP": "203.0.113.17"},
+            json={"message": "What is implemented?", "locale": "en"},
+        )
+
+    assert response.status_code == 200
+    assert len(transport.requests) == 2
+    assert "empty_stream" not in response.text
+    with database.connection() as connection:
+        assert [
+            row[0] for row in connection.execute("SELECT accepted_count FROM visitor_daily_usage")
+        ] == [1]
+    (day,) = usage.recent_days()
+    assert day.accepted_count == 1
+    if second_empty:
+        assert response.text.count("event: error\n") == 1
+        assert '"code":"REQUEST_FAILED"' in response.text
+        assert "event: token\n" not in response.text and "event: complete\n" not in response.text
+        assert day.usage_reported_count == 0 and day.estimated_cost_micros is None
+    else:
+        assert response.text.count("event: complete\n") == 1
+        assert response.text.count("event: token\n") == 1 and response.text.count(answer) == 1
+        assert "event: error\n" not in response.text
+        assert (day.usage_reported_count, day.input_token_count, day.output_token_count) == (
+            1,
+            20,
+            30,
+        )
+        assert day.estimated_cost_micros == 20 * 2 + 30 * 4
+
+
+def test_visitor_responses_tool_block_delivers_one_error_and_charges_one_question(tmp_path):
+    from reponpc.providers.openai_responses import OpenAIResponsesChatProvider
+    from reponpc.providers.runtime import ProviderRuntime
+    from tests.integration.test_chat_grounding_security import Bundles, Embedding
+    from tests.integration.test_chat_visitor_limits import make
+    from tests.security.test_visitor_gateway_review import _gateway
+    from tests.unit.test_chat_stream import CAP, StreamTransport, sse
+    from tests.unit.test_openai_responses import added, completed
+
+    answer = "The repository documents a retrieval feature."
+    payload = completed(
+        json.dumps(
+            {
+                "segments": [{"kind": "project", "text": answer, "source_ids": ["S1"]}],
+                "insufficient_evidence": False,
+                "answer_language": "en",
+            }
+        )
+    )
+    tool = {"type": "web_search_call", "id": "web", "query": "SYNTHETIC_TOOL_QUERY"}
+    payload["output"].append(tool)
+    message = payload["output"][1]
+    transport = StreamTransport(
+        sse({"type": "response.output_item.added", "output_index": 1, "item": message})
+        + sse(
+            {
+                "type": "response.output_text.delta",
+                "item_id": message["id"],
+                "output_index": 1,
+                "delta": answer,
+            }
+        )
+        + sse(added(tool))
+        + sse({"type": "response.completed", "response": payload})
+    )
+    database, limits, _ = make(tmp_path, visitor_limit=1)
+    service = GroundedChatService(
+        bundles=Bundles(),
+        providers=ProviderRuntime(
+            chat=OpenAIResponsesChatProvider(
+                "https://example.invalid/v1", "fixture", CAP, transport=transport
+            ),
+            embedding=Embedding(),
+        ),
+        limits=limits,
+        max_output_tokens=100,
+        timeout_seconds=5,
+    )
+    application, _ = _gateway(tmp_path, service=service, identity_source="cloudflare")
+    with TestClient(
+        application, base_url="https://fixture.ts.net", client=("127.0.0.1", 55555)
+    ) as client:
+        response = client.post(
+            "/api/public/chat/stream",
+            headers={"CF-Connecting-IP": "203.0.113.17"},
+            json={"message": "What is implemented?", "locale": "en"},
+        )
+
+    assert response.status_code == 200
+    assert response.text.count("event: error\n") == 1
+    assert '"code":"REQUEST_FAILED"' in response.text
+    assert "event: token\n" not in response.text and "event: complete\n" not in response.text
+    assert answer not in response.text and tool["query"] not in response.text
+    assert "tool_call_blocked" not in response.text
+    assert len(transport.requests) == 1
+    with database.connection() as connection:
+        assert [
+            row[0] for row in connection.execute("SELECT accepted_count FROM visitor_daily_usage")
+        ] == [1]

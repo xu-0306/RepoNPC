@@ -2083,3 +2083,25 @@ def test_analysis_rejects_persistent_or_unknown_ids_without_retry(
     assert error.value.code == "PROVIDER_ERROR"
     assert error.value.reason == "PROVIDER_EVIDENCE_ID_INVALID"
     assert chat.calls == 1
+
+
+@pytest.mark.parametrize(
+    "verdicts",
+    [
+        [{"id": "c1", "verdict": "ok", "extra": True}, {"id": "c2", "verdict": "ok"}],
+        [{"id": "c1", "verdict": "ok"}, {"id": "c2", "verdict": "unknown"}],
+        [{"id": "c1", "verdict": "ok"}],
+        [{"id": "c1", "verdict": "ok"}, {"id": "c1", "verdict": "person"}],
+        [{"id": "c1", "verdict": "ok"}, {"id": "c3", "verdict": "person"}],
+        [{"id": "c1", "verdict": "ok"}, {"id": "c2", "verdict": ["person"]}],
+        [{"id": "c1", "verdict": "ok"}, "c2"],
+    ],
+)
+def test_person_review_rejects_entire_malformed_envelope(verdicts) -> None:
+    assert onboarding_module._confirmed_cards({"verdicts": verdicts}, 2) == frozenset()
+
+
+def test_person_review_accepts_all_and_only_expected_verdicts() -> None:
+    verdicts = [{"id": "c2", "verdict": "person"}, {"id": "c1", "verdict": "ok"}]
+    assert onboarding_module._confirmed_cards({"verdicts": verdicts}, 2) == frozenset({0})
+    assert onboarding_module._confirmed_cards({"verdicts": verdicts, "extra": 1}, 2) == frozenset()

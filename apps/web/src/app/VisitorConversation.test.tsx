@@ -1,10 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { messages } from "../i18n/messages";
+import { messages, outsideScopeStatus } from "../i18n/messages";
 import { CHAT_STAGES } from "./visitorChat";
 
 import {
   VisitorConversation,
+  citationExcerpt,
   type Citation,
   type VisitorTurn,
 } from "./VisitorConversation";
@@ -45,6 +46,84 @@ const friendlyTurn: VisitorTurn = {
 };
 
 describe("VisitorConversation", () => {
+  it("cleans Markdown excerpts as text and preserves code excerpts and citation links", () => {
+    const excerpt =
+      '# Heading\n<section title="1 > 0">**Readable** [guide](https://example.com)</section>\n~~~ mermaid\ngraph TD\n~~~\n`command`';
+    const code = { ...failedTurn.citations![0], excerpt };
+    const markdown = { ...code, path: "docs/usage.MARKDOWN" };
+    expect(citationExcerpt(code)).toBe(excerpt);
+    expect(citationExcerpt(markdown)).toBe(
+      "Heading\nReadable guide\n\ncommand",
+    );
+    expect(
+      citationExcerpt({ ...markdown, excerpt: "Text\n```plantuml\n@startuml" }),
+    ).toBe("Text");
+    const markup = renderToStaticMarkup(
+      <VisitorConversation
+        chatAvailable
+        locale="en"
+        pending={false}
+        onRetry={vi.fn()}
+        turns={[{ ...failedTurn, citations: [markdown] }]}
+      />,
+    );
+    expect(markup).toContain(`href="${markdown.url}"`);
+    expect(markup).not.toContain('title="1 > 0"');
+  });
+
+  it("keeps inline code and identifiers while cleaning prose markup", () => {
+    const excerpt = [
+      '<div align="center">**bold** and _emphasis_</div>',
+      "Run `python <skill-dir>/scripts/check_readme_assets.py README.md`.",
+      "snake_case_name, `snake_case_name`, word*part*rest, <skill-dir>.",
+      "`` <path>/`file` **flags** ``",
+      "</details>",
+      '<div invalid="unterminated>',
+    ].join("\n");
+    expect(
+      citationExcerpt({
+        ...failedTurn.citations![0],
+        path: "SKILL.md",
+        excerpt,
+      }),
+    ).toBe(
+      [
+        "bold and emphasis",
+        "Run python <skill-dir>/scripts/check_readme_assets.py README.md.",
+        "snake_case_name, snake_case_name, word*part*rest, <skill-dir>.",
+        " <path>/`file` **flags** ",
+        "",
+        '<div invalid="unterminated>',
+      ].join("\n"),
+    );
+  });
+
+  it("preserves non-diagram fence content including indentation and nested markers", () => {
+    const code = "  # comment\n  <path>/snake_case **literals**  \n~~~\n";
+    const excerpt = [
+      "~~~~ shell\n",
+      code,
+      "~~~~\n",
+      "## Run again\n",
+      "```mermaid\ngraph TD\n```\n",
+      "```mermaid-example\n",
+      code,
+      "```\n",
+    ].join("");
+    const citation = { ...failedTurn.citations![0], excerpt };
+    expect(citationExcerpt(citation)).toBe(excerpt);
+    expect(citationExcerpt({ ...citation, path: "guide.md" })).toBe(
+      `${code}Run again\n\n${code}`,
+    );
+    expect(
+      citationExcerpt({
+        ...citation,
+        path: "guide.md",
+        excerpt: "```sh\n" + code,
+      }),
+    ).toBe(code);
+  });
+
   it.each([
     ["zh-TW", "這次沒有答出來", "作品集裡沒有這項資訊"],
     ["zh-CN", "这次没有答出来", "作品集里没有这项信息"],
@@ -57,8 +136,13 @@ describe("VisitorConversation", () => {
       expect(copy.unanswered).toBe(temporary);
       expect(copy.notInPortfolio).toBe(absent);
       expect(
-        new Set([copy.complete, copy.unanswered, copy.notInPortfolio]).size,
-      ).toBe(3);
+        new Set([
+          copy.complete,
+          copy.unanswered,
+          copy.notInPortfolio,
+          outsideScopeStatus[locale],
+        ]).size,
+      ).toBe(4);
     },
   );
   it.each(["zh-TW", "zh-CN", "en", "es"] as const)(

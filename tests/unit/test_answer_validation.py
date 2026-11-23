@@ -65,6 +65,43 @@ def test_validated_answer_builds_server_owned_immutable_citation() -> None:
     )
 
 
+@pytest.mark.parametrize("locale", ["en", "zh-TW"])
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("Clone the `xu-0306/readme-showcase` repository.", False),
+        ("Clone the `readme-showcase` repository.", True),
+        ("xu-0306 built this alone", False),
+    ],
+)
+def test_owner_namespace_and_unconfirmed_claims_still_drop(text, kept, locale) -> None:
+    result = validate_v2_answer(
+        {
+            "segments": [{"kind": "project", "text": text, "source_ids": ["S1"]}],
+            "insufficient_evidence": False,
+            "answer_language": "en",
+        },
+        dict([evidence("S1")]),
+        locale,
+        owner_name="Public Display Name",
+        owner_aliases=("xu-0306",),
+        site_locales=("zh-TW", "en"),
+    )
+
+    assert result.insufficient_evidence is not kept
+    if kept:
+        assert text in result.answer_markdown
+        assert [citation.id for citation in result.citations] == ["S1"]
+        assert result.discarded_segments == ()
+    else:
+        assert text not in result.answer_markdown
+        assert result.citations == ()
+        assert result.no_match_reason == "ALL_SEGMENTS_DROPPED"
+        assert result.discarded_segments == (
+            (0, ("OWNER_REFERENCE_MISSING", "OWNER_ASSERTION_MISSING")),
+        )
+
+
 @pytest.mark.parametrize(
     "answer,used",
     [
@@ -321,7 +358,7 @@ def test_v2_identity_recall_reclassifies_project_as_person() -> None:
     "segment",
     [
         {"kind": "project", "text": "See https://evil.test", "source_ids": ["S1"]},
-        {"kind": "project", "text": "<b>unsafe</b>", "source_ids": ["S1"]},
+        {"kind": "project", "text": "<b title='unsafe'>Markup</b>", "source_ids": ["S1"]},
         {"kind": "project", "text": "unknown source", "source_ids": ["S9"]},
         {"kind": "project", "text": "No source", "source_ids": []},
         {"kind": "unknown", "text": "Unknown kind", "source_ids": ["S1"]},
@@ -570,15 +607,22 @@ def test_all_no_match_kinds_keep_exact_copy_flags_and_private_reason(reason, loc
 
 
 @pytest.mark.parametrize(
-    "text",
+    "text,code",
     [
-        "See https://example.invalid",
-        "<b>Markup</b>",
-        "[a](relative)",
-        "Inline [S1]",
+        ("See https://example.invalid", "url"),
+        ("[a](relative)", "link"),
+        ("Inline [S1]", "source_marker"),
+        ("<a href=relative>Click</a>", "html"),
+        ("<img src=x onerror=run()>", "html"),
+        ("<sample onerror=run('x')>", "html"),
+        ("<ScRiPt>run()</sCrIpT>", "html"),
+        ("</svg>", "html"),
+        ("<section hidden>Click</section>", "html"),
+        ("<sample onload = 'x > y'>Click</sample>", "html"),
+        ("This is javascript:", "url"),
     ],
 )
-def test_markup_reason_rejects_all_segments_including_safe_siblings(text):
+def test_forbidden_markup_drops_its_segment_and_keeps_safe_siblings(text, code):
     result = validate_v2_answer(
         {
             "segments": [
@@ -590,9 +634,10 @@ def test_markup_reason_rejects_all_segments_including_safe_siblings(text):
         dict([evidence("S1")]),
         "en",
     )
-    assert result.no_match_reason == "MODEL_AUTHORED_MARKUP"
-    assert result.insufficient_evidence is True and result.citations == ()
-    assert "Safe sibling" not in result.answer_markdown
+    assert result.no_match_reason is None and not result.insufficient_evidence
+    assert [citation.id for citation in result.citations] == ["S1"]
+    assert result.answer_markdown == "Safe sibling [S1]" and text not in result.answer_markdown
+    assert result.discarded_segments == ((1, ("model_authored_markup." + code,)),)
 
 
 @pytest.mark.parametrize("error_type", [ValueError, TypeError, AttributeError, KeyError])
@@ -648,3 +693,43 @@ def test_no_match_copy_uses_final_sanitized_suggestions(locale, suggestions, exp
     assert result.insufficient_evidence is True
     assert result.citations == ()
     assert result.no_match_reason == "MODEL_INSUFFICIENT_EVIDENCE"
+
+
+def test_answer_placeholders_and_comparisons_stay_literal_and_br_becomes_line_breaks():
+    result = validate_v2_answer(
+        {
+            "segments": [
+                {
+                    "kind": "project",
+                    "text": (
+                        "Run `python <skill-dir>/check.py`.<BR>Read <path>."
+                        "<br/>a < b > c<br />Done."
+                    ),
+                    "source_ids": ["S1"],
+                }
+            ],
+            "insufficient_evidence": False,
+            "answer_language": "en",
+        },
+        dict([evidence("S1")]),
+        "en",
+    )
+    assert not result.insufficient_evidence
+    assert result.answer_markdown == (
+        "Run `python <skill-dir>/check.py`.\nRead <path>.\na < b > c\nDone. [S1]"
+    )
+    assert result.discarded_segments == ()
+
+
+def test_incomplete_angle_bracket_text_has_bounded_validation():
+    text = "<sample " + "x= " * 1200 + "<"
+    result = validate_v2_answer(
+        {
+            "segments": [{"kind": "project", "text": text, "source_ids": ["S1"]}],
+            "insufficient_evidence": False,
+            "answer_language": "en",
+        },
+        dict([evidence("S1")]),
+        "en",
+    )
+    assert result.answer_markdown == text + " [S1]"

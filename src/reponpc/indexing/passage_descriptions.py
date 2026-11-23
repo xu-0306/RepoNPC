@@ -135,9 +135,12 @@ def _batches(evidence: Sequence[EvidenceRecord]) -> list[list[EvidenceRecord]]:
     batches: list[list[EvidenceRecord]] = []
     current: list[EvidenceRecord] = []
     characters = 0
-    for item in sorted(evidence, key=lambda item: (item.path, item.start_line)):
+    for item in sorted(
+        evidence, key=lambda item: (item.repository_slug, item.path, item.start_line)
+    ):
         if current and (
-            len(current) >= DESCRIPTION_BATCH_ITEMS
+            current[0].repository_slug != item.repository_slug
+            or len(current) >= DESCRIPTION_BATCH_ITEMS
             or characters + len(item.content) > DESCRIPTION_BATCH_CHARACTERS
         ):
             batches.append(current)
@@ -186,9 +189,17 @@ class PassageDescriptionGenerator:
             if progress is not None:
                 progress(completed, len(batches), len(output), missing)
 
-        def note(stage: str, **fields: Any) -> None:
+        def note(batch: list[EvidenceRecord], stage: str, **fields: Any) -> None:
             if activity is not None:
-                activity(stage, {"done": completed + 1, "total": len(batches), **fields})
+                activity(
+                    stage,
+                    {
+                        "slug": batch[0].repository_slug,
+                        "done": completed + 1,
+                        "total": len(batches),
+                        **fields,
+                    },
+                )
 
         report()
         for batch in batches:
@@ -206,6 +217,7 @@ class PassageDescriptionGenerator:
             if pending and not stopped and self.monotonic() < phase_deadline:
                 paths = list(dict.fromkeys(item.path for item in pending))
                 note(
+                    batch,
                     "describe_batch",
                     count=len(pending),
                     cached=reused,
@@ -217,7 +229,7 @@ class PassageDescriptionGenerator:
                     if self.monotonic() >= phase_deadline:
                         break
                     if _attempt:
-                        note("describe_retry", count=len(pending))
+                        note(batch, "describe_retry", count=len(pending))
                     try:
                         validated = self._request(pending, languages, phase_deadline, check_stopped)
                     except ProviderError as exc:
@@ -251,6 +263,7 @@ class PassageDescriptionGenerator:
                     stopped = True
             missing += len(pending)
             note(
+                batch,
                 "describe_done",
                 described=successes,
                 cached=reused,

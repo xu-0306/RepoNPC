@@ -32,6 +32,7 @@ import {
   GuidedOnboardingView,
 } from "./GuidedOnboardingView";
 import { ConfirmButton } from "./ConfirmDialog";
+import { translateActionLabel } from "./translateActionLabel";
 import { localPreviewLabel } from "./localPreview";
 import {
   BatchAnalysisPanel,
@@ -73,7 +74,10 @@ vi.mock("react", async (importOriginal) => {
     useState: (initial: unknown) => {
       if (directHooks.values === null) return react.useState(initial);
       const index = directHooks.cursor++;
-      if (!(index in directHooks.values)) directHooks.values[index] = initial;
+      if (!(index in directHooks.values)) {
+        directHooks.values[index] =
+          typeof initial === "function" ? initial() : initial;
+      }
       return [
         directHooks.values[index],
         (next: unknown) => {
@@ -336,7 +340,8 @@ describe("ADR-078 profile UI", () => {
       expect(unreviewed(2)).toMatch(/\b2 fields\b/);
       expect(unreviewed(0)).toMatch(/\b0 fields\b/);
       expect(complete(1, 1)).toMatch(/\b1 field\b(?!s).*\b1 field\b(?!s)/);
-      expect(complete(2, 0)).toMatch(/\b2 fields\b.*\b0 fields\b/);
+      expect(complete(2, 0)).toMatch(/\b2 fields\b/);
+      expect(complete(2, 0)).not.toMatch(/\b0 fields\b/);
     } finally {
       directHooks.values = null;
       directHooks.refs = null;
@@ -413,10 +418,12 @@ describe("ADR-078 profile UI", () => {
       expect(markup).toMatch(
         /disabled=""[^>]*>[^<]*(?:Confirm profile|確認基本資料)/,
       );
-      const required = markup.match(
-        new RegExp(`id="guided-profile-bio-${tag}-required"[^>]*>([^<]+)`),
-      )?.[1];
-      expect(required?.trim()).toBe(tag === "en" ? "Required" : "必填");
+      const field = markup.match(
+        new RegExp(`<textarea[^>]*id="guided-profile-bio-${tag}"[^>]*>`),
+      )?.[0];
+      expect(field).toContain('required=""');
+      expect(field).not.toContain("aria-invalid");
+      expect(markup).not.toContain(`id="guided-profile-bio-${tag}-required"`);
       const reason = markup.match(
         /id="guided-profile-confirm-reason"[^>]*>([^<]+)/,
       )?.[1];
@@ -512,12 +519,18 @@ describe("ADR-078 profile UI", () => {
         expect(input.state.profile.bio[tag]).toBe("Translated bio");
         const markup = renderToStaticMarkup(view.body);
         for (const key of [
-          "retranslate",
           "translationUnreviewed",
           "markTranslationReviewed",
           "restoreTranslation",
         ])
           expect(markup).toContain(view.copy[key]);
+        // The button names both languages instead of "the other column".
+        const other = initialLanguages.find(
+          (language) => language.tag !== tag,
+        )!;
+        expect(markup).toContain(
+          translateActionLabel(tag, endonym(other.tag), endonym(tag)),
+        );
         expect(markup).toContain('aria-live="polite"');
         expect(markup).toContain(
           (
@@ -630,11 +643,7 @@ describe("ADR-078 profile UI", () => {
           state: state({ step: "profile", profile }),
         });
         const view = profileView(input);
-        const action = view.nodes.find(
-          (node) =>
-            node.type === ConfirmButton &&
-            node.props.children === view.copy.retranslate,
-        )!;
+        const action = view.nodes.find((node) => node.type === ConfirmButton)!;
         const confirmProps = action.props as unknown as Parameters<
           typeof ConfirmButton
         >[0];
@@ -704,6 +713,19 @@ describe("ADR-078 profile UI", () => {
             ? "The model operation timed out and no partial result was saved. Your input is preserved; retry explicitly or continue manually."
             : "模型操作逾時且未儲存部分結果。你的輸入已保留，可明確重試或改為手動填寫。",
         );
+        // The failed column repeats the message beside its own button; the
+        // other columns stay quiet.
+        const columnNote = view.nodes.find(
+          (node) =>
+            node.props.id === `guided-profile-headline-${tag}-translate-reason`,
+        )!;
+        expect(columnNote.props.children).toBe(status.props.children);
+        expect(
+          view.nodes.find(
+            (node) =>
+              node.props.id === `guided-profile-bio-${tag}-translate-reason`,
+          ),
+        ).toBeUndefined();
         expect(input.onAction).not.toHaveBeenCalled();
         expect(input.state.profile).toEqual(profile);
       } finally {
@@ -1243,10 +1265,57 @@ describe("GuidedOnboardingView", () => {
       expect(html).toContain(
         locale === "zh-TW" ? "專案內容超過" : "project content exceeds",
       );
-      expect(html).toContain(
-        locale === "zh-TW" ? "重試這個專案" : "Retry this project",
+      const failedCard = html
+        .split('data-analysis-result="octocat/failed"')[1]
+        .split("</li>")[0];
+      expect(failedCard).toMatch(
+        new RegExp(
+          `<button(?![^>]*disabled)[^>]*>${locale === "zh-TW" ? "重新分析" : "Analyze again"}</button>`,
+        ),
       );
       expect(html.match(/data-analysis-result=/g)).toHaveLength(2);
+    },
+  );
+
+  it.each(["zh-TW", "en"] as const)(
+    "announces a rejected retry only on its project card in %s",
+    (locale) => {
+      const error = {
+        scope: "batch_action" as const,
+        code: "ANALYSIS_BATCH_ACTIVE",
+      };
+      const actions = {
+        pending: null,
+        error: { ...error, slug: metadata.slug },
+      };
+      const diagnostics = renderToStaticMarkup(
+        recoveredBatch({ locale, actions: { pending: null, error } }),
+      );
+      const message = diagnostics.match(/role="alert"><p>([^<]+)<\/p>/)?.[1];
+      expect(message).toBeTruthy();
+      const html = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale,
+            state: state({
+              step: "analysis",
+              repositories: [
+                repository({ analysisStatus: "unavailable", analysis: null }),
+              ],
+            }),
+            batchActions: actions,
+            batchAnalysisView: recoveredBatch({ locale, actions }),
+            batchAnalysisTerminal: true,
+          })}
+        />,
+      );
+      const card = html.match(
+        /data-analysis-result="octocat\/demo"[^>]*>(.*?)<\/li>/,
+      )?.[1];
+      expect(card).toContain(
+        `<p data-analysis-status="true" tabindex="-1" role="alert">${message}</p>`,
+      );
+      expect(html.match(/role="alert"/g)).toHaveLength(1);
     },
   );
 
@@ -1696,7 +1765,8 @@ describe("GuidedOnboardingView", () => {
     expect(markup).not.toContain('aria-label="Guided setup progress"');
     expect(markup).toContain("Set up AI and start");
     expect(markup).toContain("Build manually first");
-    expect(markup).toContain("Use advanced raw YAML");
+    expect(markup).toMatch(/<button[^>]*>[^<]*settings file[^<]*<\/button>/i);
+    expect(markup).not.toContain("raw YAML");
     expect(markup).toContain('data-step="intro"');
   });
 
@@ -2146,7 +2216,13 @@ describe("GuidedOnboardingView", () => {
         expect(input.onAction).toHaveBeenCalledExactlyOnceWith({
           type: "CONTINUE_TO_CONTRIBUTIONS",
         });
-        (analyze[0].props.onClick as () => void)();
+        const focus = vi.fn();
+        (analyze[0].props.onClick as (event: unknown) => void)({
+          currentTarget: {
+            closest: () => ({ querySelector: () => ({ focus }) }),
+          },
+        });
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true });
         expect(input.onAnalyze).toHaveBeenCalledExactlyOnceWith(metadata.slug);
       } finally {
         directHooks.values = null;
@@ -2261,11 +2337,9 @@ describe("GuidedOnboardingView", () => {
       /<button[^>]*disabled[^>]*>Describe my contribution<\/button>/,
     );
     expect(terminalMarkup).toMatch(
-      /<button[^>]*disabled[^>]*>Start batch analysis<\/button>/,
+      /<button(?![^>]*disabled)[^>]*>Start batch analysis<\/button>/,
     );
-    expect(terminalMarkup).toContain(
-      "The previous batch has ended. Run preflight again before starting a new batch.",
-    );
+    expect(terminalMarkup).not.toContain("Run preflight again");
     expect(terminalMarkup).toMatch(/<button[^>]*>Back<\/button>/);
     expect(terminalMarkup).toContain('data-analysis-result="octocat/demo"');
     expect(terminalMarkup).toContain("src/parser.ts");
@@ -2314,38 +2388,103 @@ describe("GuidedOnboardingView", () => {
   });
 
   it.each(LANGUAGES)(
-    "offers the next-batch check outside diagnostics in $tag",
+    "offers every project action and the normal batch start as soon as the batch finishes in $tag",
     ({ tag, chrome }) => {
-      const markup = renderToStaticMarkup(
-        <GuidedOnboardingView
-          {...props({
-            locale: tag,
-            state: state({ step: "analysis" }),
-            batchAnalysisView: <section>Previous batch</section>,
-            batchAnalysisTerminal: true,
-            batchAnalysisActive: false,
-            batchCanCreate: false,
-            onCreateBatch: vi.fn(),
-            onRetryBatchPreflight: vi.fn(),
-          })}
-        />,
+      const projects = Array.from({ length: 5 }, (_, index) =>
+        repository({
+          metadata: { ...metadata, slug: `octocat/project-${index}` },
+        }),
       );
+      const onCreateBatch = vi.fn();
+      const render = (terminal: boolean) =>
+        renderToStaticMarkup(
+          <GuidedOnboardingView
+            {...props({
+              locale: tag,
+              state: state({
+                step: "analysis",
+                repositories: terminal
+                  ? projects
+                  : projects.map((project) => ({
+                      ...project,
+                      analysisStatus: "running",
+                    })),
+              }),
+              batchAnalysisView: <section>Batch status</section>,
+              batchAnalysisTerminal: terminal,
+              batchAnalysisActive: !terminal,
+              batchCanCreate: false,
+              onCreateBatch,
+            })}
+          />,
+        );
       const label =
         chrome === "zh-TW"
-          ? chromeText(tag, "重新檢查以開始下一批")
-          : "Check again for a new batch";
+          ? chromeText(tag, "開始批次分析")
+          : "Start batch analysis";
+      const retry =
+        chrome === "zh-TW" ? chromeText(tag, "重新分析") : "Analyze again";
+      const active = render(false);
+      expect(active).toMatch(
+        new RegExp(`<button[^>]*disabled[^>]*>${label}</button>`),
+      );
+      expect(active).not.toContain(`>${retry}</button>`);
+      const markup = render(true);
       expect(markup).toMatch(new RegExp(`<button[^>]*>${label}</button>`));
       expect(markup).not.toMatch(
         new RegExp(`<button[^>]*disabled[^>]*>${label}</button>`),
       );
       expect(markup.indexOf(label)).toBeGreaterThan(
-        markup.indexOf("</details>"),
+        markup.indexOf('class="guided-analysis__actions"'),
       );
       expect(markup).not.toContain(
         chrome === "zh-TW"
           ? chromeText(tag, "請先完成可用的分析前檢查。")
           : "Complete an available preflight before starting.",
       );
+      const cards = markup.split("data-analysis-result=").slice(1);
+      expect(cards).toHaveLength(projects.length);
+      for (const card of cards) {
+        expect(card.split("</li>")[0]).toMatch(
+          new RegExp(`<button(?![^>]*disabled)[^>]*>${retry}</button>`),
+        );
+      }
+      expect(onCreateBatch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["zh-TW", "zh-CN", "en"] as const)(
+    "announces a single busy notice while a project is analyzing in %s",
+    (locale) => {
+      const projects = Array.from({ length: 5 }, (_, index) =>
+        repository({
+          metadata: { ...metadata, slug: `octocat/project-${index}` },
+          analysisStatus: index === 0 ? "running" : "complete",
+        }),
+      );
+      const markup = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale,
+            busy: true,
+            state: state({ step: "analysis", repositories: projects }),
+            onCreateBatch: vi.fn(),
+          })}
+        />,
+      );
+      const notice =
+        locale === "en"
+          ? "An operation is in progress; wait a moment."
+          : chromeText(locale, "目前操作進行中，請稍候。");
+      expect(markup.split(notice)).toHaveLength(2);
+      expect(markup).toContain(
+        `id="guided-analysis-busy" role="status">${notice}</p>`,
+      );
+      expect(
+        markup.match(
+          /<button[^>]*aria-describedby="guided-analysis-busy"[^>]*disabled/g,
+        ),
+      ).toHaveLength(7);
     },
   );
 
@@ -2370,8 +2509,8 @@ describe("GuidedOnboardingView", () => {
           },
           false,
           chrome === "zh-TW"
-            ? "分析前檢查已過期，請重新檢查。"
-            : "Preflight has expired; run it again.",
+            ? "上次檢查已過期。按「開始批次分析」時會重新檢查。"
+            : "The last check expired. Start batch analysis to check again.",
         ],
         [
           {
@@ -2406,10 +2545,26 @@ describe("GuidedOnboardingView", () => {
             })}
           />,
         );
-        expect(markup).toMatch(
-          /<button[^>]*aria-describedby="guided-batch-create-reason"[^>]*disabled/,
-        );
+        const button = markup.match(
+          /<button[^>]*aria-describedby="guided-batch-create-reason"[^>]*>/,
+        )?.[0];
+        expect(button).toBeDefined();
+        if (
+          preflight.status === "failed" &&
+          preflight.error.code === "ANALYSIS_PLAN_STALE"
+        )
+          expect(button).not.toContain("disabled");
+        else expect(button).toContain("disabled");
         expect(markup).toContain(chromeText(tag, reason));
+        if (!active) {
+          const analyzeAgain =
+            chrome === "zh-TW" ? chromeText(tag, "重新分析") : "Analyze again";
+          expect(markup).toMatch(
+            new RegExp(
+              `<button(?![^>]*disabled)[^>]*>${analyzeAgain}</button>`,
+            ),
+          );
+        }
       }
     },
   );
@@ -2632,6 +2787,63 @@ describe("GuidedOnboardingView", () => {
       );
     },
   );
+
+  it("shows the saved shared statement, enables applying it and reports every edit", () => {
+    directHooks.values = [];
+    directHooks.refs = [];
+    try {
+      const input = props({
+        state: state({
+          step: "contributions",
+          sharedStatement: "Shared by me",
+          repositories: [repository(), repository({ ownerStatement: "" })],
+        }),
+      });
+      directHooks.cursor = directHooks.refCursor = 0;
+      directHooks.effects = [];
+      const step = elements(GuidedOnboardingView(input)).find(
+        (node) =>
+          typeof node.type === "function" &&
+          node.type.name === "ContributionsStep",
+      )!;
+      const tools = elements(
+        (step.type as (value: unknown) => ReactNode)(step.props),
+      ).find(
+        (node) =>
+          typeof node.type === "function" &&
+          node.type.name === "SharedContributionTools",
+      )!;
+      const rendered = elements(
+        (tools.type as (value: unknown) => ReactNode)(tools.props),
+      );
+      const field = rendered.find(
+        (node) => node.props.id === "guided-default-statement",
+      )!;
+      expect(field.props.value).toBe("Shared by me");
+      const apply = rendered.find(
+        (node) =>
+          node.type === "button" &&
+          node.props.children === "Apply to projects still empty",
+      )!;
+      expect(apply.props.disabled).toBe(false);
+      (field.props.onChange as (event: unknown) => void)({
+        target: { value: "Edited text" },
+      });
+      expect(input.onAction).toHaveBeenCalledWith({
+        type: "SET_SHARED_STATEMENT",
+        statement: "Edited text",
+      });
+      (apply.props.onClick as () => void)();
+      expect(input.onAction).toHaveBeenCalledWith({
+        type: "APPLY_DEFAULT_OWNER_STATEMENT",
+        statement: "Shared by me",
+      });
+    } finally {
+      directHooks.values = null;
+      directHooks.refs = null;
+      directHooks.effects = null;
+    }
+  });
 
   it.each(["zh-TW", "en"] as const)(
     "offers generate-all with its reason and progress in %s",

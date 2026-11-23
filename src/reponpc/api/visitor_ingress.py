@@ -44,7 +44,7 @@ from reponpc.domain.evidence import COMMIT_RE, EVIDENCE_ID_RE
 from reponpc.i18n.languages import chrome_locale
 from reponpc.observability.logging import CHAT_STREAM_LAST_STAGES
 from reponpc.providers import ProviderError, ProviderFailureCode
-from reponpc.providers.response_diagnostics import ProviderResponseError
+from reponpc.providers.response_diagnostics import ProviderResponseError, ResponsesPayloadError
 from reponpc.runtime.locales import bundle_locales
 
 _BODY_BYTES = 65536
@@ -557,6 +557,8 @@ async def _chat_response(
 
 
 def _stream_failure_kind(exc: BaseException) -> str:
+    if isinstance(exc, ResponsesPayloadError):
+        return exc.stream_failure_kind.value
     if isinstance(exc, ProviderResponseError):
         return f"response_{exc.issue.name.lower()}"
     if isinstance(exc, ProviderError):
@@ -585,6 +587,9 @@ def _stream_error(exc: Exception) -> tuple[str, int | None]:
             isinstance(exc, ProviderError) and exc.code is ProviderFailureCode.TIMEOUT
         ):
             code = "REQUEST_TIMEOUT"
+        # An exhausted empty Responses stream remains the same public failure.
+        elif isinstance(exc, ResponsesPayloadError):
+            code = "REQUEST_FAILED"
         elif isinstance(exc, (BundleActivationError, ChatCancelledError)) or (
             isinstance(exc, ProviderError) and exc.code is ProviderFailureCode.UNAVAILABLE
         ):

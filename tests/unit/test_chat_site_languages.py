@@ -31,7 +31,9 @@ def test_site_policy_order_and_prompt_language(tag):
     assert answers._policy_locales(tag, (tag,)) == tuple(dict.fromkeys((tag, "en")))
     for system_role in (True, False):
         messages = _provider_messages("Python?", tag, (), "", (), system_role=system_role)
-        assert f"Respond in {english_name(tag)}." in messages[0].content
+        assert "language of the visitor's latest message" in messages[0].content
+        assert f"use the page language, {english_name(tag)} ({tag})" in messages[0].content
+        assert '"answer_language": "' + tag + '"' in messages[0].content
 
 
 @pytest.mark.parametrize("language", LANGUAGES, ids=lambda language: language.tag)
@@ -93,12 +95,14 @@ def test_person_reference_in_another_site_language_is_reclassified(visitor, sour
     site = tuple(dict.fromkeys((visitor, source)))
     for reference in person_policy(source).references:
         result = answers.validate_v2_answer(
-            _envelope(_segment("Python API."), _segment(reference + " API.")),
+            _envelope(_segment("Python API."), _segment(reference + " API."))
+            | {"answer_language": source},
             dict([evidence("S1")]),
             visitor,
             owner_name="Fixture",
             site_locales=site,
         )
+        assert result.answer_language == source
         assert result.answer_markdown == "Python API. [S1]"
         assert result.discarded_segments == (
             (1, ("OWNER_REFERENCE_MISSING", "OWNER_ASSERTION_MISSING")),
@@ -126,3 +130,36 @@ def test_invalid_policy_fails_closed_even_for_explicit_owner_anchor(monkeypatch,
     assert result.no_match_reason == "VALIDATION_UNEXPECTED"
     assert result.answer_markdown == visitor_message(visitor, "temporary_no_match")
     assert result.citations == result.suggested_questions == ()
+
+
+@pytest.mark.parametrize(
+    "language,text",
+    [
+        ("en", "{{owner}} maintains the tool."),
+        ("zh-CN", "{{owner}}维护这个工具。"),
+    ],
+)
+def test_owner_prefix_and_post_model_no_match_follow_answer_language(language, text):
+    enabled = ("zh-TW", "en", "zh-CN")
+    result = answers.validate_v2_answer(
+        _envelope(_segment(text, "person")) | {"answer_language": language},
+        dict([evidence("S1", evidence_class="OWNER_ASSERTION", content=text)]),
+        "zh-TW",
+        owner_name="Fixture",
+        site_locales=enabled,
+    )
+    assert result.answer_language == language
+    assert result.answer_markdown == (
+        visitor_message(language, "owner_prefix").format(
+            owner="Fixture", text=text.replace("{{owner}}", "Fixture")
+        )
+        + " [S1]"
+    )
+    no_match = answers.validate_v2_answer(
+        {"segments": [], "insufficient_evidence": True, "answer_language": language},
+        dict([evidence("S1")]),
+        "zh-TW",
+        site_locales=enabled,
+    )
+    assert no_match.answer_language == language
+    assert no_match.answer_markdown == visitor_message(language, "no_match_without_suggestions")

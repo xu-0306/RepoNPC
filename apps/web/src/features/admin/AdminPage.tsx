@@ -36,6 +36,7 @@ import { AdminAccessLayout } from "./AdminAccessLayout";
 import { useConfirmDialog } from "./ConfirmDialog";
 import {
   BatchAnalysisPanel,
+  BatchCleanupAction,
   type BatchActionState,
   type BatchJobSnapshot,
   type BatchJobStatus,
@@ -75,6 +76,8 @@ import {
 import { adminErrorStateReducer, initialAdminErrorState } from "./adminErrors";
 import {
   EmbeddingProfilePanel,
+  connectionLabel as embeddingConnectionLabel,
+  embeddingModelName,
   type EmbeddingModelCatalogEntry,
   type EmbeddingProfileDraft,
   type EmbeddingProfileView,
@@ -112,19 +115,24 @@ import {
 } from "./adminSessionBootstrap";
 import {
   CONTRIBUTION_RETRY_DELAYS_MS,
+  contributionIsComplete,
   contributionSuggestionTargets,
   guidedOnboardingReducer,
   guidedOnboardingFromConfig,
+  guidedOnboardingFromAnalysisSelection,
   initialGuidedOnboardingState,
   parseGuidedOnboarding,
+  profileIsComplete,
   selectedRepositories,
   serializeGuidedOnboarding,
   type ContributionProposal,
   type GuidedOnboardingAction,
+  type GuidedOnboardingState,
   type ModelInference,
   type RepositoryAnalysis,
   type RepositoryFact,
   type RepositoryMetadata,
+  type StoredAnalysisSelection,
 } from "./guidedOnboarding";
 import {
   clearContributionFailure,
@@ -228,6 +236,9 @@ interface BatchItemBody {
     | "EXECUTION_BUDGET_EXHAUSTED"
     | "SUCCESSOR_EXISTS"
     | null;
+  superseded_at?: string | null;
+  cached_result_at?: string | null;
+  cache_reused?: boolean;
   failure_stage?: string | null;
   error_code?: string | null;
   error_reason?: string | null;
@@ -237,6 +248,12 @@ interface BatchItemBody {
   recovery_execution_budget_seconds?: number;
   generation_attempt_count?: number;
   result?: Record<string, unknown> | null;
+}
+
+interface LatestAnalysisBody {
+  items: BatchItemBody[];
+  selection?: StoredAnalysisSelection[];
+  selection_active?: boolean;
 }
 
 interface BatchSnapshotBody {
@@ -560,6 +577,9 @@ function batchItem(item: BatchItemBody): BatchRepositoryItem {
     retryable: item.retryable,
     reanalyzable: item.reanalyzable === true,
     retryBlocker: item.retry_blocker ?? undefined,
+    supersededAt: item.superseded_at ?? undefined,
+    cachedResultAt: item.cached_result_at ?? undefined,
+    cacheReused: item.cache_reused ?? Boolean(item.cached_result_at),
     failureStage:
       item.failure_stage && item.failure_stage !== "complete"
         ? batchRepositoryStage(item.failure_stage)
@@ -584,6 +604,45 @@ function batchJob(snapshot: BatchSnapshotBody): BatchJobSnapshot {
     status: batchJobStatus(snapshot.state),
     items: snapshot.items.map(batchItem),
   };
+}
+
+function restoreBatchResults(
+  state: GuidedOnboardingState,
+  items: readonly BatchItemBody[],
+  active = false,
+): GuidedOnboardingState {
+  if (state.step !== "analysis") return state;
+  const selected = new Set(
+    selectedRepositories(state).map((repo) => repo.metadata.slug),
+  );
+  return items.reduce((next, item) => {
+    if (item.superseded_at || !selected.has(item.slug)) return next;
+    if (item.state === "complete") {
+      const analysis = batchAnalysisResult(item.result);
+      return guidedOnboardingReducer(
+        next,
+        analysis
+          ? { type: "ANALYSIS_COMPLETED", slug: item.slug, analysis }
+          : { type: "ANALYSIS_UNAVAILABLE", slug: item.slug },
+      );
+    }
+    if (
+      ["failed", "cancelled", "needs_retry_confirmation"].includes(item.state)
+    ) {
+      return guidedOnboardingReducer(next, {
+        type: "ANALYSIS_UNAVAILABLE",
+        slug: item.slug,
+        errorCode: item.error_reason ?? item.error_code ?? "PROVIDER_ERROR",
+      });
+    }
+    if (active) {
+      return guidedOnboardingReducer(next, {
+        type: "ANALYSIS_STARTED",
+        slug: item.slug,
+      });
+    }
+    return next;
+  }, state);
 }
 
 export function elapsedSeconds(snapshot: BatchSnapshotBody): number {
@@ -1222,6 +1281,7 @@ export function AdminPage({
   onLocaleChange?: (locale: Locale) => void;
 }) {
   const [confirmDialog, confirm] = useConfirmDialog(locale);
+  const [clearOldResult, setClearOldResult] = useState<number | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [setupCode, setSetupCode] = useState("");
@@ -1372,6 +1432,11 @@ export function AdminPage({
   const [characterWorkspaceOpen, setCharacterWorkspaceOpen] = useState(false);
   const [guidedResumeReady, setGuidedResumeReady] = useState(false);
   const guidedResumeFound = useRef(false);
+  const modelResumeEvidence = useRef({
+    connections: false,
+    chat: false,
+    testedEmbedding: false,
+  });
   const draftHydrated = useRef(false);
   const currentLocale = useRef(locale);
   currentLocale.current = locale;
@@ -1398,6 +1463,8 @@ export function AdminPage({
     pending: null,
     error: null,
   });
+  const [completedSingleAnalysisSlug, setCompletedSingleAnalysisSlug] =
+    useState<string | null>(null);
   const [batchCreatePending, setBatchCreatePending] = useState(false);
   const [activeBatchLoaded, setActiveBatchLoaded] = useState(false);
   const batchEventSource = useRef<EventSource | null>(null);
@@ -1628,6 +1695,7 @@ export function AdminPage({
   }, [batchPlan, batchPreflight.status, batchSnapshot, batchCreatePending]);
   const applyBatchSnapshot = useCallback((snapshot: BatchSnapshotBody) => {
     const job = batchJob(snapshot);
+    setCompletedSingleAnalysisSlug(null);
     if (typeof snapshot.recovery === "boolean") {
       setBatchRecovery(snapshot.recovery && isTerminalBatch(job.status));
     } else if (
@@ -1663,6 +1731,7 @@ export function AdminPage({
     ) {
       batchPlanRef.current = null;
       setBatchPlan(null);
+      setBatchPreflight({ status: "idle" });
     }
     activeBatchId.current = snapshot.batch_id;
     batchSnapshotBody.current = snapshot;
@@ -1678,37 +1747,13 @@ export function AdminPage({
         connection: "complete",
       }));
     }
-    setGuidedState((current) => {
-      if (current.step !== "analysis") return current;
-      return snapshot.items.reduce((next, item) => {
-        const selected = next.repositories.some(
-          (repository) =>
-            repository.selected && repository.metadata.slug === item.slug,
-        );
-        if (!selected) return next;
-        if (item.state === "complete") {
-          const analysis = batchAnalysisResult(item.result);
-          return guidedOnboardingReducer(
-            next,
-            analysis
-              ? { type: "ANALYSIS_COMPLETED", slug: item.slug, analysis }
-              : { type: "ANALYSIS_UNAVAILABLE", slug: item.slug },
-          );
-        }
-        if (
-          ["failed", "cancelled", "needs_retry_confirmation"].includes(
-            item.state,
-          )
-        ) {
-          return guidedOnboardingReducer(next, {
-            type: "ANALYSIS_UNAVAILABLE",
-            slug: item.slug,
-            errorCode: item.error_reason ?? item.error_code ?? "PROVIDER_ERROR",
-          });
-        }
-        return next;
-      }, current);
-    });
+    setGuidedState((current) =>
+      restoreBatchResults(
+        current,
+        snapshot.items,
+        !isTerminalBatch(job.status),
+      ),
+    );
   }, []);
 
   const refreshBatchSnapshot = useCallback(
@@ -1762,6 +1807,9 @@ export function AdminPage({
           return { profiles, catalog };
         },
         ({ profiles, catalog }) => {
+          modelResumeEvidence.current.testedEmbedding = profiles.profiles.some(
+            (profile) => profile.last_probed_at != null,
+          );
           setEmbeddingProfiles(profiles.profiles);
           setEmbeddingModelCatalog(catalog.models);
         },
@@ -1790,7 +1838,11 @@ export function AdminPage({
             request<{ connections: ModelConnectionView[] }>(
               "/api/admin/model-connections",
             ),
-          (value) => setModelConnections(value.connections),
+          (value) => {
+            modelResumeEvidence.current.connections =
+              value.connections.length > 0;
+            setModelConnections(value.connections);
+          },
         );
       } catch {
         setModelConnectionsNotice({
@@ -1816,7 +1868,10 @@ export function AdminPage({
       await modelRequests.current.chat.read(
         () =>
           request<{ profiles: ChatProfileView[] }>("/api/admin/chat-profiles"),
-        (value) => setChatProfiles(value.profiles),
+        (value) => {
+          modelResumeEvidence.current.chat = value.profiles.length > 0;
+          setChatProfiles(value.profiles);
+        },
       );
     } catch {
       setChatProfilesNotice({
@@ -1868,11 +1923,13 @@ export function AdminPage({
   }
 
   const refreshAnalysisSelection = useCallback(async () => {
+    let loaded: AnalysisSelectionView | null = null;
     setAnalysisSelectionPending(true);
     try {
       await modelRequests.current.selection.read(
         () => request<AnalysisSelectionView>("/api/admin/analysis-selection"),
         (value) => {
+          loaded = value;
           setAnalysisSelection(value);
           setAnalysisSelectionError(null);
           setGuidedState((current) =>
@@ -1902,6 +1959,7 @@ export function AdminPage({
     } finally {
       setAnalysisSelectionPending(false);
     }
+    return loaded as AnalysisSelectionView | null;
   }, [request]);
 
   async function selectAnalysisModels(
@@ -2028,26 +2086,6 @@ export function AdminPage({
   }, [authenticated]);
 
   useEffect(() => {
-    if (!authenticated) return;
-    void refreshEmbeddingProfiles();
-  }, [authenticated, refreshEmbeddingProfiles]);
-
-  useEffect(() => {
-    if (!authenticated) return;
-    void refreshModelConnections();
-  }, [authenticated, refreshModelConnections]);
-
-  useEffect(() => {
-    if (!authenticated) return;
-    void refreshChatProfiles();
-  }, [authenticated, refreshChatProfiles]);
-
-  useEffect(() => {
-    if (!authenticated) return;
-    void refreshAnalysisSelection();
-  }, [authenticated, refreshAnalysisSelection]);
-
-  useEffect(() => {
     if (!authenticated) {
       batchSnapshotGeneration.current += 1;
       batchEventSource.current?.close();
@@ -2108,6 +2146,52 @@ export function AdminPage({
       cancelled = true;
     };
   }, [applyBatchSnapshot, authenticated, request]);
+
+  useEffect(() => {
+    if (!authenticated || guidedState.step !== "analysis") return;
+    let cancelled = false;
+    const generation = batchSnapshotGeneration.current;
+    const startingSnapshot = batchSnapshotBody.current;
+    void request<LatestAnalysisBody>(
+      "/api/admin/onboarding/analysis-batches/latest",
+    )
+      .then(({ items }) => {
+        if (cancelled || generation !== batchSnapshotGeneration.current) return;
+        const snapshot = batchSnapshotBody.current;
+        const active =
+          snapshot !== null && !isTerminalBatch(batchJobStatus(snapshot.state));
+        const currentItems =
+          snapshot && (active || snapshot !== startingSnapshot)
+            ? snapshot.items
+            : [];
+        const currentSlugs = new Set(
+          currentItems
+            .filter((item) => !item.superseded_at)
+            .map((item) => item.slug),
+        );
+        setGuidedState((current) =>
+          restoreBatchResults(
+            restoreBatchResults(
+              current,
+              items.filter((item) => !currentSlugs.has(item.slug)),
+            ),
+            currentItems,
+            active,
+          ),
+        );
+      })
+      .catch((error: unknown) => {
+        if (!cancelled && generation === batchSnapshotGeneration.current) {
+          setBatchActions((current) => ({
+            ...current,
+            error: batchOperationError(error, "batch"),
+          }));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated, guidedState.step, request]);
 
   useEffect(() => {
     if (!authenticated || !batchStreamBatchId || batchStreamTerminal) {
@@ -2246,10 +2330,22 @@ export function AdminPage({
     void (async () => {
       setBusy(true);
       dispatchAdminError({ type: "CLEAR_GLOBAL_ERROR" });
-      const [configResult, statusResult] = await Promise.allSettled([
-        request<LocalDraftBody>("/api/admin/portfolio"),
-        request<AdminStatus>("/api/admin/index/status"),
-      ]);
+      const restoreFromServer = !guidedResumeFound.current;
+      const [configResult, statusResult, modelResult, savedAnalysis] =
+        await Promise.allSettled([
+          request<LocalDraftBody>("/api/admin/portfolio"),
+          request<AdminStatus>("/api/admin/index/status"),
+          refreshAnalysisSelection(),
+          restoreFromServer
+            ? request<LatestAnalysisBody>(
+                "/api/admin/onboarding/analysis-batches/latest",
+              )
+            : null,
+          refreshModelConnections(),
+          refreshChatProfiles(),
+          refreshEmbeddingProfiles(),
+        ]);
+      let draftState: GuidedOnboardingState | null = null;
       if (configResult.status === "fulfilled") {
         const local = configResult.value;
         storedDraft.current = {
@@ -2273,15 +2369,32 @@ export function AdminPage({
               },
             );
             setBaseConfig(parsed.parsed ?? null);
-            if (!guidedResumeFound.current)
-              setGuidedState((current) =>
-                guidedOnboardingReducer(current, {
-                  type: "RESTORE_DRAFT",
-                  state:
-                    guidedOnboardingFromConfig(parsed.parsed) ??
-                    initialGuidedOnboardingState(true),
-                }),
+            const mapped = guidedOnboardingFromConfig(parsed.parsed);
+            if (!mapped) {
+              draftState = initialGuidedOnboardingState(true);
+            } else {
+              const completeContributions = mapped.repositories.every(
+                ({ confirmedContribution }) =>
+                  confirmedContribution &&
+                  contributionIsComplete(
+                    confirmedContribution,
+                    mapped.locales.supported,
+                  ),
               );
+              const completeProfile = profileIsComplete(
+                mapped.profile,
+                mapped.locales.supported,
+              );
+              draftState = {
+                ...mapped,
+                step: !completeContributions
+                  ? "contributions"
+                  : completeProfile
+                    ? "draft"
+                    : "profile",
+                profileConfirmed: completeContributions && completeProfile,
+              };
+            }
           } catch {
             setBaseConfig(null);
           }
@@ -2298,9 +2411,68 @@ export function AdminPage({
       if (statusResult.status === "fulfilled") {
         setStatus(statusResult.value);
       }
+      if (restoreFromServer) {
+        const analysis =
+          savedAnalysis.status === "fulfilled" ? savedAnalysis.value : null;
+        const model =
+          modelResult.status === "fulfilled" ? modelResult.value : null;
+        if (savedAnalysis.status === "rejected") {
+          setBatchActions((current) => ({
+            ...current,
+            error: batchOperationError(savedAnalysis.reason, "batch"),
+          }));
+        }
+        setGuidedState((current) => {
+          if (current.step !== "intro") return current;
+          if (draftState && !analysis?.selection_active)
+            return guidedOnboardingReducer(current, {
+              type: "RESTORE_DRAFT",
+              state: draftState,
+            });
+          if (analysis?.selection?.length) {
+            const resumed = restoreBatchResults(
+              guidedOnboardingFromAnalysisSelection(
+                current,
+                analysis.selection,
+              ),
+              analysis.items,
+            );
+            const active = batchSnapshotBody.current;
+            if (
+              active !== null &&
+              !isTerminalBatch(batchJobStatus(active.state))
+            ) {
+              return restoreBatchResults(resumed, active.items, true);
+            }
+            return !analysis.selection_active &&
+              resumed.repositories.every(
+                (repo) => repo.analysisStatus === "complete",
+              )
+              ? guidedOnboardingReducer(resumed, {
+                  type: "CONTINUE_TO_CONTRIBUTIONS",
+                })
+              : resumed;
+          }
+          if (model?.eligible) return { ...current, step: "repositories" };
+          if (
+            model?.selection?.chat_profile_id ||
+            model?.selection?.embedding_profile_id ||
+            Object.values(modelResumeEvidence.current).some(Boolean)
+          )
+            return { ...current, step: "models" };
+          return current;
+        });
+      }
       setBusy(false);
     })();
-  }, [authenticated, request]);
+  }, [
+    authenticated,
+    refreshAnalysisSelection,
+    refreshChatProfiles,
+    refreshEmbeddingProfiles,
+    refreshModelConnections,
+    request,
+  ]);
 
   async function login(event: React.FormEvent) {
     event.preventDefault();
@@ -2448,7 +2620,9 @@ export function AdminPage({
         connections: () => refreshModelConnections(scope),
         chatProfiles: refreshChatProfiles,
         embeddingProfiles: refreshEmbeddingProfiles,
-        analysisSelection: refreshAnalysisSelection,
+        analysisSelection: async () => {
+          await refreshAnalysisSelection();
+        },
       });
     } catch (error) {
       setModelConnectionsError({
@@ -2641,12 +2815,12 @@ export function AdminPage({
 
   function applyGuidedAction(action: GuidedOnboardingAction) {
     try {
-      const invalidatesBatch =
+      const checksActiveBatch =
         action.type === "CONFIRM_SELECTION" ||
         action.type === "RESET" ||
         (action.type === "GO_BACK" && guidedState.step === "analysis");
       if (
-        invalidatesBatch &&
+        checksActiveBatch &&
         batchSnapshot !== null &&
         !isTerminalBatch(batchSnapshot.status)
       ) {
@@ -2657,6 +2831,14 @@ export function AdminPage({
         return;
       }
       const nextState = guidedOnboardingReducer(guidedState, action);
+      const invalidatesBatch =
+        action.type === "RESET" ||
+        (action.type === "CONFIRM_SELECTION" &&
+          nextState.repositories.some(
+            (repository, index) =>
+              repository.confirmedSelectionFingerprint !==
+              guidedState.repositories[index]?.confirmedSelectionFingerprint,
+          ));
       if (
         action.type === "RESET" ||
         (guidedState.step === "contributions" &&
@@ -2715,6 +2897,7 @@ export function AdminPage({
         setBatchPlan(null);
         setBatchPreflight({ status: "idle" });
         setBatchActions({ pending: null, error: null });
+        setCompletedSingleAnalysisSlug(null);
       }
       if (
         guidedState.modelSetupReturn &&
@@ -2792,11 +2975,13 @@ export function AdminPage({
     });
   }
 
-  async function createAnalysisBatch() {
+  async function createAnalysisBatch(preflightOnly = false) {
     if (
       !authenticated ||
       !activeBatchLoaded ||
-      batchSnapshot !== null ||
+      busy ||
+      (batchSnapshot !== null && !isTerminalBatch(batchSnapshot.status)) ||
+      batchMutationResultUnknown(batchActions) ||
       batchMutationPending.current
     )
       return;
@@ -2805,7 +2990,48 @@ export function AdminPage({
     setBatchCreatePending(true);
     setBatchActions({ pending: null, error: null });
     try {
-      let plan = batchPlan;
+      let plan = batchPlanRef.current;
+      if (preflightOnly || batchSnapshot !== null) {
+        plan = null;
+        setBatchPlan(null);
+        batchPlanRef.current = null;
+        setBatchPreflight({ status: "loading" });
+        try {
+          const active = await request<BatchSnapshotBody>(
+            "/api/admin/onboarding/analysis-batches/active",
+          );
+          if (generation !== batchSnapshotGeneration.current) return;
+          if (!isTerminalBatch(batchJobStatus(active.state))) {
+            applyBatchSnapshot(active);
+            setBatchPreflight({ status: "idle" });
+            return;
+          }
+        } catch (error) {
+          if (
+            !(error instanceof AdminRequestError) ||
+            error.message !== "NOT_FOUND"
+          ) {
+            throw error;
+          }
+        }
+        if (generation !== batchSnapshotGeneration.current) return;
+        batchEventSource.current?.close();
+        batchEventSource.current = null;
+        batchLastEventId.current = null;
+        batchAnnouncement.current = null;
+        batchIdempotency.current = null;
+        reanalysisIdempotency.current = null;
+        activeBatchId.current = null;
+        batchSnapshotBody.current = null;
+        setBatchSnapshot(null);
+        setBatchRecovery(false);
+        setBatchProgressState(null);
+        setBatchStream({
+          connection: "idle",
+          reconnectAttempts: 0,
+          lastEventId: null,
+        });
+      }
       if (plan !== null && !isBatchPlanFresh(plan)) {
         plan = null;
         setBatchPlan(null);
@@ -2827,7 +3053,7 @@ export function AdminPage({
         batchPlanRef.current = plan;
         setBatchPreflight(preflightState(plan));
       }
-      if (preflightState(plan).status !== "ready") return;
+      if (preflightOnly || preflightState(plan).status !== "ready") return;
       if (!isBatchPlanFresh(plan))
         throw new AdminRequestError("ANALYSIS_PLAN_STALE", 409);
       const existingKey = batchIdempotency.current;
@@ -2884,85 +3110,10 @@ export function AdminPage({
     }
   }
 
-  async function retryAnalysisPreflight() {
-    if (
-      !authenticated ||
-      !activeBatchLoaded ||
-      batchCreatePending ||
-      (batchSnapshot !== null && !isTerminalBatch(batchSnapshot.status)) ||
-      batchMutationResultUnknown(batchActions) ||
-      batchMutationPending.current
-    )
-      return;
-    batchMutationPending.current = true;
-    const generation = ++batchSnapshotGeneration.current;
-    setBatchCreatePending(true);
-    setBatchPlan(null);
-    batchPlanRef.current = null;
-    setBatchActions({ pending: null, error: null });
-    setBatchPreflight({ status: "loading" });
-    try {
-      try {
-        const active = await request<BatchSnapshotBody>(
-          "/api/admin/onboarding/analysis-batches/active",
-        );
-        if (generation !== batchSnapshotGeneration.current) return;
-        if (!isTerminalBatch(batchJobStatus(active.state))) {
-          applyBatchSnapshot(active);
-          setBatchPreflight({ status: "idle" });
-          return;
-        }
-      } catch (error) {
-        if (
-          !(error instanceof AdminRequestError) ||
-          error.message !== "NOT_FOUND"
-        ) {
-          throw error;
-        }
-      }
-      batchEventSource.current?.close();
-      batchEventSource.current = null;
-      batchLastEventId.current = null;
-      batchAnnouncement.current = null;
-      batchIdempotency.current = null;
-      reanalysisIdempotency.current = null;
-      activeBatchId.current = null;
-      batchSnapshotBody.current = null;
-      setBatchSnapshot(null);
-      setBatchRecovery(false);
-      setBatchProgressState(null);
-      setBatchStream({
-        connection: "idle",
-        reconnectAttempts: 0,
-        lastEventId: null,
-      });
-      const plan = await request<BatchPreflightBody>(
-        "/api/admin/onboarding/analysis-batches/preflight",
-        {
-          method: "POST",
-          body: JSON.stringify({ selections: batchSelections }),
-        },
-      );
-      if (generation !== batchSnapshotGeneration.current) return;
-      setBatchPlan(plan);
-      batchPlanRef.current = plan;
-      setBatchPreflight(preflightState(plan));
-    } catch (error) {
-      if (generation === batchSnapshotGeneration.current) {
-        setBatchPreflight({
-          status: "failed",
-          error: batchOperationError(error, "preflight"),
-        });
-      }
-    } finally {
-      batchMutationPending.current = false;
-      setBatchCreatePending(false);
-    }
-  }
-
   async function actOnBatch(
     batchId: string,
     action: "pause" | "resume" | "cancel" | "retry",
+    item?: BatchItemBody,
   ) {
     if (
       batchMutationPending.current ||
@@ -2972,15 +3123,19 @@ export function AdminPage({
     batchMutationPending.current = true;
     const generation = ++batchSnapshotGeneration.current;
     setBatchActions({ pending: action, error: null });
+    const slug = item?.slug;
     try {
       const snapshot = await request<BatchSnapshotBody>(
         `/api/admin/onboarding/analysis-batches/${encodeURIComponent(batchId)}/${action}`,
-        { method: "POST" },
+        {
+          method: "POST",
+          ...(item ? { body: JSON.stringify({ item_id: item.item_id }) } : {}),
+        },
       );
       if (generation === batchSnapshotGeneration.current) {
-        batchSnapshotGeneration.current += 1;
         setBatchRecovery(false);
         applyBatchSnapshot(snapshot);
+        batchSnapshotGeneration.current += 1;
       }
     } catch (error) {
       if (generation === batchSnapshotGeneration.current) {
@@ -2992,7 +3147,12 @@ export function AdminPage({
             refresh: refreshBatchSnapshot,
           });
           if (reconciliation === "reconciled") {
-            setBatchActions({ pending: null, error: null });
+            setBatchActions({
+              pending: null,
+              error: slug
+                ? { ...batchOperationError(error, "batch_action"), slug }
+                : null,
+            });
           } else if (reconciliation === "unknown") {
             setBatchActions({
               pending: null,
@@ -3000,13 +3160,14 @@ export function AdminPage({
                 scope: "batch_action",
                 code: "ANALYSIS_RESULT_UNKNOWN",
                 batchId,
+                slug,
               },
             });
           }
         } else {
           setBatchActions({
             pending: null,
-            error: batchOperationError(error, "batch_action"),
+            error: { ...batchOperationError(error, "batch_action"), slug },
           });
         }
       }
@@ -3030,14 +3191,15 @@ export function AdminPage({
       }
     } catch {
       if (generation === batchSnapshotGeneration.current) {
-        setBatchActions({
+        setBatchActions((current) => ({
           pending: null,
           error: {
             scope: "batch_action",
             code: "ANALYSIS_RESULT_UNKNOWN",
             batchId,
+            slug: current.error?.slug,
           },
-        });
+        }));
       }
     } finally {
       batchMutationPending.current = false;
@@ -3053,6 +3215,7 @@ export function AdminPage({
     batchId: string,
     itemId: string,
     modelSelection: "frozen" | "current" = "frozen",
+    slug?: string,
   ) {
     if (
       batchMutationPending.current ||
@@ -3129,9 +3292,9 @@ export function AdminPage({
         },
       );
       if (generation === batchSnapshotGeneration.current) {
-        batchSnapshotGeneration.current += 1;
         setBatchRecovery(false);
         applyBatchSnapshot(result.batch);
+        batchSnapshotGeneration.current += 1;
       }
     } catch (error) {
       if (generation === batchSnapshotGeneration.current) {
@@ -3143,13 +3306,53 @@ export function AdminPage({
         }
         setBatchActions({
           pending: null,
-          error: batchOperationError(error, "batch_action"),
+          error: { ...batchOperationError(error, "batch_action"), slug },
         });
       }
     } finally {
       batchMutationPending.current = false;
       setBatchActions((current) =>
         current.pending === "reanalyze"
+          ? { ...current, pending: null }
+          : current,
+      );
+    }
+  }
+
+  async function clearOldAnalysisBatches() {
+    const approved = await confirm({
+      title: copyFor(locale, "清理舊的分析紀錄", "Clear old analysis records"),
+      confirmLabel: copyFor(locale, "清理", "Clear records"),
+      description: copyFor(
+        locale,
+        "保留進行中的分析和每個專案最新的結果，從清單移除已被新結果取代的舊紀錄。",
+        "Keep analysis in progress and each project's latest result. Remove old records from the list once newer results have replaced them.",
+      ),
+    });
+    if (
+      !approved ||
+      batchMutationPending.current ||
+      batchMutationResultUnknown(batchActions)
+    )
+      return;
+    batchMutationPending.current = true;
+    setClearOldResult(null);
+    setBatchActions({ pending: "clear-old", error: null });
+    try {
+      const result = await request<{ dismissed: number }>(
+        "/api/admin/onboarding/analysis-batches/clear-old",
+        { method: "POST" },
+      );
+      setClearOldResult(result.dismissed);
+    } catch (error) {
+      setBatchActions({
+        pending: null,
+        error: batchOperationError(error, "batch_action"),
+      });
+    } finally {
+      batchMutationPending.current = false;
+      setBatchActions((current) =>
+        current.pending === "clear-old"
           ? { ...current, pending: null }
           : current,
       );
@@ -3225,14 +3428,38 @@ export function AdminPage({
   }
 
   async function analyzeRepository(slug: string) {
+    const snapshot = batchSnapshotBody.current;
+    const batchItem = snapshot?.items.find((item) => item.slug === slug);
+    if (
+      batchMutationPending.current ||
+      batchMutationResultUnknown(batchActions)
+    )
+      return;
+    dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
+    if (snapshot && batchItem?.retryable) {
+      await actOnBatch(snapshot.batch_id, "retry", batchItem);
+      return;
+    }
+    if (snapshot && batchItem?.reanalyzable) {
+      await reanalyzeBatchItem(
+        snapshot.batch_id,
+        batchItem.item_id,
+        "frozen",
+        slug,
+      );
+      return;
+    }
     const repository = selectedRepositories(guidedState).find(
       (candidate) => candidate.metadata.slug === slug,
     );
     if (!repository) return;
+    batchMutationPending.current = true;
+    batchSnapshotGeneration.current += 1;
+    setBatchActions({ pending: null, error: null });
+    setCompletedSingleAnalysisSlug(null);
     applyGuidedAction({ type: "ANALYSIS_STARTED", slug });
     try {
       setBusy(true);
-      dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
       const result = await request<Record<string, unknown>>(
         "/api/admin/onboarding/repositories/analyze",
         {
@@ -3246,7 +3473,8 @@ export function AdminPage({
         },
       );
       const analysis = batchAnalysisResult(result);
-      if (analysis === null) throw new Error("INVALID_ANALYSIS_RESPONSE");
+      if (analysis?.repository.slug !== slug)
+        throw new Error("INVALID_ANALYSIS_RESPONSE");
       setGuidedState((current) =>
         guidedOnboardingReducer(current, {
           type: "ANALYSIS_COMPLETED",
@@ -3254,20 +3482,19 @@ export function AdminPage({
           analysis,
         }),
       );
+      setCompletedSingleAnalysisSlug(slug);
     } catch (analysisError) {
-      const code =
-        analysisError instanceof Error
-          ? analysisError.message
-          : "PROVIDER_ERROR";
+      const error = batchOperationError(analysisError, "repository");
       setGuidedState((current) =>
         guidedOnboardingReducer(current, {
           type: "ANALYSIS_UNAVAILABLE",
           slug,
-          errorCode: code,
+          errorCode: error.code,
         }),
       );
-      dispatchAdminError({ type: "SET_GUIDED_ERROR", code });
+      setBatchActions({ pending: null, error: { ...error, slug } });
     } finally {
+      batchMutationPending.current = false;
       setBusy(false);
     }
   }
@@ -3686,6 +3913,7 @@ export function AdminPage({
       lastEventId: null,
     });
     setBatchActions({ pending: null, error: null });
+    setCompletedSingleAnalysisSlug(null);
     setBatchCreatePending(false);
     setActiveBatchLoaded(false);
     window.sessionStorage.removeItem(GUIDED_ONBOARDING_STORAGE_KEY);
@@ -3914,7 +4142,7 @@ export function AdminPage({
       ),
     },
     embedding: {
-      model: displayedEmbedding?.model_id ?? null,
+      model: displayedEmbedding ? embeddingModelName(displayedEmbedding) : null,
       connection:
         displayedEmbedding?.provider === "builtin_onnx"
           ? chromeLocale(locale) === "zh-TW"
@@ -3922,7 +4150,13 @@ export function AdminPage({
                 locale,
               )`這台主機（${displayedEmbedding.compute_device === "gpu" ? "GPU" : "CPU"}）`
             : `This host (${displayedEmbedding.compute_device === "gpu" ? "GPU" : "CPU"})`
-          : connectionName(displayedEmbedding?.connection_reference),
+          : displayedEmbedding?.connection_reference
+            ? embeddingConnectionLabel(
+                modelConnections,
+                displayedEmbedding.connection_reference,
+                locale,
+              )
+            : null,
       provider: displayedEmbedding?.provider ?? null,
       state: modelState(
         displayedEmbedding?.profile_id === selectedEmbeddingId,
@@ -4173,16 +4407,28 @@ export function AdminPage({
                           void reanalyzeBatchItem(batchId, itemId, "current")
                       : undefined
                   }
+                  clearOldResult={clearOldResult}
+                  onClearOld={() => void clearOldAnalysisBatches()}
                   onDismissRecovery={(batchId) =>
                     void dismissAnalysisRecovery(batchId)
                   }
                   onReconcile={(batchId) =>
                     void reconcileAnalysisBatch(batchId)
                   }
-                  onRetryPreflight={() => void retryAnalysisPreflight()}
+                  onRetryPreflight={() => void createAnalysisBatch(true)}
                   preflight={batchPreflight}
                   progress={batchProgressState}
                   stream={batchStream}
+                />
+              ) : undefined
+            }
+            analysisCleanup={
+              batchPreflight.status === "idle" && batchSnapshot === null ? (
+                <BatchCleanupAction
+                  actions={batchActions}
+                  locale={locale}
+                  onClearOld={() => void clearOldAnalysisBatches()}
+                  result={clearOldResult}
                 />
               ) : undefined
             }
@@ -4196,6 +4442,7 @@ export function AdminPage({
             batchCreatePending={batchCreatePending}
             batchPreflight={batchPreflight}
             batchActions={batchActions}
+            completedSingleAnalysisSlug={completedSingleAnalysisSlug}
             modelSetupView={guidedModelSetup}
             modelSetupReturn={Boolean(guidedState.modelSetupReturn)}
             busy={busy}
@@ -4207,7 +4454,6 @@ export function AdminPage({
             onAction={applyGuidedAction}
             onAnalyze={(slug) => void analyzeRepository(slug)}
             onCreateBatch={() => void createAnalysisBatch()}
-            onRetryBatchPreflight={() => void retryAnalysisPreflight()}
             onCopyDraft={copyGuidedDraft}
             draft={draft}
             cardPreview={preview}

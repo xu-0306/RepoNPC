@@ -70,6 +70,34 @@ interface PublicationStatus {
   activity?: PublicationActivity[] | null;
   elapsed_seconds?: number | null;
 }
+function remainingDescriptionMinutes(
+  activity: readonly PublicationActivity[],
+  missing: number,
+): number | null {
+  let started: PublicationActivity | null = null;
+  let milliseconds = 0;
+  let measuredPassages = 0;
+  for (const event of activity) {
+    if (event.stage === "describe_batch") {
+      started = event;
+    } else if (
+      event.stage === "describe_done" &&
+      started?.done === event.done &&
+      started
+    ) {
+      const elapsed = Date.parse(event.at) - Date.parse(started.at);
+      if (elapsed > 0 && event.described && event.described > 0) {
+        milliseconds += elapsed;
+        measuredPassages += event.described;
+      }
+      started = null;
+    }
+  }
+  return measuredPassages > 0
+    ? Math.ceil((milliseconds * missing) / measuredPassages / 60_000)
+    : null;
+}
+
 interface ShareMetadata {
   account: string;
   profile_status: GitHubShareGuideProps["profileStatus"];
@@ -80,6 +108,35 @@ interface ShareMetadata {
   create_url: string;
 }
 type Request = <T>(path: string, options?: RequestInit) => Promise<T>;
+
+function MissingDescriptionMessage({
+  locale,
+  minutes,
+}: {
+  locale: AdminLocale;
+  minutes: number | null;
+}) {
+  return (
+    <p>
+      {copyFor(
+        locale,
+        "回答仍可使用，但查找程式碼可能較不精準。可自行決定是否再次發佈。",
+        "Answers still work, but finding the right code may be less precise. Publishing again is optional.",
+      )}{" "}
+      {minutes === null
+        ? copyFor(
+            locale,
+            "補齊說明可能需要和第一次差不多的時間。",
+            "Finishing the descriptions can take about as long as the first run.",
+          )
+        : copyFor(
+            locale,
+            `預計還需要約 ${minutes} 分鐘。`,
+            `Estimated time remaining is about ${minutes} min.`,
+          )}
+    </p>
+  );
+}
 
 function publicationErrorMessage(
   locale: AdminLocale,
@@ -224,8 +281,13 @@ function publicationErrorMessage(
         "準備逾時。請檢查模型服務連線與電腦資源，確認服務恢復後再重試準備。",
         "Preparation timed out. Check model-service connectivity and computer resources, then retry preparation once the service has recovered.",
       );
-    case "PORTFOLIO_PREPARE_FAILED":
     case "EMBEDDING_REINDEX_FAILED":
+      return copyFor(
+        locale,
+        "準備網站資料時中斷。請再按「準備 NPC」。已完成的程式碼說明會保留。",
+        "Preparing the website data stopped. Select Prepare NPC again. RepoNPC will reuse completed code descriptions.",
+      );
+    case "PORTFOLIO_PREPARE_FAILED":
       return copyFor(
         locale,
         "準備未完成。請到「維護」查看服務狀態，並在模型設定測試所選模型；排除問題後再重試準備。",
@@ -942,6 +1004,16 @@ export function LocalPublishingWorkspace({
                   : null}
           </p>
         )}
+        {status?.description_progress?.state === "done" &&
+          status.description_progress.missing > 0 && (
+            <MissingDescriptionMessage
+              locale={locale}
+              minutes={remainingDescriptionMinutes(
+                status.activity ?? [],
+                status.description_progress.missing,
+              )}
+            />
+          )}
         {status?.activity && status.activity.length > 0 && (
           <PublishActivityFeed
             copy={copy}

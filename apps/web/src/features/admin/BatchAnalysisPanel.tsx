@@ -117,6 +117,9 @@ export interface BatchRepositoryItem {
     | "ATTEMPTS_EXHAUSTED"
     | "EXECUTION_BUDGET_EXHAUSTED"
     | "SUCCESSOR_EXISTS";
+  supersededAt?: string;
+  cachedResultAt?: string;
+  cacheReused?: boolean;
   failureStage?: BatchRepositoryStage;
   executionElapsedSeconds?: number;
   executionBudgetSeconds?: number;
@@ -178,6 +181,7 @@ export type BatchAction =
   | "retry"
   | "reanalyze"
   | "dismiss"
+  | "clear-old"
   | "reconcile";
 
 export interface BatchActionState {
@@ -208,6 +212,8 @@ export interface BatchAnalysisPanelProps {
   onReanalyze: (batchId: string, itemId: string) => void;
   onReanalyzeCurrent?: (batchId: string, itemId: string) => void;
   onDismissRecovery: (batchId: string) => void;
+  onClearOld?: () => void;
+  clearOldResult?: number | null;
   onReconcile: (batchId: string) => void;
   onRetryPreflight: () => void;
 }
@@ -305,8 +311,8 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     preflightLoading:
       "正在檢查匿名 GitHub REST 配額、快取、容量與分析用的模型狀態。",
     preflightReady: "分析前檢查已完成，可以建立批次。",
-    preflightForBatch: "這份檢查對應目前批次；開始下一批前請重新檢查。",
-    preflightExpired: "分析前檢查已過期，請重新檢查。",
+    preflightForBatch: "這份檢查供目前批次使用。開始下一批時會自動重新檢查。",
+    preflightExpired: "上次檢查已過期。按「開始批次分析」時會重新檢查。",
     preflightBlocked: "分析前檢查已封鎖；請先處理下列項目。",
     preflightFailed: "分析前檢查未完成。請重新檢查後再建立批次。",
     repositories: "已選專案",
@@ -401,7 +407,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
           ? "此專案本輪的模型嘗試次數已用盡；可建立新的受控分析輪次。"
           : "此專案本輪的有效執行時間已用盡；可建立新的受控分析輪次。",
     actionPending: (action) =>
-      `正在${{ pause: "暫停", resume: "繼續", cancel: "取消", retry: "重試", reanalyze: "建立新一輪分析", dismiss: "隱藏恢復提示", reconcile: "核對" }[action]}批次。`,
+      `正在${{ pause: "暫停", resume: "繼續", cancel: "取消", retry: "重試", reanalyze: "建立新一輪分析", dismiss: "隱藏恢復提示", "clear-old": "清理舊紀錄", reconcile: "核對" }[action]}批次。`,
     actionFailed: "批次操作未完成。請確認目前狀態後再試。",
     resultUnknown: "伺服器可能已接受操作，但目前無法確認結果。",
     checkStatus: "重新檢查批次狀態",
@@ -409,6 +415,8 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       ({
         ANALYSIS_RETRY_NOT_AVAILABLE:
           "目前狀態不可同輪重試；請重新讀取，若額度已用盡則建立新一輪分析。",
+        ANALYSIS_REANALYZE_NOT_AVAILABLE:
+          "目前無法重新分析這個專案。請重新讀取分析狀態後再試。",
         ANALYSIS_SUCCESSOR_CONFLICT:
           "這個失敗項目已有後繼分析；請重新讀取目前批次。",
         ANALYSIS_SOURCE_STATE_CHANGED:
@@ -442,8 +450,9 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       "Checking anonymous GitHub capacity, cache, and analysis model readiness.",
     preflightReady: "Preflight is complete. The batch can be created.",
     preflightForBatch:
-      "This check belongs to the current batch; check again before starting a new one.",
-    preflightExpired: "Preflight has expired; run it again.",
+      "This check applies to the current batch. Starting another batch runs a fresh check.",
+    preflightExpired:
+      "The last check expired. Start batch analysis to check again.",
     preflightBlocked: "Preflight is blocked. Resolve the items below first.",
     preflightFailed:
       "Preflight did not complete. Check status again before creating a batch.",
@@ -552,7 +561,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
           ? "This project's model attempts are exhausted for the current round. You can start a new bounded round."
           : "This project's active-time budget is exhausted for the current round. You can start a new bounded round.",
     actionPending: (action) =>
-      `Batch ${{ pause: "pause", resume: "resume", cancel: "cancellation", retry: "retry", reanalyze: "successor analysis", dismiss: "dismissal", reconcile: "status check" }[action]} is in progress.`,
+      `Batch ${{ pause: "pause", resume: "resume", cancel: "cancellation", retry: "retry", reanalyze: "successor analysis", dismiss: "dismissal", "clear-old": "cleanup", reconcile: "status check" }[action]} is in progress.`,
     actionFailed:
       "The batch action did not complete. Check the current status and try again.",
     resultUnknown:
@@ -562,6 +571,8 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       ({
         ANALYSIS_RETRY_NOT_AVAILABLE:
           "This state cannot continue the same round. Reload it and create a successor if the budget is exhausted.",
+        ANALYSIS_REANALYZE_NOT_AVAILABLE:
+          "This project cannot be reanalyzed right now. Refresh the analysis status and try again.",
         ANALYSIS_SUCCESSOR_CONFLICT:
           "This failed item already has a successor. Reload the current batch instead.",
         ANALYSIS_SOURCE_STATE_CHANGED:
@@ -644,6 +655,8 @@ export function BatchAnalysisPanel({
   onReanalyze,
   onReanalyzeCurrent,
   onDismissRecovery,
+  onClearOld,
+  clearOldResult,
   onReconcile,
   onRetryPreflight,
 }: BatchAnalysisPanelProps) {
@@ -700,21 +713,28 @@ export function BatchAnalysisPanel({
         />
       </details>
 
-      {actions.error && (
-        <div className="guided-onboarding__error" role="alert">
-          <p>{operationErrorMessage(actions.error, copy)}</p>
-          {actions.error.code === "ANALYSIS_RESULT_UNKNOWN" &&
-            actions.error.batchId && (
-              <button
-                disabled={actions.pending !== null}
-                onClick={() => onReconcile(actions.error?.batchId ?? "")}
-                type="button"
-              >
-                {copy.checkStatus}
-              </button>
+      {actions.error &&
+        (!actions.error.slug ||
+          actions.error.code === "ANALYSIS_RESULT_UNKNOWN") && (
+          <div
+            className="guided-onboarding__error"
+            role={actions.error.slug ? undefined : "alert"}
+          >
+            {!actions.error.slug && (
+              <p>{operationErrorMessage(actions.error, locale)}</p>
             )}
-        </div>
-      )}
+            {actions.error.code === "ANALYSIS_RESULT_UNKNOWN" &&
+              actions.error.batchId && (
+                <button
+                  disabled={actions.pending !== null}
+                  onClick={() => onReconcile(actions.error?.batchId ?? "")}
+                  type="button"
+                >
+                  {copy.checkStatus}
+                </button>
+              )}
+          </div>
+        )}
 
       <section aria-labelledby="batch-progress-heading">
         <h3 id="batch-progress-heading">{copy.batchHeading}</h3>
@@ -805,8 +825,52 @@ export function BatchAnalysisPanel({
             />
           </>
         )}
+        {onClearOld && (
+          <BatchCleanupAction
+            actions={actions}
+            locale={locale}
+            onClearOld={onClearOld}
+            result={clearOldResult}
+          />
+        )}
       </section>
     </section>
+  );
+}
+
+export function BatchCleanupAction({
+  actions,
+  locale,
+  onClearOld,
+  result,
+}: {
+  actions: BatchActionState;
+  locale: Locale;
+  onClearOld: () => void;
+  result?: number | null;
+}) {
+  return (
+    <>
+      <button
+        aria-busy={actions.pending === "clear-old" || undefined}
+        disabled={
+          actions.pending !== null || batchMutationResultUnknown(actions)
+        }
+        onClick={onClearOld}
+        type="button"
+      >
+        {copyFor(locale, "清理舊的分析紀錄", "Clear old analysis records")}
+      </button>
+      {result != null && (
+        <p role="status">
+          {copyFor(
+            locale,
+            `已排定清理 ${result} 個批次。`,
+            `${result} batches scheduled for cleanup.`,
+          )}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -834,7 +898,9 @@ function PreflightSummary({
       data-preflight-status={preflight.status}
     >
       <h3 id="batch-preflight-heading">{copy.preflightHeading}</h3>
-      {preflight.status === "idle" && <p role="status">{copy.preflightIdle}</p>}
+      {preflight.status === "idle" && !job && (
+        <p role="status">{copy.preflightIdle}</p>
+      )}
       {preflight.status === "loading" && (
         <p aria-live="polite" role="status">
           {copy.preflightLoading}
@@ -842,7 +908,7 @@ function PreflightSummary({
       )}
       {preflight.status === "failed" && (
         <p className="guided-onboarding__error" role="alert">
-          {operationErrorMessage(preflight.error, copy)}
+          {operationErrorMessage(preflight.error, locale)}
         </p>
       )}
       {preflight.status === "blocked" && (
@@ -904,7 +970,8 @@ function PreflightSummary({
           </dl>
         </>
       )}
-      {(preflight.status === "failed" ||
+      {((preflight.status === "failed" &&
+        preflight.error.code !== "ANALYSIS_PLAN_STALE") ||
         preflight.status === "blocked" ||
         (preflight.status === "ready" &&
           (preflight.plan.waiting || !job || isTerminalJob(job.status)))) && (
@@ -1236,19 +1303,56 @@ function RepositoryList({
             >
               <div className="guided-onboarding__repository-header">
                 <h5 id={`batch-repository-${itemId}`}>{item.slug}</h5>
-                <p className="px-badge">{repositoryStateLabel(item, locale)}</p>
+                <p className="px-badge">
+                  {item.supersededAt
+                    ? copyFor(
+                        locale,
+                        "已由較新的分析取代",
+                        "Replaced by a newer attempt",
+                      )
+                    : repositoryStateLabel(item, locale)}
+                </p>
               </div>
               <dl className="guided-onboarding__repository-meta">
                 <dt>{copy.stage}</dt>
                 <dd>{repositoryStageLabel(item.stage, locale)}</dd>
-                {typeof item.executionElapsedSeconds === "number" && (
+                {item.supersededAt && (
                   <>
-                    <dt>{copy.activeTime}</dt>
+                    <dt>{copyFor(locale, "取代時間", "Replacement time")}</dt>
                     <dd>
-                      {formatDuration(item.executionElapsedSeconds, locale)}
+                      <time dateTime={item.supersededAt}>
+                        {new Date(item.supersededAt).toLocaleString(locale)}
+                      </time>
                     </dd>
                   </>
                 )}
+                {item.cacheReused && (
+                  <>
+                    <dt>
+                      {copyFor(
+                        locale,
+                        "沿用上次的分析結果",
+                        "Reused the previous analysis result",
+                      )}
+                    </dt>
+                    <dd>
+                      {item.cachedResultAt && (
+                        <time dateTime={item.cachedResultAt}>
+                          {new Date(item.cachedResultAt).toLocaleString(locale)}
+                        </time>
+                      )}
+                    </dd>
+                  </>
+                )}
+                {!item.cacheReused &&
+                  typeof item.executionElapsedSeconds === "number" && (
+                    <>
+                      <dt>{copy.activeTime}</dt>
+                      <dd>
+                        {formatDuration(item.executionElapsedSeconds, locale)}
+                      </dd>
+                    </>
+                  )}
                 {typeof item.executionBudgetSeconds === "number" && (
                   <>
                     <dt>{copy.executionBudget}</dt>
@@ -1257,17 +1361,18 @@ function RepositoryList({
                     </dd>
                   </>
                 )}
-                {typeof item.generationAttemptCount === "number" && (
-                  <>
-                    <dt>{copy.generationAttempts}</dt>
-                    <dd>{item.generationAttemptCount}</dd>
-                  </>
-                )}
+                {!item.cacheReused &&
+                  typeof item.generationAttemptCount === "number" && (
+                    <>
+                      <dt>{copy.generationAttempts}</dt>
+                      <dd>{item.generationAttemptCount}</dd>
+                    </>
+                  )}
               </dl>
               {item.error && (
                 <div className="guided-onboarding__disabled-reason">
                   <p>
-                    {copy.repositoryFailed}{" "}
+                    {!item.supersededAt && <>{copy.repositoryFailed} </>}
                     {repositoryErrorMessage(item.error, locale)}
                     {item.error.retryAfterSeconds
                       ? ` ${copy.retryAfter(item.error.retryAfterSeconds)}`
@@ -1377,11 +1482,13 @@ function safeRepositoryErrorReason(reason: string | undefined): string | null {
   return reason && REPOSITORY_ERROR_REASONS.has(reason) ? reason : null;
 }
 
-function repositoryErrorMessage(
+export function repositoryErrorMessage(
   error: BatchOperationError,
   locale: Locale,
 ): string {
-  const reason = safeRepositoryErrorReason(error.reason);
+  const reason =
+    safeRepositoryErrorReason(error.reason) ??
+    safeRepositoryErrorReason(error.code);
   const reasonMessages: Record<
     ReturnType<typeof chromeLocale>,
     Record<string, string>
@@ -1398,7 +1505,7 @@ function repositoryErrorMessage(
       PROVIDER_EVIDENCE_ID_INVALID:
         "聊天模型引用了本次未提供的證據 ID；結果已被安全驗證拒絕。",
       PROVIDER_PERSONAL_INFERENCE_REJECTED:
-        "聊天模型輸出包含未經確認的個人歸因；結果已被安全規則拒絕。",
+        "分析結果包含未經你確認的個人貢獻。請重試這個專案。",
     },
     en: {
       NO_ELIGIBLE_CONTENT:
@@ -1412,7 +1519,7 @@ function repositoryErrorMessage(
       PROVIDER_EVIDENCE_ID_INVALID:
         "The chat model cited an evidence ID that was not supplied for this analysis, so validation rejected the result.",
       PROVIDER_PERSONAL_INFERENCE_REJECTED:
-        "The chat model returned an unconfirmed personal attribution, so the safety policy rejected the result.",
+        "The analysis included a claim about your contribution that you haven’t confirmed. Retry this project.",
     },
   };
   if (reason) return adminCopy(locale, reasonMessages)[reason];
@@ -1502,7 +1609,11 @@ function blockerMessage(
     : message;
 }
 
-function operationErrorMessage(error: BatchOperationError, copy: Copy): string {
+export function operationErrorMessage(
+  error: BatchOperationError,
+  locale: Locale,
+): string {
+  const copy = adminCopy(locale, COPY);
   if (error.code === "ANALYSIS_PLAN_STALE") return copy.preflightExpired;
   const retry = error.retryAfterSeconds
     ? ` ${copy.retryAfter(error.retryAfterSeconds)}`
@@ -1538,6 +1649,8 @@ function operationErrorMessage(error: BatchOperationError, copy: Copy): string {
   }
   const recovery = copy.recoveryFailure(error.code);
   if (recovery) return withRequestId(`${recovery}${retry}`);
+  if (error.scope === "repository")
+    return withRequestId(`${repositoryErrorMessage(error, locale)}${retry}`);
   return withRequestId(`${copy.actionFailed}${retry}`);
 }
 

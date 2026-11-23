@@ -29,6 +29,7 @@ from reponpc.bundles.manifest import (
     parse_bundle_manifest,
 )
 from reponpc.cards.assets import validate_sprite
+from reponpc.indexing.build_files import replace_or_unlink
 from reponpc.indexing.index_database import IndexBuildResult
 from reponpc.indexing.public_profile import (
     PublicProfileError,
@@ -184,7 +185,7 @@ def build_bundle(
                     archive.addfile(member, io.BytesIO(data))
         archive_sha256 = _file_sha256(temporary)
         archive_size = temporary.stat().st_size
-        os.replace(temporary, output_path)
+        replace_or_unlink(lambda: os.replace(temporary, output_path), "replace_archive")
     except (OSError, tarfile.TarError) as exc:
         if temporary is not None:
             _remove_temporary(temporary)
@@ -345,7 +346,7 @@ def _validate_build_inputs(index_path: Path, public_files: dict[str, bytes]) -> 
 
 def _remove_temporary(path: Path) -> None:
     with suppress(OSError):
-        path.unlink(missing_ok=True)
+        replace_or_unlink(lambda: path.unlink(missing_ok=True), "remove_temp")
 
 
 def _stage_safe_members(archive_path: Path, staging: Path, max_size: int) -> None:

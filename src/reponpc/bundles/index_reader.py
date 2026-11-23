@@ -20,6 +20,7 @@ import numpy as np
 from reponpc.config.models import LocalesConfig
 from reponpc.domain.evidence import COMMIT_RE
 from reponpc.i18n.plan import ANALYSIS_LOCALES, require_enabled
+from reponpc.indexing.github import SourceResolutionError, normalize_github_repository
 from reponpc.indexing.index_database import INDEX_SCHEMA_VERSION
 from reponpc.indexing.parsing import source_references
 from reponpc.indexing.source_roles import SOURCE_ROLES
@@ -174,6 +175,22 @@ class ReadOnlyIndex:
             ):
                 raise IndexReadError("owner_identity_invalid")
             self.owner_aliases = (identity["github_login"], *identity["aliases"])
+
+    def repository_github_url(self, slug: str) -> str | None:
+        """Read a GitHub repository link from the active immutable index."""
+        row = self._connection.execute(
+            "SELECT github_html_url FROM repositories WHERE slug = ?", (slug,)
+        ).fetchone()
+        if row is None or not isinstance(row[0], str):
+            return None
+        url = row[0]
+        try:
+            normalized = normalize_github_repository(url)
+        except SourceResolutionError, ValueError:
+            return None
+        if url.removesuffix("/") == f"https://github.com/{normalized}":
+            return url
+        return None
 
     def repository_summaries(self, locale: str) -> dict[str, str]:
         """Read summaries in their stored language without conversion."""

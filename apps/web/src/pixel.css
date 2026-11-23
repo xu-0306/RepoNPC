@@ -197,9 +197,12 @@
   cursor: not-allowed;
 }
 
+/* The double border is 2px thicker on each side; take it from the padding so an
+   invalid field is exactly as tall and wide as the valid one beside it. */
 .px-field.px-field[aria-invalid="true"] {
   border-style: double;
   border-width: 4px;
+  padding: 8px 10px;
 }
 
 .px-button.px-button:focus-visible,

@@ -12,7 +12,12 @@ from reponpc.observability.logging import (
     SafeLogger,
 )
 from reponpc.providers import ProviderError, ProviderFailureCode
-from reponpc.providers.response_diagnostics import ProviderResponseError, ResponseIssue
+from reponpc.providers.response_diagnostics import (
+    ProviderResponseError,
+    ResponseIssue,
+    ResponsesFailureKind,
+    ResponsesPayloadError,
+)
 from tests.security.test_safe_logging import CapturingHandler, configured_logger
 
 
@@ -32,6 +37,9 @@ def test_closed_diagnostic_vocabularies_require_explicit_contract_updates() -> N
         "response_finish_reason",
         "response_usage",
         "response_request_id",
+        "empty_stream",
+        "unknown_item_without_message",
+        "tool_call_blocked",
         "chat_deadline_exceeded",
         "cancelled",
         "bundle_not_ready",
@@ -63,6 +71,11 @@ def test_closed_diagnostic_vocabularies_require_explicit_contract_updates() -> N
         "response_usage",
         "response_request_id",
     }
+    assert {_stream_failure_kind(ResponsesPayloadError(kind)) for kind in ResponsesFailureKind} == {
+        "empty_stream",
+        "unknown_item_without_message",
+        "tool_call_blocked",
+    }
 
 
 @pytest.mark.parametrize("kind", sorted(CHAT_STREAM_FAILURE_KINDS))
@@ -91,6 +104,7 @@ def test_only_stream_error_accepts_the_four_new_fields(kind: str, stage: str) ->
     [
         {"failure_kind": "unknown", "last_stage": "evidence_ready"},
         {"failure_kind": "TIMEOUT", "last_stage": "Thinking"},
+        {"failure_kind": "tool_call_without_message"},
         {"failure_kind": [], "last_stage": {}},
         {"elapsed_ms": True, "upstream_status": False},
         {"elapsed_ms": -1, "upstream_status": 99},

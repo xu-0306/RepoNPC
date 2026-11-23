@@ -54,6 +54,7 @@ def test_chat_profile_probe_admits_32768_only_with_room_for_input(
                 "output": [
                     {
                         "type": "message",
+                        "id": "msg_fixture",
                         "role": "assistant",
                         "status": "completed",
                         "content": [{"type": "output_text", "text": content}],

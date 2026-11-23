@@ -17,7 +17,7 @@ class PromptOnlyProvider:
         # Deliberately ignore native schema enforcement and read the prose contract.
         del response_schema
         contract = messages[0].content.split("Answer format: ", 1)[1].split("\n\n", 1)[0]
-        top = re.search(r'keys: "([^"]+)" and "([^"]+)"', contract)
+        top = re.search(r'keys: "([^"]+)" and "([^"]+)" and "([^"]+)"', contract)
         assert top is not None
         fields = re.findall(r'"([^"]+)" \(', contract)
         kinds = re.search(r"\(one of ([^)]+)\)", contract)
@@ -32,7 +32,10 @@ class PromptOnlyProvider:
         names = re.search(r"chosen from: ([^)]+)\)", contract)
         if names:
             segment[fields[-1]] = json.loads("[" + names[1] + "]")[:1]
-        return {top[1]: [segment], top[2]: False}
+        example = json.loads(contract.split("\nExample: ", 1)[1])
+        assert set(example) == {top[1], top[2], top[3]}
+        assert set(example[top[1]][0]) == set(segment)
+        return {top[1]: [segment], top[2]: False, top[3]: example[top[3]]}
 
 
 @pytest.mark.parametrize("system_role", [True, False])
@@ -79,4 +82,5 @@ def test_prompt_only_provider_uses_schema_derived_contract(projects, locale, sys
     evidence = replace(_evidence("one"), repository_slug=projects[0] if projects else "x/y")
     answer = validate_v2_answer(output, {"S1": evidence}, locale, project_slugs=projects)
     assert not answer.insufficient_evidence
+    assert answer.answer_language == locale
     assert [citation.id for citation in answer.citations] == ["S1"]

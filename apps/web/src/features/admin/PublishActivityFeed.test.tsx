@@ -72,6 +72,7 @@ const entries: PublicationActivity[] = [
 const current: PublicationActivity = {
   ...entries[2],
   seq: 8,
+  slug: "example/current",
   at: "2026-11-20T08:01:40+00:00",
   done: 5,
   count: 30,
@@ -142,7 +143,8 @@ describe("PublishActivityFeed", () => {
       expect(now).toContain(
         `${batchLine.prefix}<strong>${batchLine.action}</strong>${batchLine.suffix}`,
       );
-      expect(now).toContain("<code>你好/專案</code>");
+      expect(now).toContain(`<code>${current.slug}</code>`);
+      expect(now).not.toContain(`<code>${entries[1].slug}</code>`);
       expect(now).toContain("<code>src/設定.py, src/目前檔案.py …</code>");
       expect(now).toContain(`${copy.sampleLabel} · <code>src/設定.py</code>`);
       expect(now).toContain(copy.elapsed(125));
@@ -265,7 +267,9 @@ describe("PublishActivityFeed", () => {
   );
 
   it("omits a project line once its event has aged out of the feed", () => {
-    const markup = render("en", true, { entries: [current] });
+    const markup = render("en", true, {
+      entries: [{ ...current, slug: null }],
+    });
     expect(markup).not.toContain("<h2");
     const label = markup.match(/<section[^>]*aria-labelledby="([^"]+)"/)?.[1];
     expect(label).toBeDefined();
@@ -285,6 +289,7 @@ describe("PublishActivityFeed", () => {
         {
           ...current,
           stage: "describe_done",
+          slug: "New/Project",
           path: "src/new.ts",
           text: "Newest sample",
         },

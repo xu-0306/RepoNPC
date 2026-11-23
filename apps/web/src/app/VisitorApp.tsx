@@ -40,7 +40,8 @@ export function VisitorApp() {
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<VisitorTurn[]>([]);
   const [exchanges, setExchanges] = useState<SuccessfulExchange[]>([]);
-  const [chatAvailable, setChatAvailable] = useState(false);
+  const [chatStatusValue, setChatAvailable] = useState<boolean | null>(null);
+  const chatAvailable = chatStatusValue === true;
   const [statusBundleMismatch, setStatusBundleMismatch] = useState(false);
   const [liveChatConfigured, setLiveChatConfigured] = useState(true);
   const observedFaq = useRef<Partial<Record<LanguageTag, PublicFaq | null>>>(
@@ -370,13 +371,20 @@ export function VisitorApp() {
               turn.id === assistantId ? { ...turn, citations } : turn,
             ),
           );
-        } else if (
-          event.name === "complete" &&
-          event.data.insufficient_evidence === true
-        ) {
+        } else if (event.name === "complete") {
+          const answerLanguage = event.data.answer_language;
+          if (isLanguageTag(answerLanguage)) {
+            setTurns((current) =>
+              current.map((turn) =>
+                turn.id === assistantId ? { ...turn, answerLanguage } : turn,
+              ),
+            );
+          }
+          if (event.data.insufficient_evidence !== true) return;
           insufficientEvidence = true;
           const noMatchKind =
             event.data.no_match_kind === "temporary" ||
+            event.data.no_match_kind === "scope_declined" ||
             event.data.no_match_kind === "no_content"
               ? event.data.no_match_kind
               : "no_content";
@@ -388,6 +396,20 @@ export function VisitorApp() {
                     (item): item is string => typeof item === "string",
                   )
                 : [];
+          const projectLinks =
+            noMatchKind === "scope_declined" &&
+            Array.isArray(event.data.project_links)
+              ? event.data.project_links.filter(
+                  (link): link is { label: string; url: string } =>
+                    link !== null &&
+                    typeof link === "object" &&
+                    typeof link.label === "string" &&
+                    typeof link.url === "string" &&
+                    /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/?$/.test(
+                      link.url,
+                    ),
+                )
+              : undefined;
           const link = event.data.contact_link;
           const contactLink =
             noMatchKind !== "temporary" &&
@@ -400,11 +422,28 @@ export function VisitorApp() {
               ? { label: link.label, url: link.url }
               : undefined;
           setTurns((current) =>
-            current.map((turn) =>
-              turn.id === assistantId
-                ? { ...turn, noMatchKind, suggestedQuestions, contactLink }
-                : turn,
-            ),
+            current.map((turn, index) => {
+              if (turn.id !== assistantId) return turn;
+              const sameTemporaryFailure = (earlier?: VisitorTurn) =>
+                earlier?.noMatchKind === "temporary" &&
+                earlier.retryQuestion === trimmed;
+              const repeatNoMatchHint =
+                noMatchKind === "temporary" &&
+                sameTemporaryFailure(current[index - 2]) &&
+                !sameTemporaryFailure(current[index - 4]);
+              return {
+                ...turn,
+                noMatchKind,
+                repeatNoMatchHint,
+                suggestedQuestions: repeatNoMatchHint
+                  ? Array.from(
+                      new Set(profile?.suggested_questions ?? []),
+                    ).slice(0, 3)
+                  : suggestedQuestions,
+                contactLink,
+                projectLinks,
+              };
+            }),
           );
         }
       });
@@ -432,7 +471,9 @@ export function VisitorApp() {
                   status: insufficientEvidence
                     ? turn.noMatchKind === "temporary"
                       ? "unanswered"
-                      : "notInPortfolio"
+                      : turn.noMatchKind === "scope_declined"
+                        ? "outsideScope"
+                        : "notInPortfolio"
                     : "complete",
                   elapsedMs: performance.now() - startedAt,
                 },
@@ -561,7 +602,7 @@ export function VisitorApp() {
     ]),
   ].filter((suggestion) => !latestSuggestions.has(suggestion));
   const offlineFaqAvailable = Boolean(
-    !chatAvailable &&
+    chatStatusValue === false &&
       !statusBundleMismatch &&
       faq &&
       faq.bundle_id === profile?.index.version,
@@ -571,6 +612,7 @@ export function VisitorApp() {
     <VisitorPage
       canAskSuggestion={canAskSuggestion}
       chatAvailable={chatAvailable}
+      chatStatusLoading={chatStatusValue === null}
       offlineFaqAvailable={offlineFaqAvailable && liveChatConfigured}
       chatStatusRef={chatStatus}
       characterState={characterState}

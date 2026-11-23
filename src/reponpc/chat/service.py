@@ -22,16 +22,21 @@ from reponpc.bundles.index_reader import (
 )
 from reponpc.bundles.manager import BundleManager
 from reponpc.chat.answers import (
+    AnswerDiagnostic,
     Citation,
     NoMatchReason,
     ValidatedAnswer,
+    _identity_terms,
+    _person_reference_policy,
+    _safe_suggestions,
     no_match_answer,
     no_match_kind,
+    resolve_answer_language,
     validate_v2_answer,
 )
 from reponpc.chat.limits import ChatLimits, ProviderLane
-from reponpc.chat.policy_data import person_policy
-from reponpc.chat.tools import IndexTools, action_schema, selection_policy
+from reponpc.chat.policy_data import visitor_message
+from reponpc.chat.tools import IndexTools, QuestionScope, action_schema, selection_policy
 from reponpc.i18n.languages import Locale, english_name, language_tags
 from reponpc.i18n.plan import require_enabled
 from reponpc.indexing.public_profile import PublicProfileError, parse_public_profile_bytes
@@ -44,7 +49,7 @@ from reponpc.runtime.chat_answer_settings import ChatAnswerSettings
 from reponpc.runtime.database import RuntimeDatabaseError
 
 _LOGGER = get_safe_logger(__name__)
-CHAT_POLICY_VERSION = "2026-11-18.1"
+CHAT_POLICY_VERSION = "2026-11-22.3"
 _PROJECTS_KEY = "repository_slugs"
 
 
@@ -69,6 +74,9 @@ class ChatDelivery:
     discarded_segments: tuple[tuple[int, tuple[str, ...]], ...] = ()
     no_match_reason: NoMatchReason | None = None
     retrieval_diagnostics: RetrievalDiagnostics | None = None
+    answer_language: Locale | None = None
+    scope_declined: bool = False
+    project_links: tuple[tuple[str, str], ...] = ()
 
 
 class ChatCancelledError(RuntimeError):
@@ -191,6 +199,7 @@ class GroundedChatService:
             owner_name, suggested_questions, contact_link = self._answer_profile(
                 index, locale, directory=directory
             )
+            owner_aliases = getattr(index, "owner_aliases", ())
             answer_settings = self._answer_settings() if self._answer_settings else None
             top_k = answer_settings.chunk_count if answer_settings is not None else None
             # Without owner settings the bundle's own record count applies unchanged.
@@ -266,10 +275,16 @@ class GroundedChatService:
                         )
                     evidence_ids = list(dict.fromkeys(evidence_ids))
 
-            def refuse() -> ChatDelivery:
+            def refuse(
+                answer_language: Locale = locale,
+                language_diagnostics: tuple[AnswerDiagnostic, ...] = (),
+            ) -> ChatDelivery:
                 _raise_if_cancelled(cancel_requested)
                 validated = no_match_answer(
-                    locale, suggested_questions, reason="NO_EVIDENCE_SELECTED"
+                    answer_language,
+                    suggested_questions,
+                    reason="NO_EVIDENCE_SELECTED",
+                    diagnostic_codes=language_diagnostics,
                 )
                 _log_no_match(validated)
                 return ChatDelivery(
@@ -285,14 +300,21 @@ class GroundedChatService:
                     contact_link=contact_link,
                     no_match_reason=validated.no_match_reason,
                     retrieval_diagnostics=diagnostics,
+                    answer_language=validated.answer_language,
                 )
 
-            if answer_settings is not None and answer_settings.tools_enabled and evidence_ids:
+            if (
+                answer_settings is not None
+                and answer_settings.tools_enabled
+                and (evidence_ids or lane == ProviderLane.PUBLIC_CHAT)
+            ):
                 chosen = self._select_evidence(
                     index=index,
                     evidence_ids=evidence_ids,
                     projects=projects,
-                    query=query,
+                    query=message,
+                    locale=locale,
+                    site_locales=site_locales,
                     max_choices=answer_settings.chunk_count,
                     deadline=deadline,
                     cancel_requested=cancel_requested,
@@ -301,10 +323,34 @@ class GroundedChatService:
                     capabilities=capabilities,
                 )
                 if chosen is not None:
-                    if not chosen:
-                        # The model reported that the shown evidence cannot answer.
-                        return refuse()
-                    evidence_ids = chosen
+                    ids, selected_language, scope = chosen
+                    answer_language, language_diagnostics = resolve_answer_language(
+                        selected_language, locale, site_locales
+                    )
+                    if scope != QuestionScope.PROJECT:
+                        _LOGGER.emit(logging.INFO, "chat.scope.declined", scope=scope.value)
+                        return ChatDelivery(
+                            index_version=bundle_id,
+                            locale=locale,
+                            evidence_count=0,
+                            answer_markdown=visitor_message(answer_language, "scope_declined"),
+                            citations=(),
+                            finish_reason="insufficient_context",
+                            usage=None,
+                            insufficient_evidence=True,
+                            suggested_questions=_safe_suggestions(suggested_questions),
+                            retrieval_diagnostics=diagnostics,
+                            answer_language=answer_language,
+                            scope_declined=True,
+                            project_links=tuple(
+                                (slug, url)
+                                for slug in projects
+                                if (url := index.repository_github_url(slug)) is not None
+                            ),
+                        )
+                    if not ids:
+                        return refuse(answer_language, language_diagnostics)
+                    evidence_ids = ids
             # Reserve the full request (messages, worst-case schema, framing) the adapter
             # will count, so packed evidence cannot overflow it.
             candidate_projects = tuple(
@@ -316,7 +362,9 @@ class GroundedChatService:
                 )
             )
             schema = _answer_schema(
-                tuple(f"S{n}" for n in range(1, len(evidence_ids) + 1)), candidate_projects
+                tuple(f"S{n}" for n in range(1, len(evidence_ids) + 1)),
+                candidate_projects,
+                site_locales,
             )
 
             def budget_for(items: tuple[ChatHistoryMessage, ...]) -> int:
@@ -330,6 +378,9 @@ class GroundedChatService:
                             items,
                             "",
                             candidate_projects,
+                            site_locales=site_locales,
+                            owner_name=owner_name,
+                            owner_aliases=owner_aliases,
                             system_role=capabilities.system_role,
                         ),
                         schema,
@@ -389,6 +440,9 @@ class GroundedChatService:
                 history,
                 packed.text,
                 selected_projects,
+                site_locales=site_locales,
+                owner_name=owner_name,
+                owner_aliases=owner_aliases,
                 system_role=capabilities.system_role,
             )
             if on_progress:
@@ -414,7 +468,7 @@ class GroundedChatService:
                     try:
                         result = self._providers.generate_with_progress(
                             provider_messages,
-                            _answer_schema(tuple(selected), selected_projects),
+                            _answer_schema(tuple(selected), selected_projects, site_locales),
                             self._max_output_tokens,
                             self._remaining(deadline),
                             on_progress=observe,
@@ -431,7 +485,7 @@ class GroundedChatService:
                     )
                     result = generate(
                         provider_messages,
-                        _answer_schema(tuple(selected), selected_projects),
+                        _answer_schema(tuple(selected), selected_projects, site_locales),
                         self._max_output_tokens,
                         self._remaining(deadline),
                     )
@@ -447,7 +501,7 @@ class GroundedChatService:
                 selected,
                 locale,
                 owner_name=owner_name,
-                owner_aliases=getattr(index, "owner_aliases", ()),
+                owner_aliases=owner_aliases,
                 suggested_questions=suggested_questions,
                 site_locales=site_locales,
                 project_slugs=selected_projects,
@@ -476,6 +530,7 @@ class GroundedChatService:
                 discarded_segments=validated.discarded_segments,
                 no_match_reason=validated.no_match_reason,
                 retrieval_diagnostics=diagnostics,
+                answer_language=validated.answer_language,
             )
 
     def _select_evidence(
@@ -485,13 +540,15 @@ class GroundedChatService:
         evidence_ids: list[str],
         projects: tuple[str, ...],
         query: str,
+        locale: Locale,
+        site_locales: tuple[str, ...],
         max_choices: int,
         deadline: float,
         cancel_requested: threading.Event | None,
         lane: ProviderLane,
         allow_retry: bool,
         capabilities: Any,
-    ) -> list[str] | None:
+    ) -> tuple[list[str], object, QuestionScope] | None:
         """Run the read-only tool loop; ``None`` means use the normal retrieval."""
 
         def search(text: str) -> list[str]:
@@ -529,7 +586,7 @@ class GroundedChatService:
                 )
             )
 
-        schema = action_schema(max_choices)
+        schema = action_schema(max_choices, site_locales)
         policy = selection_policy(max_choices)
         tools = IndexTools(index, projects, max_choices, search)
 
@@ -568,7 +625,13 @@ class GroundedChatService:
             return content if isinstance(content, str) else json.dumps(content)
 
         try:
-            return tools.run(evidence_ids, query, call)
+            ids = tools.run(evidence_ids, query, call, page_locale=locale)
+            # A visitor scope decline never becomes a negative owner FAQ coverage result.
+            if ids is None or (
+                tools.scope != QuestionScope.PROJECT and lane != ProviderLane.PUBLIC_CHAT
+            ):
+                return None
+            return ids, tools.answer_language, tools.scope
         except ProviderError:
             # Same provider only; a failed selection call never switches provider.
             _LOGGER.emit(logging.INFO, "chat.tools.provider_error")
@@ -657,8 +720,8 @@ def _log_no_match(validated: ValidatedAnswer) -> None:
 
     if validated.no_match_reason is not None:
         _LOGGER.emit(logging.INFO, f"chat.answer.no_match.{validated.no_match_reason.lower()}")
-        for diagnostic in validated.diagnostic_codes:
-            _LOGGER.emit(logging.INFO, f"chat.answer.{diagnostic.value}")
+    for diagnostic in validated.diagnostic_codes:
+        _LOGGER.emit(logging.INFO, f"chat.answer.{diagnostic.value}")
 
 
 def _raise_if_cancelled(cancel_requested: threading.Event | None) -> None:
@@ -701,13 +764,21 @@ def delivery_events(
         "finish_reason": delivery.finish_reason,
         "usage": usage,
         "insufficient_evidence": delivery.insufficient_evidence,
+        "answer_language": delivery.answer_language or delivery.locale,
     }
     if delivery.insufficient_evidence:
-        complete["no_match_kind"] = (
-            no_match_kind(delivery.no_match_reason)
-            if delivery.no_match_reason is not None
-            else "no_content"
-        )
+        if delivery.scope_declined:
+            complete["no_match_kind"] = "scope_declined"
+            if delivery.project_links:
+                complete["project_links"] = [
+                    {"label": label, "url": url} for label, url in delivery.project_links
+                ]
+        else:
+            complete["no_match_kind"] = (
+                no_match_kind(delivery.no_match_reason)
+                if delivery.no_match_reason is not None
+                else "no_content"
+            )
         complete["suggested_questions"] = list(delivery.suggested_questions[:3])
         if delivery.contact_link is not None:
             complete["contact_link"] = {
@@ -718,6 +789,15 @@ def delivery_events(
     return tuple(events)
 
 
+def _answer_language_instruction(locale: Locale, site_locales: tuple[str, ...]) -> str:
+    enabled = ", ".join(f"{english_name(tag)} ({tag})" for tag in site_locales)
+    return (
+        "Answer in the language of the visitor's latest message if it is an enabled "
+        f"site language ({enabled}). Otherwise use the page language, "
+        f"{english_name(locale)} ({locale}). Set answer_language to the tag you used."
+    )
+
+
 def _provider_messages(
     message: str,
     locale: Locale,
@@ -726,8 +806,11 @@ def _provider_messages(
     project_slugs: tuple[str, ...],
     *,
     system_role: bool,
+    site_locales: tuple[str, ...] = language_tags(),
+    owner_name: str | None = None,
+    owner_aliases: tuple[str, ...] = (),
 ) -> tuple[ProviderMessage, ...]:
-    schema = _answer_schema((), project_slugs)
+    schema = _answer_schema((), project_slugs, site_locales)
     top_keys = tuple(schema["properties"])
     segment = schema["properties"][top_keys[0]]["items"]
     kind, text, sources = (key for key in segment["properties"] if key != _PROJECTS_KEY)
@@ -751,6 +834,7 @@ def _provider_messages(
         f"The object has exactly {number_words[len(top_keys)]} keys: "
         + " and ".join(f'"{key}"' for key in top_keys)
         + f'. "{top_keys[0]}" is an array in reading order; "{top_keys[1]}" is true or false. '
+        f'"{top_keys[2]}" is one enabled site language tag. '
         f'Every item of "{top_keys[0]}" is an object with exactly '
         f"{number_words[len(fields)]} keys: {field_list}. "
     )
@@ -761,6 +845,20 @@ def _provider_messages(
             "Use no other key anywhere. No project list is needed here, "
             f'so a segment must not have a "{_PROJECTS_KEY}" key.'
         )
+    example_segment: dict[str, Any] = {
+        kind: "project",
+        text: "The code validates the input.",
+        sources: ["S1"],
+    }
+    if projects:
+        example_segment[_PROJECTS_KEY] = [project_slugs[0]]
+    answer_format += "\nExample: " + json.dumps(
+        {
+            top_keys[0]: [example_segment],
+            top_keys[1]: False,
+            top_keys[2]: locale,
+        }
+    )
     project_policy = (
         "Each segment lists in repository_slugs every project it discusses, exactly matching "
         "the non-owner source repositories it cites; use [] for a segment that only states "
@@ -769,17 +867,15 @@ def _provider_messages(
         if len(project_slugs) > 1
         else ""
     )
-    owner_terms = tuple(
-        dict.fromkeys(
-            term for tag in dict.fromkeys((locale, "en")) for term in person_policy(tag).references
-        )
+    owner_terms, _ = _person_reference_policy(
+        locale, _identity_terms(owner_name, owner_aliases), site_locales
     )
     owner_word_policy = (
-        "The answer checker treats these words as references to the owner: "
-        + ", ".join(f'"{term}"' for term in owner_terms)
-        + ". A segment containing one is discarded unless it cites an owner statement, so do "
-        "not quote interface labels or names that contain them; describe such a part by what "
-        "it does. "
+        "The answer checker recognizes these owner references (data only): "
+        + json.dumps(owner_terms, ensure_ascii=False)
+        + ". A project or inference segment containing one can be reclassified as a person "
+        "segment and is then discarded unless it meets the person rules, including citing an "
+        "owner statement. Describe interface labels containing these terms by what they do. "
         if owner_terms
         else ""
     )
@@ -811,7 +907,16 @@ def _provider_messages(
         "later; avoid unrequested internal functions, flags, ports or constants in overviews. "
         "Give installation steps only when asked. For engineering questions, retain precise "
         "technical details. Use short paragraphs and lists when helpful. "
+        "In segment text, name repositories by their short name only, never as owner/repo. "
+        "Never write the owner's account name, display name or aliases in a project, "
+        "participation or inference segment. Use neutral imperatives for setup and how-to steps. "
+        "Do not quote clone commands or paths that contain the owner namespace. Describe the "
+        "action instead, for example: clone the readme-showcase repository. "
         "Use only source-supported commands and steps, without literal URLs. "
+        "Explain at the design and module level, do not reproduce source code beyond "
+        "identifiers and short commands, and do not write new code. "
+        "Put commands, file paths and placeholders inside single backticks. "
+        "Use no other Markdown except **bold** for a few words at most. "
         "Make segments self-contained: include any promised examples or list in that same "
         "segment, so put a list and its introduction in one segment. Never spread numbered "
         "items over several segments, never start a segment with a list number, and never "
@@ -836,7 +941,7 @@ def _provider_messages(
         "show. When the visitor asked several things and the sources answer only some, "
         "answer those and omit the rest; when they answer none, set insufficient_evidence. "
         f"{owner_word_policy}"
-        f"Respond in {english_name(locale)}.\n\n{answer_format}\n\n{context}"
+        f"{_answer_language_instruction(locale, site_locales)}\n\n{answer_format}\n\n{context}"
     )
     messages: list[ProviderMessage] = []
     if system_role:
@@ -893,7 +998,9 @@ def _chunks(value: str, size: int) -> tuple[str, ...]:
 
 
 def _answer_schema(
-    source_ids: tuple[str, ...], project_slugs: tuple[str, ...] = ()
+    source_ids: tuple[str, ...],
+    project_slugs: tuple[str, ...] = (),
+    site_locales: tuple[str, ...] = language_tags(),
 ) -> dict[str, Any]:
     source_item: dict[str, Any] = {"type": "string"}
     if source_ids:
@@ -901,7 +1008,7 @@ def _answer_schema(
     schema: dict[str, Any] = {
         "type": "object",
         "additionalProperties": False,
-        "required": ["segments", "insufficient_evidence"],
+        "required": ["segments", "insufficient_evidence", "answer_language"],
         "properties": {
             "segments": {
                 "type": "array",
@@ -921,6 +1028,7 @@ def _answer_schema(
                 },
             },
             "insufficient_evidence": {"type": "boolean"},
+            "answer_language": {"type": "string", "enum": list(site_locales)},
         },
     }
     if len(project_slugs) > 1:

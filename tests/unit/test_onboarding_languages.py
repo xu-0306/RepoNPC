@@ -284,6 +284,14 @@ def test_suggest_invalid_site_fails_before_provider(tmp_path: Path, site) -> Non
     assert chat.calls == 0
 
 
+def test_chinese_product_suggestions_use_chinese_question_punctuation() -> None:
+    for locale in ("zh-TW", "zh-CN"):
+        assert all(
+            question.endswith("\uff1f")
+            for question in _profile_defaults()[locale]["suggested_questions"]
+        )
+
+
 def test_profile_defaults_cover_registry_and_spanish_review_notice() -> None:
     assert tuple(_profile_defaults()) == TAGS
     path = Path(__file__).parents[2] / "src/reponpc/admin/profile_defaults.yml"

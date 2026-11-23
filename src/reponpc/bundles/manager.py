@@ -15,6 +15,7 @@ from pathlib import Path
 from reponpc.bundles.archive import VerifiedBundle, verify_retained_bundle_directory
 from reponpc.bundles.index_reader import ReadOnlyIndex
 from reponpc.bundles.manifest import BundleManifest
+from reponpc.indexing.build_files import replace_or_unlink
 from reponpc.indexing.sources import EmbeddingIdentity
 from reponpc.runtime.database import BundleRuntimeState, RuntimeDatabase
 
@@ -159,7 +160,9 @@ class BundleManager:
             candidate.close()
             transition_hooks: ActivationTransition | Callable[[], None] | None = None
             try:
-                os.replace(candidate.directory, final_directory)
+                replace_or_unlink(
+                    lambda: os.replace(candidate.directory, final_directory), "promote_bundle"
+                )
                 index = ReadOnlyIndex.open(
                     final_directory / "index.sqlite", expected_embedding=selected_embedding
                 )
@@ -378,13 +381,14 @@ class BundleManager:
             temporary.write_text(
                 json.dumps({"bundle_id": bundle_id}, separators=(",", ":")), encoding="utf-8"
             )
-            os.replace(temporary, self._pointer)
-        finally:
-            temporary.unlink(missing_ok=True)
+            replace_or_unlink(lambda: os.replace(temporary, self._pointer), "replace_pointer")
+        except OSError:
+            replace_or_unlink(lambda: temporary.unlink(missing_ok=True), "remove_temp")
+            raise
 
     def _restore_pointer(self, bundle_id: str | None) -> None:
         if bundle_id is None:
-            self._pointer.unlink(missing_ok=True)
+            replace_or_unlink(lambda: self._pointer.unlink(missing_ok=True), "remove_pointer")
         else:
             self._write_pointer(bundle_id)
 
@@ -393,7 +397,7 @@ class BundleManager:
             self._restore_pointer(bundle_id)
         except Exception:
             with suppress(OSError):
-                self._pointer.unlink(missing_ok=True)
+                replace_or_unlink(lambda: self._pointer.unlink(missing_ok=True), "remove_pointer")
 
     def _restore_persisted_bundles(self, state: BundleRuntimeState) -> None:
         """Reopen validated active/previous handles after a process restart.

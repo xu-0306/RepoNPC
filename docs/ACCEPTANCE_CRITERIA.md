@@ -438,7 +438,7 @@ controls explain the prerequisite instead of linking to creation again.
 
 - **Given** confirmed/unconfirmed repositories, conventional directory layouts, flat repositories with common root-level source files, excluded/secret/symlink/binary/generated/oversized content, repository prompt injection, model outage/timeout/invalid output, cancellation/disconnect, legacy one-item requests, and two concurrent attempts by the sole owner,
 - **When** the owner explicitly analyzes repositories,
-- **Then** only confirmed public repositories enter analysis, every item pins one full commit and reuses production exclusions/chunking/evidence/provider validation, an empty include selection covers documented directories/manifests and common root-level source extensions without bypassing mandatory exclusions, only one owner-scoped durable batch is active, and the legacy one-item route creates a one-item batch instead of bypassing batch policy. The configurable bounded active-item and provider deadlines in AC-061 apply; every terminal/recovery path removes unique staging; no archive, repository body, prompt, provider body, incomplete output, or path becomes durable; only bounded safe progress, closed-set failure reasons, and validated normalized results may persist; no fallback occurs; and returned results keep `REPOSITORY_FACT` separate from supported `MODEL_INFERENCE`.
+- **Then** only confirmed public repositories enter analysis, every item pins one full commit and reuses production exclusions/chunking/evidence/provider validation, an empty guided include selection admits candidate text paths under AC-172 without bypassing mandatory exclusions, only one owner-scoped durable batch is active, and the legacy one-item route creates a one-item batch instead of bypassing batch policy. The configurable bounded active-item and provider deadlines in AC-061 apply; every terminal/recovery path removes unique staging; no archive, repository body, prompt, provider body, incomplete output, or path becomes durable; only bounded safe progress, closed-set failure reasons, and validated normalized results may persist; no fallback occurs; and returned results keep `REPOSITORY_FACT` separate from supported `MODEL_INFERENCE`.
 
 ### AC-040 — Personal claims require confirmation and the guided flow remains usable
 
@@ -759,8 +759,8 @@ Version 0.2.5 extends AC-055/056/057/060 with ADR-032's connection-rebinding cor
 - **Given** an answer with valid segments plus one segment that upgrades the owner's statement using an inflation term from `inflation_terms.yml` (for example seniority, sole ownership, leadership) or states a number absent from its cited evidence,
 - **When** it is validated,
 - **Then** only that segment is removed, the remaining segments and their Sources are served, and the owner-only log records a reason code without the removed text reaching visitors.
-- **And** an envelope-level failure (schema error, model-authored URL/HTML, unknown or unselected source ID, inference cycle) rejects the whole answer with the localized temporary no-match reply, empty citations/suggestions, no contact link and no regeneration (ADR-066).
-- **Verification:** validator tests covering lexicon terms in both locales, a number variant (digits and CJK numerals), and the envelope-level rejections.
+- **And** an envelope-level failure (schema error, unknown or unselected source ID, inference cycle) rejects the whole answer with the localized temporary no-match reply, empty citations/suggestions, no contact link and no regeneration (ADR-066).
+- **Verification:** validator tests covering lexicon terms in both locales, a number variant (digits and CJK numerals), and the envelope-level rejections. AC-159 covers segment-level markup.
 
 ### AC-064 - Ordinary project wording is not treated as a person claim
 
@@ -987,9 +987,9 @@ Version 0.2.5 extends AC-055/056/057/060 with ADR-032's connection-rebinding cor
 
 **Maps to:** FR-033, NFR-003
 
-- **Given** a terminal batch with a retryable or reanalysable item,
+- **Given** a terminal batch with a retryable or reanalysable item that is still its project's newest attempt,
 - **When** the owner reloads the admin page or opens it in another browser,
-- **Then** `GET /api/admin/onboarding/analysis-batches/active` returns it as recovery and the UI offers the same actions; it is not returned after the owner dismisses it, after 7 days, or when nothing is actionable; an active batch always wins.
+- **Then** `GET /api/admin/onboarding/analysis-batches/active` returns it as recovery and the UI offers the same actions; it is not returned after the owner dismisses it, after 7 days, or when nothing is actionable. Superseded items are never actionable and an active batch always wins.
 - **Verification:** runtime and API tests for each case, plus one browser reload test.
 
 ### AC-078 - Failed or restarted analysis does not redo reusable work
@@ -1505,7 +1505,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
   collapsed diagnostics and reuses the existing preflight flow. Recent
   recoverable terminal results do not block rechecking; a genuinely active batch
   is restored instead. A fresh selection-bound ready plan enables Start, while
-  previous result/owner text remains available. Old preflight details identify
+  the latest project results and owner text remain available. Returning to analysis cannot restore a superseded attempt. Old preflight details identify
   the current batch instead of promising another batch can already be created.
 - A ready preflight with an active queued/running/paused/cancelling batch keeps
   its existing behavior and does not expose a second refresh path. A plan whose
@@ -1570,11 +1570,11 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 ### AC-117 - Distinct accessible visitor result statuses
 
-**Maps to:** FR-044, NFR-009, ADR-066/095.
+**Maps to:** FR-044, NFR-009, ADR-066/095/116.
 
-- **Given** success, `temporary` and `no_content` results in every supported visitor locale,
+- **Given** success, `temporary`, `no_content` and `scope_declined` results in every supported visitor locale,
 - **When** the result is delivered,
-- **Then** success retains `processingStatus.complete`, temporary uses unchanged `processingStatus.unanswered`, and no_content uses `processingStatus.notInPortfolio`, with the exact three-locale texts in ADR-095. The three texts are pairwise different; visible text equals `role="status"` text for every process status. Only temporary no-match turns show ask-again, with existing admission/disabled rules and history exclusion preserved. Spanish continues using English chrome under the existing registry; generated zh-CN text/snapshot matches the converter.
+- **Then** success uses `processingStatus.complete`, temporary uses `processingStatus.unanswered`, and no_content uses `processingStatus.notInPortfolio` with the ADR-095 copy. A scope decline uses `processingStatus.outsideScope` with the four locale texts in ADR-116. The four texts are pairwise different in each visitor locale. The visible label is the `role="status"` text for every process status. Only temporary no-match turns show ask-again, with existing admission/disabled rules and history exclusion preserved. Spanish uses English for the other result statuses. Generated zh-CN text and its snapshot match the converter.
 - **Verification:** `VisitorApp.test.tsx`, `VisitorConversation.test.tsx`, `catalogs.test.ts`, the existing browser fixture and `pnpm run web:check`; browser/build restrictions are reported separately and never inferred successful.
 
 ### AC-118 - Chat prompt guidance for lists, first answers and owner-reference words
@@ -1830,18 +1830,350 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Then** it names each output key in the system message and includes one complete JSON shape example built from the requested locales. The example supplies no owner information and tells the model to use its structure only. The existing parser still rejects missing and extra keys, including `text` in place of `statement`.
 - **Verification:** Prompt shape and strict-parser tests with alternate locale sets and arbitrary unexpected keys.
 
+### AC-146 - The shared contribution statement survives leaving and returning to the step
+
+**Maps to:** FR-025, NFR-009, ADR-108; supplements AC-137.
+
+- **Given** the contributions step with two or more selected projects and text typed into the shared contribution statement,
+- **When** the owner goes back and returns to the step, or reloads the page in the same browser session,
+- **Then** the field shows the same text. Applying it fills only projects whose own statement is empty and leaves the text in the field. Start over and logout clear it with the rest of the resume data. A saved record without the field, or with a non-text value, reads as empty. It is kept only in session storage inside the existing resume record and holds no credentials.
+- **Verification:** `apps/web/src/features/admin/guidedOnboarding.test.ts` (state, step changes, serialize and parse round trip, old record, reset) and `GuidedOnboardingView.test.tsx` (field value, edit action, apply action).
+
+### AC-147 - Profile translation buttons name their languages and report their own result
+
+**Maps to:** FR-054, FR-055, NFR-009, ADR-108; supplements AC-137–AC-139.
+
+- **Given** the profile step with at least two site languages,
+- **When** the owner presses a language column's translate button,
+- **Then** the label names the source and target language ("把繁體中文翻成 English", "Translate 繁體中文 to English") or only the target when no column has text. While the request runs, the target column shows a working note under its button. If the result is skipped because the column or its source changed, the column says so and asks the owner to translate again; if the request fails, the column shows the same message as the page status line. Other columns show no such note, and a note disappears when the owner edits that column. The two language columns of a field have text boxes of equal height and their buttons start at the same height, and an empty required field has the same outer size as a filled one. There is no horizontal overflow at 375 px.
+- **Verification:** `profileTranslation.test.ts` (pending, applied, skipped, failed, cleared by edit), `GuidedOnboardingView.test.tsx` (label in each locale, column note beside the failed column only), Simplified Chinese parity fixture, and a real-browser walk at desktop and phone width.
+
+### AC-148 - Local preparation can recover from an index file lock
+
+**Maps to:** FR-018, FR-022, FR-038, FR-039, NFR-003, NFR-005, ADR-109.
+
+- **Given** a successfully tested model and a transient Windows file sharing failure during local preparation,
+- **When** a temporary artifact cannot be replaced or removed,
+- **Then** only permission failures on those operations get bounded retries. Exhaustion reports a safe step and leaves the active bundle untouched. An index filesystem failure leaves the inactive profile tested and the index marked `reindex_required`. The owner can prepare again and reuse completed descriptions. Model and activation failures keep their existing state handling.
+- **Verification:** `test_build_files.py`, `test_local_publication.py` and `LocalPublishingWorkspace.actions.test.tsx`.
+
+### AC-149 - Preparation activity identifies the project being described
+
+**Maps to:** FR-018, FR-022, NFR-009, ADR-109; supplements AC-141.
+
+- **Given** selected projects can contain identical paths,
+- **When** preparation describes code, retries a description, or reports a batch result,
+- **Then** the activity uses the batch's repository identity. The current display does not carry a project forward from a previous stage. Batch caps and the deadline still apply.
+- **Verification:** `test_passage_descriptions.py` and `PublishActivityFeed.test.tsx`.
+
+### AC-150 - Guided analysis resumes with current diagnostics
+
+**Maps to:** FR-025, FR-026, FR-027, NFR-003, NFR-009, ADR-109.
+
+- **Given** an unchanged confirmed selection with saved results,
+- **When** the owner enters analysis or retries a project,
+- **Then** cards use the saved outcomes and diagnostics show the current batch and its counters. The card uses same-round retry for a retryable item, successor reanalysis for a reanalyzable item, and the single-project adapter for other items or an absent item. The UI updates the card and diagnostics in place after success. A rejected action shows localized guidance beside the affected card with one live announcement and no mutation to a different endpoint.
+- **Verification:** `analysisQualityRequests.test.tsx`, `GuidedOnboardingView.test.tsx`, `test_batch_runtime.py` and `test_analysis_batch_api.py`.
+
+### AC-151 - Guided editing and sharing remain readable through confirmation
+
+**Maps to:** FR-022, FR-025, FR-028, FR-054, FR-055, NFR-009, ADR-109.
+
+- **Given** the owner is finishing guided setup and previewing a share card,
+- **When** they confirm a contribution, edit the profile, review at 1440, 768 or 375 pixels, or inspect sharing and model actions,
+- **Then** other open cards retain their state, focus order stays stable, existing fields retain required semantics and empty-field errors first appear after blur. A zero skipped count is hidden, GitHub help appears once, review values have usable width, and README controls use a consistent text size with localized punctuation. Admin feature labels and model names are readable, with the built-in model revision available in details.
+- **Verification:** Guided onboarding, model and sharing component tests and browser layout checks at all three widths.
+
+### AC-152 - Visitors can see availability and submit with the keyboard
+
+**Maps to:** FR-009, FR-047, NFR-009, ADR-109.
+
+- **Given** a visitor opens a portfolio or edits a question,
+- **When** chat availability is pending or the visitor presses a question input key,
+- **Then** the loading status is neutral, confirmed offline remains usable as before, Enter submits an eligible question, Shift+Enter inserts a newline, and composition events never submit. At 320 and 375 pixels project and appearance labels fit on one line without horizontal overflow.
+- **Verification:** `VisitorApp.test.tsx` and browser keyboard and layout checks.
+
+### AC-153 - Visitor sources and seeded questions read naturally
+
+**Maps to:** FR-044, FR-054, NFR-005, NFR-014, ADR-109.
+
+- **Given** citations to Markdown and code and a newly seeded Chinese portfolio question,
+- **When** sources are expanded or new defaults are authored,
+- **Then** Markdown excerpts remove recognized HTML markup, word-boundary emphasis and fenced diagrams from the plain-text display. Inline code, non-diagram fence content, intraword markers and non-markup placeholders retain their text. Code-file excerpts retain their source text and all citation permalinks retain their destination. Chinese seeded questions use full-width question punctuation and existing owner content remains intact.
+- **Verification:** `VisitorConversation.test.tsx`, `test_onboarding_languages.py` and the visitor build source guard.
+
 | Requirement | Acceptance criteria |
 | ----------- | ------------------- |
 | FR-018      | AC-140, AC-141      |
 | FR-022      | AC-137, AC-140, AC-141 |
-| FR-025      | AC-142, AC-144      |
+| FR-025      | AC-142, AC-144, AC-146 |
 | FR-027      | AC-142, AC-144      |
 | FR-028      | AC-136, AC-144, AC-145 |
 | FR-035      | AC-140              |
 | FR-042      | AC-140              |
-| FR-054      | AC-137–AC-139, AC-143 |
-| FR-055      | AC-137–AC-139, AC-143 |
+| FR-054      | AC-137–AC-139, AC-143, AC-147 |
+| FR-055      | AC-137–AC-139, AC-143, AC-147 |
 | NFR-001     | AC-139              |
 | NFR-003     | AC-136, AC-140, AC-141, AC-142, AC-144 |
-| NFR-009     | AC-136, AC-137, AC-141, AC-144 |
+| NFR-009     | AC-136, AC-137, AC-141, AC-144, AC-146, AC-147 |
 | NFR-014     | AC-142, AC-144      |
+| ADR-109     | AC-148–AC-153 |
+| FR-009/047  | AC-152 |
+| FR-018/022  | AC-148, AC-149, AC-151 |
+| FR-025/026/027 | AC-150 |
+| FR-025/028  | AC-151 |
+| FR-038/039  | AC-148 |
+| FR-044      | AC-153 |
+| FR-054/055  | AC-151, AC-153 |
+| NFR-003/005 | AC-148 |
+| NFR-003/009 | AC-150 |
+| NFR-009     | AC-149, AC-151, AC-152 |
+| NFR-005/014 | AC-153 |
+
+
+### AC-154 - The newest analysis attempt controls recovery
+
+**Maps to:** FR-025/033, NFR-003/009, ADR-110. Amends AC-077 and AC-111.
+
+- **Given** multiple terminal attempts for the same project, including mixed batches,
+- **When** the owner opens analysis, returns to it, retries, or clears old records,
+- **Then** only the newest attempt can apply to the guided card or offer recovery. History identifies the replacement time. Unactionable batches shorten to the completed TTL, including at startup. Confirmed cleanup dismisses entirely superseded recovery batches and preserves active batches, current attempts, and lineage checks.
+- **Verification:** Store, API, and admin view tests cover live recovery, cold reload, return, retry, startup, expiry, and owner authorization.
+
+### AC-155 - Analysis restarts preserve confirmed execution time
+
+**Maps to:** FR-033, NFR-003, ADR-110. Supplements AC-061 and AC-106.
+
+- **Given** an interrupted analysis lease,
+- **When** the process restarts,
+- **Then** only persisted work before the stop counts. Capacity waits remain excluded, real exhaustion still times out, and dispatched generation requires confirmation.
+- **Verification:** Runtime clock tests cover a nine-day delay in indexing, clock shifts, budget exhaustion, capacity wait, and generation recovery.
+
+### AC-156 - Person review validates the entire verdict envelope
+
+**Maps to:** FR-025/027, NFR-014, ADR-110. Supplements AC-142.
+
+- **Given** a flagged-card review response,
+- **When** count, field names, types, IDs, or verdict values violate the closed schema,
+- **Then** it confirms no flagged card. A valid envelope confirms exactly the cards marked `ok` in the existing single call.
+- **Verification:** Review schema and parser regression tests cover valid and malformed responses.
+
+### AC-157 - A project retry targets a single item
+
+**Maps to:** FR-033, NFR-003/009/014, ADR-110.
+
+- **Given** a batch with multiple eligible failures,
+- **When** the owner retries one project from its card,
+- **Then** only that item requeues. Replaying the accepted scoped retry during active work does not requeue it again. The diagnostics button still retries all eligible projects. Authorization, same-origin and CSRF checks apply to both.
+- **Verification:** Admin request, OpenAPI, and in-process API security and idempotency tests.
+
+| Requirement | Acceptance criteria |
+| ----------- | ------------------- |
+| FR-025/027  | AC-154, AC-156 |
+| FR-033      | AC-154, AC-155, AC-157 |
+| NFR-003/009 | AC-154, AC-155, AC-157 |
+| NFR-014     | AC-156, AC-157 |
+| ADR-110     | AC-154–AC-157 |
+
+
+### AC-158 - Live answers follow the visitor's enabled language
+
+**Maps to:** FR-013/022/043/044/054, NFR-009/014, ADR-111.
+
+- **Given** a visitor asks in a language other than the page language,
+- **When** normal chat or read-only tool selection returns an answer,
+- **Then** the answer uses the latest message's language if enabled and the page language otherwise. The backend checks the closed tag, localizes its answer copy, logs invalid or missing tags privately and includes the validated language in completion for the answer's DOM `lang`. Person checks cover all enabled languages. Approved FAQ and page-level locale behavior retain their contracts.
+- **Verification:** Provider prompt and schema, validation, SSE, and visitor DOM tests cover enabled, disabled, missing and invalid values.
+
+#### AC-158a - Grounded how-to answers use short repository names
+
+**Maps to:** FR-043, NFR-014, ADR-111.
+
+- **Given** a site with a public owner name, aliases and enabled languages,
+- **When** chat builds the answer prompt,
+- **Then** its term guidance uses the same ordered public identity and locale terms as validation. The prompt uses short repository names, omits literal owner names and aliases from project, participation and inference text, and teaches neutral setup instructions without owner namespaced commands or paths.
+- **Verification:** Prompt tests cover the shared ordered terms and exclusion of private configuration. Fixed provider outputs keep a grounded short-name step and still discard namespaced inline code and unsupported person claims.
+
+### AC-159 - Unsafe answer markup drops only its segment
+
+**Maps to:** FR-010/011/043/044, NFR-005/014, ADR-111. Supplements AC-063.
+
+- **Given** an answer with safe text and model-authored URLs, links, citation markers, or unsafe tags,
+- **When** the backend validates and the visitor renders it,
+- **Then** valid siblings and server-owned citations survive and forbidden text is absent. Bare break tags become newlines. Angle bracket placeholders stay text. React renders matching code and bold delimiters, and unmatched delimiters stay literal. Invalid citations and inference cycles still reject the entire envelope.
+- **Verification:** Mixed-segment, all-rejected, grounding-injection, log-privacy, and visitor-rendering tests, plus the visitor source guard.
+
+| Requirement | Acceptance criteria |
+| ----------- | ------------------- |
+| FR-010/011  | AC-159 |
+| FR-013/022/054 | AC-158 |
+| FR-043/044  | AC-158/159 |
+| NFR-005     | AC-159 |
+| NFR-009     | AC-158 |
+| NFR-014     | AC-158/159 |
+| ADR-111     | AC-158/159 |
+
+
+### AC-160 - Guided progress resumes from server-held data
+
+**Maps to:** FR-025/028/033, NFR-003/014, ADR-112. Supplements AC-060.
+
+- **Given** a tab closes with some guided setup data already saved on the server,
+- **When** the owner reopens setup with empty session storage,
+- **Then** setup resumes at the furthest supported step from selected models, active or retained analysis and saved public drafts. Incomplete data returns to the preceding supported step. Active work stays visible and existing public draft privacy rules apply.
+- **And** analyzing, retrying or reanalyzing one project preserves the last retained owner-started selection and shows the latest result or live state on its selected card. Starting a batch with a changed selection replaces it, even when the new selection contains one project. Older results cannot add projects to that selection.
+- **Verification:** Authenticated API and frontend reload tests cover supported stages, incomplete data, draft privacy, active and completed single-project runs, and replacement selections.
+
+### AC-161 - Reused analysis shows its origin and time
+
+**Maps to:** FR-025/033, NFR-009, ADR-112.
+
+- **Given** the worker accepts a previously validated analysis from cache,
+- **When** the owner views its diagnostics,
+- **Then** they identify reuse and show the original result time when recorded, in place of empty execution and model-attempt counters.
+- **Verification:** Cached worker result and diagnostics render tests.
+
+### AC-162 - Optional descriptions explain the impact and remaining time
+
+**Maps to:** FR-018/022, NFR-003/009, ADR-112.
+
+- **Given** preparation leaves code without descriptions,
+- **When** the completion summary appears,
+- **Then** it explains that answers remain usable, identifies the possible effect on retrieval precision, says continuation is optional and estimates remaining time from observed progress. With no measurement, it gives the first-run comparison.
+- **Verification:** Publication view tests cover timed and untimed runs and preserve existing progress copy.
+
+### AC-163 - Project retry stays at the project's status
+
+**Maps to:** FR-025/033, NFR-009, ADR-112.
+
+- **Given** a project's retry button is below the top of the analysis page,
+- **When** the owner activates it,
+- **Then** scroll is preserved and focus moves to the project's persistent status line through failure and completion.
+- **Verification:** Bilingual keyboard browser checks and project-card alert assertions.
+
+#### AC-163a - Analysis actions are available when a batch ends
+
+**Maps to:** FR-025/033, NFR-009/014, ADR-112. Supplements AC-111 and AC-154.
+
+- **Given** a batch finishes in the analysis tab,
+- **When** the owner stays in that tab,
+- **Then** project cards offer the same individual analysis actions as a reload. The normal start action checks for active work and runs a fresh preflight before submitting a new batch. Single-project work has one shared busy announcement. Setup progress names the current setup route, and old-record cleanup describes which records leave the list.
+- **Verification:** Admin view and request tests cover the terminal transition, fresh plans, idempotency, active-work guards, and copy in Traditional Chinese, Simplified Chinese, and English.
+
+### AC-164 - Localized review fields align across widths
+
+**Maps to:** FR-054/055, NFR-009, ADR-112.
+
+- **Given** the two language values for a profile field wrap differently,
+- **When** the review step displays at 1440, 768 and 375 pixels,
+- **Then** each corresponding term and value starts on the same row in both columns with no horizontal overflow.
+- **Verification:** Browser row-position and overflow checks at each width.
+
+### AC-165 - A repeated temporary failure offers a different way to ask
+
+**Maps to:** FR-022/044/047, NFR-009, ADR-112.
+
+- **Given** the same question receives consecutive temporary no-matches in a conversation,
+- **When** the second one is shown,
+- **Then** one hint suggests different wording and offers up to three existing site questions. The first result retains its existing behavior and a different question starts a new sequence.
+- **Verification:** Visitor conversation tests cover matching, unrelated and repeated questions.
+
+| Requirement | Acceptance criteria |
+| ----------- | ------------------- |
+| FR-018/022 | AC-162, AC-165 |
+| FR-025/028/033 | AC-160, AC-161, AC-163 |
+| FR-044/047 | AC-165 |
+| FR-054/055 | AC-164 |
+| NFR-003/014 | AC-160, AC-162 |
+| NFR-009 | AC-161–AC-165 |
+| ADR-112 | AC-160–AC-165 |
+
+### AC-166 - Responses extensions preserve the validated assistant answer
+
+**Maps to:** FR-013/043/047, NFR-005, ADR-113.
+
+- **Given** a Responses stream or final output includes an unknown non-tool item,
+- **Then** its content supplies no answer, summary, or activity. Delivery requires a completed assistant message with a string ID and output text. An unknown non-tool item alone fails. Tool items are governed by AC-170. Explicit error, failed and refusal events, invalid message IDs and unregistered text deltas still fail.
+- **Verification:** Responses parser and final-output contract tests.
+
+### AC-167 - Only empty Responses visitor streams can be replayed
+
+**Maps to:** FR-013/047, NFR-005/014, ADR-113.
+
+- **Given** the selected Responses stream ends with no terminal payload or output item, with or without `[DONE]`,
+- **Then** it maps to `UNAVAILABLE` and can retry once inside the existing default attempt and deadline budget. One successful retry yields one validated visitor answer and one admission. Usage and cost reflect the reported tokens. Exhausted attempts yield the existing terminal SSE error and no answer tokens.
+- **Verification:** Runtime deadline and visitor-gateway integration tests, plus a structure-only before/after comparison on the configured relay.
+
+### AC-168 - Responses failure kinds stay private and closed
+
+**Maps to:** NFR-012, ADR-095/113.
+
+- **Given** an empty stream or a response with an unknown non-tool item and no completed assistant message,
+- **Then** `chat.stream.error` uses the corresponding fixed failure kind. Logs and public SSE exclude model item values and the public SSE envelope retains its existing fields and codes.
+- **Verification:** Logging contract cases and privacy canaries through the stream boundary.
+
+### AC-169 - Responses requests disable hosted and native tools
+
+**Maps to:** FR-013/043/047, NFR-012, ADR-102/114.
+
+- **Given** any caller uses the Responses adapter in streaming or buffered mode,
+- **Then** the request sends `"tool_choice": "none"`. The existing application-managed index actions remain limited to ADR-102.
+- **Verification:** Request contract tests for both modes and a structure-only relay probe.
+
+### AC-170 - Responses tool-call items stop delivery
+
+**Maps to:** FR-013/043/047, NFR-005/012/014, ADR-114.
+
+- **Given** a Responses output item has a type ending in `_call` or a type of `mcp_list_tools` or `mcp_approval_request`,
+- **Then** the stream fails immediately on an added tool item. The final-output parser rejects tool items even alongside a completed assistant message. RepoNPC executes no tool. The tool item supplies no answer, summary or activity. The adapter returns `INVALID_RESPONSE` without retry. A blocked visitor answer produces one `REQUEST_FAILED`, no answer text and one admission.
+- **Verification:** Streaming and buffered parser tests and visitor SSE/admission integration coverage.
+
+### AC-171 - The Responses tool block projects only a fixed diagnostic
+
+**Maps to:** NFR-012, ADR-095/114.
+
+- **Given** a Responses call is blocked for a tool item,
+- **Then** the private `chat.stream.error.failure_kind` uses `tool_call_blocked` from the closed set. The log and public SSE exclude tool content, including queries, arguments and results. The private kind stays outside the visitor envelope.
+- **Verification:** Exact logging vocabulary checks and privacy canaries through the visitor boundary.
+
+### AC-172 - Include text paths independent of extension
+
+- **Given** a repository using the default include rule
+- **When** guided analysis or a new index collects eligible source
+- **Then** root and nested text files are candidates regardless of extension or parser support, subject to configured exclusions and budgets.
+
+### AC-173 - Upgrade only the previous guided include default
+
+- **Given** a local draft with the previous guided include patterns in any normalized order
+- **When** the owner saves it or starts local publication
+- **Then** that set becomes the open default. A custom include retains the same patterns and order. The update uses existing draft storage and revision checks.
+
+### AC-174 - Mandatory safeguards apply to newly eligible text
+
+- **Given** an open include rule
+- **When** paths match owner exclusions or mandatory categories, including common credential files and Terraform data, or bodies are binary, undecodable or match the secret detector
+- **Then** those sources stay out of the index and analysis. Configured size ceilings still apply.
+
+### AC-175 - Selection uses a validated scope in every site language
+
+- **Given** read-only selection is enabled
+- **When** the model returns any selection action
+- **Then** scope is required and exactly one of project, implementation or unrelated. Missing or unknown scope follows the existing invalid-action path. The shared policy classifies meaning across languages, gives uncertain cases the project scope, and uses no trigger-word rules.
+
+### AC-176 - A non-project action ends visitor selection immediately
+
+- **Given** a valid implementation or unrelated action in any selection round
+- **When** the visitor request reaches that action
+- **Then** no further tool or answer generation runs. The reply uses fixed text in the selected enabled answer language and includes project GitHub links from the active index when in scope, plus safe site suggestions when available. The turn shows the localized scope-decline status in AC-117. A project action uses the normal evidence flow.
+
+### AC-177 - Scope declines preserve admission, private usage and FAQ coverage
+
+- **Given** a visitor request is declined by scope
+- **When** the request completes
+- **Then** normal admission has counted it once, and the ledger reflects only provider-reported usage from calls made. The single private scope log contains only the closed scope beyond the event envelope. No visitor decline enters the FAQ or owner coverage grid.
+
+### AC-178 - Answer-step scope guidance applies regardless of tool setting
+
+- **Given** an answer call is made with tools enabled or disabled
+- **When** the current chat prompt is built
+- **Then** it directs design- and module-level explanations, permits identifiers and short commands, and prohibits reproducing or writing code. Disabling tools adds no classification pass.
