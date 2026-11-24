@@ -13,7 +13,7 @@ import pytest
 
 from reponpc.admin.batch_resolver import GitHubRateLimiter
 from reponpc.indexing.exclusions import SourceEntryKind
-from reponpc.indexing.github import GitHubSourceResolver, SourceResolutionError
+from reponpc.indexing.github import GitHubSourceResolver, SourceResolutionError, _last_page
 
 SHA = "b" * 40
 BLOB_SHA = "c" * 40
@@ -58,23 +58,27 @@ def _linked_commit(sha: str, month: str, login: str = "octocat") -> dict[str, ob
 
 
 @pytest.mark.parametrize("slug", ["team/demo", "fork-owner/demo-fork"])
-def test_participation_uses_pinned_sha_and_last_page_without_counts(monkeypatch, slug: str) -> None:
+@pytest.mark.parametrize("numeric_path, page", [(False, 12), (True, 47)])
+def test_participation_uses_pinned_sha_and_last_page_without_counts(
+    monkeypatch, slug: str, numeric_path: bool, page: int
+) -> None:
     paths: list[str] = []
     latest = _linked_commit("c" * 40, "2026-08")
     earliest = _linked_commit("d" * 40, "2024-02")
 
     def fetch_latest(_self, path: str, **_kwargs):
         paths.append(path)
-        return [latest], {
-            "Link": (
-                f"<https://api.github.com/repos/{slug}/commits?"
-                f'author=octocat&sha={SHA}&per_page=1&page=12>; rel="last"'
-            )
-        }
+        repository_path = "/repositories/1413275953" if numeric_path else f"/repos/{slug}"
+        url = f"https://api.github.com{repository_path}/commits?author=octocat&sha={SHA}&per_page=1"
+        link = f'<{url}&page={page}>; rel="last"'
+        if numeric_path:
+            link = f'<{url}&page=2>; rel="next", {link}'
+        assert _last_page(link, "https://api.github.com", path) == page
+        return [latest], {"Link": link}
 
     def fetch_other(_self, path: str, **_kwargs):
         paths.append(path)
-        if path.endswith("&page=12"):
+        if path.endswith(f"&page={page}"):
             return [earliest]
         return [{"login": "octocat"}, {"login": "teammate"}]
 
@@ -87,10 +91,12 @@ def test_participation_uses_pinned_sha_and_last_page_without_counts(monkeypatch,
     assert fact.has_visible_commits is True
     assert fact.first_commit is not None and fact.first_commit.month == "2024-02"
     assert fact.last_commit is not None and fact.last_commit.month == "2026-08"
+    assert fact.first_commit.sha == earliest["sha"]
+    assert fact.last_commit.sha == latest["sha"]
     assert fact.other_contributors_visible is True
     assert paths == [
         f"/repos/{slug}/commits?author=octocat&sha={SHA}&per_page=1",
-        f"/repos/{slug}/commits?author=octocat&sha={SHA}&per_page=1&page=12",
+        f"/repos/{slug}/commits?author=octocat&sha={SHA}&per_page=1&page={page}",
         f"/repos/{slug}/contributors?per_page=2",
     ]
 
@@ -141,6 +147,28 @@ def test_participation_rejects_untrusted_pagination_link(monkeypatch) -> None:
     )
     assert fact.has_visible_commits is None
     assert fact.first_commit is fact.last_commit is None
+
+
+@pytest.mark.parametrize(
+    ("origin", "path", "page_and_suffix"),
+    [
+        ("https://untrusted.example", "/repositories/1413275953/commits", "47"),
+        ("http://api.github.com", "/repositories/1413275953/commits", "47"),
+        ("https://api.github.com", "/repositories/1413275953/commits", "47&extra=1"),
+        ("https://api.github.com", "/repositories/1413275953/commits", "47&extra="),
+        ("https://api.github.com", "/repositories/not-a-number/commits", "47"),
+        ("https://api.github.com", "/repositories/1413275953/contributors", "47"),
+        ("https://api.github.com", "/repositories/1413275953/commits", "47#fragment"),
+        ("https://api.github.com", "/repositories/1413275953/commits", "0"),
+        ("https://api.github.com", "/repositories/1413275953/commits", "1000001"),
+    ],
+)
+def test_last_page_rejects_invalid_numeric_links(origin, path, page_and_suffix) -> None:
+    query = f"author=octocat&sha={SHA}&per_page=1"
+    link = f'<{origin}{path}?{query}&page={page_and_suffix}>; rel="last"'
+    with pytest.raises(SourceResolutionError) as error:
+        _last_page(link, "https://api.github.com", f"/repos/octocat/demo/commits?{query}")
+    assert error.value.code == "github_response_invalid"
 
 
 def test_participation_without_calculable_last_page_is_unavailable(monkeypatch) -> None:

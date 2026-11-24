@@ -6,6 +6,7 @@ import json
 import threading
 import time
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -27,15 +28,23 @@ from tests.security.test_admin_assets import ORIGIN, _login, local_admin_applica
 
 
 @pytest.mark.parametrize(
-    "status,code", [(409, "GITHUB_ERROR"), (404, "NOT_FOUND"), (500, "GITHUB_ERROR")]
+    "status,code,retry_after",
+    [
+        (409, "GITHUB_ERROR", None),
+        (404, "NOT_FOUND", None),
+        (500, "GITHUB_ERROR", None),
+        (403, "GITHUB_RATE_LIMITED", 120),
+        (429, "GITHUB_RATE_LIMITED", 90),
+    ],
 )
-def test_commit_lookup_failure_reaches_job_and_status_without_retry(
-    tmp_path: Path, status: int, code: str, monkeypatch: pytest.MonkeyPatch
+def test_commit_lookup_failure_reaches_job_and_status_without_automatic_retry(
+    tmp_path: Path, status: int, code: str, retry_after: int | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     database, providers, manager, registry, _, transition = _system(tmp_path)
     profile = registry.probe(registry.create(_profile(providers["a"])).profile_id)
     calls: list[str] = []
     phases: dict[str, float] = {}
+    now = datetime(2026, 11, 23, tzinfo=UTC)
 
     class GitHubTransport:
         def request(self, *, method, url, headers, body):
@@ -43,7 +52,15 @@ def test_commit_lookup_failure_reaches_job_and_status_without_retry(
             calls.append(url)
             if "/commits/" in url:
                 phases["commit_response"] = time.monotonic()
-                return GitHubHttpResponse(status, b"{}", {})
+                response_headers = {}
+                if status == 403 and retry_after is not None:
+                    response_headers = {
+                        "X-RateLimit-Remaining": "0",
+                        "X-RateLimit-Reset": str(int(now.timestamp()) + retry_after),
+                    }
+                elif retry_after is not None:
+                    response_headers = {"Retry-After": str(retry_after)}
+                return GitHubHttpResponse(status, b"{}", response_headers)
             return GitHubHttpResponse(
                 200,
                 json.dumps(
@@ -57,7 +74,9 @@ def test_commit_lookup_failure_reaches_job_and_status_without_retry(
             pytest.fail("An unsuccessful commit lookup must not fetch an archive")
 
     resolver = LocalArchiveResolver(
-        GitHubRESTMetadataResolver(transport=GitHubTransport(), limiter=GitHubRateLimiter()),
+        GitHubRESTMetadataResolver(
+            transport=GitHubTransport(), limiter=GitHubRateLimiter(now=lambda: now)
+        ),
         ArchiveSource(),
         BatchStageGates(BatchCapacity(1, 1, 1, 1, 1)),
     )
@@ -72,6 +91,7 @@ def test_commit_lookup_failure_reaches_job_and_status_without_retry(
         manager=manager,
         builder=lambda *_args: pytest.fail("LocalPublication supplies its own builder"),
         provider_transition=transition,
+        now=lambda: now,
     )
     publication = LocalPublication(
         store=store,
@@ -117,7 +137,13 @@ def test_commit_lookup_failure_reaches_job_and_status_without_retry(
             assert response.status_code == 200
             assert response.json()["state"] == "failed"
             assert response.json()["error_code"] == code
-            assert response.json()["retry_at"] is None
+            if retry_after is None:
+                assert response.json()["retry_at"] is None
+            else:
+                assert (
+                    response.json()["retry_at"]
+                    == (now + timedelta(seconds=retry_after)).isoformat()
+                )
             assert response.headers["cache-control"] == "no-store"
             assert len(calls) == 2
             assert sum("/commits/" in url for url in calls) == 1

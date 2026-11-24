@@ -8,8 +8,9 @@ import json
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
+from io import BytesIO
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, urlsplit
@@ -22,6 +23,11 @@ from reponpc.admin.batch_resolver import (
 )
 from reponpc.domain.evidence import COMMIT_RE
 from reponpc.indexing.exclusions import SourceEntryKind
+from reponpc.indexing.github_publish_cache import (
+    GitHubPublishCache,
+    GitHubPublishCacheMiss,
+    github_publish_cache_key,
+)
 from reponpc.indexing.sources import (
     ParticipationCommit,
     RepositoryBlob,
@@ -83,6 +89,7 @@ class GitHubSourceResolver:
     max_response_bytes: int = 8 * 1024 * 1024
     metadata_observer: Callable[[PublicRepositoryMetadata], None] | None = None
     rate_limiter: GitHubRateLimiter | None = None
+    participation_cache: GitHubPublishCache | None = None
 
     def __post_init__(self) -> None:
         parsed = urlsplit(self.api_base_url)
@@ -259,40 +266,9 @@ class GitHubSourceResolver:
         if not COMMIT_RE.fullmatch(pinned_sha):
             raise SourceResolutionError("github_commit_invalid")
         base = f"/repos/{quote(owner, safe='')}/{quote(repository, safe='')}"
-        commit_path = f"{base}/commits?author={quote(login, safe='')}&sha={pinned_sha}&per_page=1"
-        has_visible: bool | None = None
-        first: ParticipationCommit | None = None
-        last: ParticipationCommit | None = None
-        try:
-            latest_payload, headers = self._request_json_with_headers(
-                commit_path, cancel_requested=cancel_requested, deadline=deadline
-            )
-            if not isinstance(latest_payload, list) or len(latest_payload) > 1:
-                raise SourceResolutionError("github_response_invalid")
-            if not latest_payload:
-                has_visible = False
-            else:
-                last = _participation_commit(latest_payload[0], login)
-                link = next(
-                    (value for key, value in headers.items() if key.casefold() == "link"), None
-                )
-                page = _last_page(link, self.api_base_url, commit_path)
-                if page == 1:
-                    first = last
-                else:
-                    earliest = self._request_json(
-                        f"{commit_path}&page={page}",
-                        cancel_requested=cancel_requested,
-                        deadline=deadline,
-                    )
-                    if not isinstance(earliest, list) or len(earliest) != 1:
-                        raise SourceResolutionError("github_response_invalid")
-                    first = _participation_commit(earliest[0], login)
-                has_visible = True
-        except SourceResolutionError as exc:
-            if exc.code == "github_cancelled":
-                raise
-            first = last = None
+        commits = self._participation_commits(
+            base, pinned_sha, login, cancel_requested=cancel_requested, deadline=deadline
+        )
 
         other_contributors: bool | None = None
         try:
@@ -314,11 +290,69 @@ class GitHubSourceResolver:
             pass
         return RepositoryParticipation(
             is_repository_owner=owner.casefold() == login.casefold(),
-            has_visible_commits=has_visible,
-            first_commit=first,
-            last_commit=last,
+            has_visible_commits=bool(commits) if commits is not None else None,
+            first_commit=commits[0] if commits else None,
+            last_commit=commits[-1] if commits else None,
             other_contributors_visible=other_contributors,
         )
+
+    def _participation_commits(
+        self,
+        base: str,
+        pinned_sha: str,
+        login: str,
+        *,
+        cancel_requested: Callable[[], bool] | None,
+        deadline: float | None,
+    ) -> tuple[ParticipationCommit, ...] | None:
+        cache = self.participation_cache
+        key = github_publish_cache_key(
+            "participation-v1",
+            self.api_base_url.rstrip("/"),
+            base.casefold(),
+            pinned_sha,
+            login.casefold(),
+        )
+        if cache is not None:
+            try:
+                cached = json.loads(b"".join(cache.chunks(key, max_bytes=1024)))
+                if isinstance(cached, list) and len(cached) in {0, 2}:
+                    return tuple(ParticipationCommit(**item) for item in cached)
+            except GitHubPublishCacheMiss, ValueError, TypeError:
+                pass
+        commit_path = f"{base}/commits?author={quote(login, safe='')}&sha={pinned_sha}&per_page=1"
+        commits: tuple[ParticipationCommit, ...] = ()
+        try:
+            latest, headers = self._request_json_with_headers(
+                commit_path, cancel_requested=cancel_requested, deadline=deadline
+            )
+            if not isinstance(latest, list) or len(latest) > 1:
+                raise SourceResolutionError("github_response_invalid")
+            if latest:
+                last = _participation_commit(latest[0], login)
+                first = last
+                link = next(
+                    (value for key, value in headers.items() if key.casefold() == "link"), None
+                )
+                page = _last_page(link, self.api_base_url, commit_path)
+                if page > 1:
+                    earliest = self._request_json(
+                        f"{commit_path}&page={page}",
+                        cancel_requested=cancel_requested,
+                        deadline=deadline,
+                    )
+                    if not isinstance(earliest, list) or len(earliest) != 1:
+                        raise SourceResolutionError("github_response_invalid")
+                    first = _participation_commit(earliest[0], login)
+                commits = (first, last)
+        except SourceResolutionError as exc:
+            if exc.code == "github_cancelled":
+                raise
+            return None
+        if cache is not None:
+            payload = json.dumps([asdict(commit) for commit in commits]).encode()
+            cache.store(key, BytesIO(payload), size=len(payload))
+        return commits
 
     def _tree_entry_to_blob(
         self,
@@ -660,19 +694,24 @@ def _last_page(link: str | None, api_base_url: str, request_path: str) -> int:
     if not link:
         return 1
     expected = urlsplit(api_base_url.rstrip("/") + request_path)
-    expected_query = parse_qs(expected.query, strict_parsing=True)
+    expected_query = parse_qs(expected.query, keep_blank_values=True, strict_parsing=True)
+    repo_path = re.fullmatch(r"/repos/[^/]+/[^/]+(/.+)", expected.path)
     for part in link.split(","):
         match = re.fullmatch(r'<([^<>]+)>;\s*rel="last"', part.strip())
         if match is None:
             continue
         candidate = urlsplit(match.group(1))
+        # GitHub may use the numeric repository path. Callers rebuild the request URL.
+        numeric_path = repo_path is not None and re.fullmatch(
+            r"/repositories/[0-9]+" + re.escape(repo_path[1]), candidate.path
+        )
         try:
-            query = parse_qs(candidate.query, strict_parsing=True)
+            query = parse_qs(candidate.query, keep_blank_values=True, strict_parsing=True)
             page_values = query.pop("page")
             if (
                 candidate.scheme != expected.scheme
                 or candidate.netloc != expected.netloc
-                or candidate.path != expected.path
+                or (candidate.path != expected.path and not numeric_path)
                 or candidate.fragment
                 or query != expected_query
                 or len(page_values) != 1

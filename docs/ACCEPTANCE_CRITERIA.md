@@ -788,7 +788,7 @@ Version 0.2.5 extends AC-055/056/057/060 with ADR-032's connection-rebinding cor
 - **Given** owner-owned, organization-owned and forked repositories; repositories with and without the owner's visible commits and other contributors; and GitHub API failures and rate limits,
 - **When** the index is built at the pinned SHA,
 - **Then** `PARTICIPATION` evidence records `is_repository_owner`, the first and last visible commit month with commit permalinks, `has_visible_commits` and `other_contributors_visible`; no commit, line or contribution count is shown to visitors; a failed lookup is recorded as unavailable and never rendered as zero or "no contribution".
-- **Verification:** GitHub fixture tests for commit `author=` filtering with Link `rel="last"`, `contributors?per_page=2`, an organization repository, and injected 403/5xx responses.
+- **Verification:** GitHub fixture tests for commit `author=` filtering with Link `rel="last"` using either the named or numeric repository path, rejection of invalid pagination URLs, `contributors?per_page=2`, an organization repository, and injected 403/5xx responses.
 
 ### AC-067 - Only approved FAQ entries are served, and coverage never blocks publication
 
@@ -2177,3 +2177,27 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Given** an answer call is made with tools enabled or disabled
 - **When** the current chat prompt is built
 - **Then** it directs design- and module-level explanations, permits identifiers and short commands, and prohibits reproducing or writing code. Disabling tools adds no classification pass.
+
+### AC-179 - Local republishing reuses verified GitHub archives
+
+**Maps to:** FR-035/042, NFR-003/012
+
+- **Given** an eligible public GitHub repository and a previously downloaded archive in the runtime cache
+- **When** the owner republishes that repository
+- **Then** public repository metadata and the current ref are fetched again. An unchanged SHA skips the archive request and redirect. Missing entries, checksum mismatches and changed SHAs fetch the archive normally. Cached and new archive streams undergo the same limits, path and entry checks and source policy. Older entries are evicted to maintain the 512 MiB total cache cap.
+
+### AC-180 - Local republishing scopes cached commit participation to one account
+
+**Maps to:** FR-045, AC-066
+
+- **Given** a successful author-filtered lookup at a full commit SHA
+- **When** an eligible repository is republished for the same account at that SHA
+- **Then** the first and last commit evidence is reused, including when the original lookup used a numeric repository path in `Link`. A changed account or SHA requires a fresh lookup. Failed lookups stay unavailable and are eligible for a later read. The unpinned contributors lookup remains fresh. With both the archive and author-filtered lookup available in cache, each repository requires exactly three REST requests (repository metadata, current commit and contributors) and zero codeload requests.
+
+### AC-181 - GitHub quota retry timing reaches the local publish page
+
+**Maps to:** FR-040/042, NFR-012/014, AC-035/057/060
+
+- **Given** GitHub rate admission fails local preparation with a known retry time
+- **When** the owner reads the failed publication status
+- **Then** the status supplies the existing sanitized UTC `retry_at`, and the page shows an equivalent positive wait in zh-TW, zh-CN, en and es. For an unknown or elapsed time, the page shows the rate message without a wait.

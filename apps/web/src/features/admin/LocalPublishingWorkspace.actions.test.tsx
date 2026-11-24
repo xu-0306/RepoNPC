@@ -920,7 +920,7 @@ it("maps a native network failure without showing the exception", async () => {
   expect(view.button("Save local draft").props["aria-disabled"]).toBe(false);
 });
 
-it.each(["zh-TW", "en"] as const)(
+it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
   "shows stored GitHub retry waits only while retry_at is in the future in %s",
   (locale) => {
     const now = vi
@@ -956,19 +956,25 @@ it.each(["zh-TW", "en"] as const)(
             ),
           )
           .join("");
-        expect(text).toContain(
-          locale === "zh-TW"
-            ? "為了避免被 GitHub 擋下"
-            : "RepoNPC paused work that needs new data",
-        );
+        const labels = {
+          "zh-TW": "為了避免被 GitHub 擋下",
+          "zh-CN": "为了避免被 GitHub 挡下",
+          en: "RepoNPC paused work that needs new data",
+          es: "RepoNPC pausó las tareas que necesitan datos nuevos",
+        };
+        const waits = {
+          "zh-TW": "請在約 2 分 0 秒 後再試。",
+          "zh-CN": "请在约 2 分 0 秒 后再试。",
+          en: "Try again in about 2m 0s.",
+          es: "Inténtalo de nuevo en unos 2m 0s.",
+        };
+        expect(text).toContain(labels[locale]);
         if (retryAt === "2026-10-20T00:02:00Z") {
-          expect(text).toContain(
-            locale === "zh-TW"
-              ? "請在約 2 分 0 秒 後再試。"
-              : "Try again in about 2m 0s.",
-          );
+          expect(text).toContain(waits[locale]);
         } else {
-          expect(text).not.toMatch(/請在約|Try again in about/);
+          expect(text).not.toMatch(
+            /請在約|请在约|Try again in about|Inténtalo de nuevo en unos/,
+          );
         }
         expect(text).not.toMatch(/維護|Maintenance|重新測試|retest/);
         expect(text).not.toContain("private-upstream-exception-canary");

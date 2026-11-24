@@ -14,6 +14,13 @@ export function githubRateLimitMessage(
   locale: Locale,
   retryAfterSeconds?: number,
 ): string {
+  if (locale === "es") {
+    const label =
+      "RepoNPC pausó las tareas que necesitan datos nuevos para evitar un bloqueo de GitHub.";
+    return retryAfterSeconds !== undefined && retryAfterSeconds > 0
+      ? `${label} Inténtalo de nuevo en unos ${formatDuration(retryAfterSeconds, locale)}.`
+      : label;
+  }
   const label = githubRateLimitLabel(locale);
   return retryAfterSeconds !== undefined && retryAfterSeconds > 0
     ? `${label}${copyFor(locale, "；", ". ")}${retryAfter(retryAfterSeconds, locale)}`

@@ -49,6 +49,7 @@ from reponpc.bundles.manager import BundleManager
 from reponpc.config.models import parse_public_config_bytes
 from reponpc.indexing.build_files import BuildFileError, replace_or_unlink
 from reponpc.indexing.github import GitHubSourceResolver
+from reponpc.indexing.github_publish_cache import GitHubPublishCache
 from reponpc.indexing.passage_cache import PassageVectorCache
 from reponpc.indexing.passage_descriptions import (
     ActivitySink,
@@ -140,8 +141,11 @@ class LocalArchiveResolver:
         metadata: GitHubRESTMetadataResolver,
         source: GitHubArchiveSource,
         gates: BatchStageGates,
+        *,
+        cache: GitHubPublishCache | None = None,
     ) -> None:
         self.metadata, self.source, self.gates = metadata, source, gates
+        self.cache = cache
 
     def resolve(
         self,
@@ -164,7 +168,10 @@ class LocalArchiveResolver:
         with self.gates.archive_staging():
             _raise_if_stopped(cancelled, expires, time.monotonic)
             return self.source.fetch(
-                repository=result.repositories[0], cancel_requested=cancelled, deadline=expires
+                repository=result.repositories[0],
+                cache=self.cache,
+                cancel_requested=cancelled,
+                deadline=expires,
             )
 
 

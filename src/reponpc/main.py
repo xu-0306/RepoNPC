@@ -94,6 +94,7 @@ from reponpc.config.environment import (
 from reponpc.config.private_files import is_owner_only, restrict_owner_only
 from reponpc.i18n.catalog import translate
 from reponpc.indexing.github import GitHubSourceResolver
+from reponpc.indexing.github_publish_cache import GitHubPublishCache
 from reponpc.indexing.passage_descriptions import PassageDescriptionGenerator
 from reponpc.indexing.sources import EmbeddingIdentity, EmbeddingProvider
 from reponpc.observability.logging import (
@@ -1670,8 +1671,11 @@ def _configure_local_publication(settings: EnvironmentSettings) -> None:
 
         return transition
 
+    publication_cache = GitHubPublishCache(settings.data_dir / "github-publish-cache")
     github_sources = GitHubSourceResolver(
-        api_base_url=settings.github_api_url, rate_limiter=app.state.github_rate_limiter
+        api_base_url=settings.github_api_url,
+        rate_limiter=app.state.github_rate_limiter,
+        participation_cache=publication_cache,
     )
     publication = LocalPublication(
         store=store,
@@ -1695,6 +1699,7 @@ def _configure_local_publication(settings: EnvironmentSettings) -> None:
             ),
             app.state.local_archive_source,
             app.state.local_stage_gates,
+            cache=publication_cache,
         ),
     )
     app.state.local_publication = publication

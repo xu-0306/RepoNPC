@@ -19,10 +19,12 @@ import threading
 import time
 import zipfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Final, Protocol
 from urllib.error import HTTPError, URLError
@@ -30,6 +32,11 @@ from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from reponpc.indexing.exclusions import SourceEntryKind
+from reponpc.indexing.github_publish_cache import (
+    GitHubPublishCache,
+    GitHubPublishCacheMiss,
+    github_publish_cache_key,
+)
 from reponpc.indexing.sources import (
     RepositoryBlob,
     optional_repository_count,
@@ -865,8 +872,8 @@ class GitHubArchiveSource:
 
     The archive staging directory is owned by this object and is deleted in a
     ``finally`` block once regular-file bytes have been bounded and copied into
-    immutable in-memory source objects.  Callers never receive an archive path
-    and cannot reuse an unvalidated archive between items.
+    immutable in-memory source objects. Local publication may restage a
+    checksummed cached archive through the same validation and extraction.
     """
 
     def __init__(
@@ -886,6 +893,7 @@ class GitHubArchiveSource:
         self,
         *,
         repository: ResolvedRepository,
+        cache: GitHubPublishCache | None = None,
         cancel_requested: Callable[[], bool] | None = None,
         deadline: float | None = None,
         monotonic: Callable[[], float] = time.monotonic,
@@ -893,18 +901,30 @@ class GitHubArchiveSource:
         """Fetch exactly ``repository.commit_sha`` and return safe source blobs."""
 
         _validate_exact_archive_url(repository.archive_url, repository=repository)
-        staged = stage_archive_stream(
-            self._transport.stream(
-                archive_url=repository.archive_url,
-                repository=repository,
-                limiter=self._limiter,
-            ),
+        stage = partial(
+            stage_archive_stream,
             staging_root=self._staging_root,
             limits=self._limits,
             cancel_requested=cancel_requested,
             deadline=deadline,
             monotonic=monotonic,
         )
+        cache_key = github_publish_cache_key(
+            "archive-v1", repository.slug.casefold(), repository.node_id, repository.commit_sha
+        )
+        staged = None
+        if cache is not None:
+            with suppress(GitHubPublishCacheMiss):
+                staged = stage(cache.chunks(cache_key, max_bytes=self._limits.max_compressed_bytes))
+        downloaded = staged is None
+        if staged is None:
+            staged = stage(
+                self._transport.stream(
+                    archive_url=repository.archive_url,
+                    repository=repository,
+                    limiter=self._limiter,
+                )
+            )
         try:
             inspection = inspect_archive(
                 staged.archive_path,
@@ -924,6 +944,17 @@ class GitHubArchiveSource:
                 deadline=deadline,
                 monotonic=monotonic,
             )
+            if downloaded and cache is not None:
+                check_stopped = partial(
+                    _check_stream_cancellation,
+                    cancel_requested=cancel_requested,
+                    deadline=deadline,
+                    monotonic=monotonic,
+                )
+                with suppress(OSError), staged.archive_path.open("rb") as source:
+                    cache.store(
+                        cache_key, source, size=staged.compressed_bytes, check_stopped=check_stopped
+                    )
             return IndexedRepository(
                 slug=repository.slug,
                 commit_sha=repository.commit_sha,
