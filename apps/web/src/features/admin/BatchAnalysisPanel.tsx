@@ -148,6 +148,7 @@ export interface BatchProgressState {
   attentionItems: number;
   cancelledItems: number;
   elapsedSeconds: number;
+  reportedAt: number;
   overdue?: boolean;
   estimatedRemaining: BatchDurationEstimate | null;
   effectiveConcurrency: number | null;
@@ -304,25 +305,25 @@ type Copy = {
 
 const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
   "zh-TW": {
-    eyebrow: "受控批次作業",
+    eyebrow: "專案分析",
     title: "批次分析",
     description:
-      "伺服器會依照容量與 GitHub 限制處理已確認的公開專案；進度不會揭露憑證、請求內容或來源資料。",
+      "只會分析你已確認的公開專案，並遵守 GitHub 和系統的使用上限。進度不會顯示登入資料、金鑰、送去分析的內容或專案檔案。",
     preflightHeading: "分析前檢查",
-    preflightIdle: "確認專案選擇後，即可建立分析前檢查。",
+    preflightIdle: "確認選好的專案後，就能進行分析前檢查。",
     preflightLoading:
-      "正在檢查匿名 GitHub REST 配額、快取、容量與分析用的模型狀態。",
-    preflightReady: "分析前檢查已完成，可以建立批次。",
+      "正在確認 GitHub 目前可用的次數、哪些結果可沿用、一次能分析幾個專案，以及模型是否就緒。",
+    preflightReady: "檢查完成，可以開始批次分析。",
     preflightForBatch: "這份檢查供目前批次使用。開始下一批時會自動重新檢查。",
     preflightExpired: "上次檢查已過期。按「開始批次分析」時會重新檢查。",
-    preflightBlocked: "分析前檢查已封鎖；請先處理下列項目。",
-    preflightFailed: "分析前檢查未完成。請重新檢查後再建立批次。",
+    preflightBlocked: "目前無法開始分析。請先處理下列問題。",
+    preflightFailed: "分析前檢查未完成。請重新檢查。",
     repositories: "已選專案",
-    cachePrediction: "預測快取命中",
+    cachePrediction: "預計可以沿用上次結果的專案數",
     rateBudget: "GitHub 配額",
     provider: "分析用的模型",
     concurrency: "同時分析的專案數",
-    maxGenerationAttempts: "每個專案最多嘗試次數",
+    maxGenerationAttempts: "每個專案最多可請模型產生分析的次數",
     estimate: "預估時間",
     noEstimate: "目前無法提供預估時間",
     notReported: "伺服器尚未回報",
@@ -347,7 +348,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     providerReady: "已就緒",
     providerUnavailable: "尚未就緒",
     batchHeading: "批次進度",
-    noBatch: "尚未建立分析批次。建立後，這裡會顯示可回復的伺服器端進度。",
+    noBatch: "還沒開始批次分析。開始後，就能在這裡查看進度。",
     recoveryHeading: "可恢復的最近批次",
     recoveryDescription:
       "這是最近七天內仍有可重試或重新分析項目的批次。你可以繼續處理，或將它從維護清單中移除。",
@@ -362,13 +363,13 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         idle: "批次開始後會連接即時進度。",
         connecting: "正在連接即時進度。",
         connected: "即時進度已連接。",
-        disconnected: "即時進度已中斷；畫面會以最新快照繼續顯示。",
+        disconnected: "即時進度已中斷。畫面仍顯示上次收到的進度。",
         complete: "分析已結束；畫面顯示最終結果。",
-        error: "即時進度暫時無法使用；畫面會以最新快照繼續顯示。",
+        error: "暫時收不到即時進度。畫面仍顯示上次收到的進度。",
         reconnecting: "",
       }[state.connection];
     },
-    progress: "彙總進度",
+    progress: "整體進度",
     progressSummary: (progress) =>
       `已處理 ${progress.processedItems}/${progress.totalItems}；成功 ${progress.successfulItems}；進行中 ${progress.activeItems}；失敗 ${progress.failedItems}；待確認 ${progress.attentionItems}；已取消 ${progress.cancelledItems}。`,
     progressAnnouncement: (announcement) =>
@@ -385,9 +386,9 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     active: "進行中",
     repositoryHeading: "各專案的進度",
     stage: "階段",
-    activeTime: "有效執行時間",
-    executionBudget: "安全上限",
-    generationAttempts: "模型嘗試次數",
+    activeTime: "已用分析時間",
+    executionBudget: "分析時間上限",
+    generationAttempts: "已請模型產生分析的次數",
     actionHeading: "批次操作",
     pause: "暫停批次",
     resume: "繼續批次",
@@ -395,7 +396,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     retry: "重試所有可重試的專案",
     reanalyze: "重新分析此專案",
     reanalyzeCurrent: "使用目前模型重新分析",
-    retryPreflight: "重新執行分析前檢查",
+    retryPreflight: "重新檢查",
     pauseUnavailable: "只有執行中的批次可以暫停。",
     resumeUnavailable: "只有已暫停的批次可以繼續。",
     cancelUnavailable: "只有佇列中、執行中或已暫停的批次可以取消。",
@@ -404,10 +405,10 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     preflightUpdating: "正在處理分析，請稍候。",
     reanalyzeUnavailable: (blocker) =>
       blocker === "SUCCESSOR_EXISTS"
-        ? "此項目已有後繼分析；請讀取該輪次，不要改寫來源紀錄。"
+        ? "這個專案已另開一輪分析，請查看新的一輪。"
         : blocker === "ATTEMPTS_EXHAUSTED"
-          ? "此專案本輪的模型嘗試次數已用盡；可建立新的受控分析輪次。"
-          : "此專案本輪的有效執行時間已用盡；可建立新的受控分析輪次。",
+          ? "這一輪已達請模型產生分析的次數上限。你可以另開一輪分析。"
+          : "這一輪已達分析時間上限。你可以另開一輪分析。",
     actionPending: (action) =>
       `正在${{ pause: "暫停", resume: "繼續", cancel: "取消", retry: "重試", reanalyze: "建立新一輪分析", dismiss: "隱藏恢復提示", "clear-old": "清理舊紀錄", reconcile: "核對" }[action]}批次。`,
     actionFailed: "批次操作未完成。請確認目前狀態後再試。",
@@ -416,11 +417,11 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     recoveryFailure: (code) =>
       ({
         ANALYSIS_RETRY_NOT_AVAILABLE:
-          "目前狀態不可同輪重試；請重新讀取，若額度已用盡則建立新一輪分析。",
+          "目前無法在這一輪重試。請重新檢查狀態。如果已達上限，可以另開一輪分析。",
         ANALYSIS_REANALYZE_NOT_AVAILABLE:
           "目前無法重新分析這個專案。請重新讀取分析狀態後再試。",
         ANALYSIS_SUCCESSOR_CONFLICT:
-          "這個失敗項目已有後繼分析；請重新讀取目前批次。",
+          "這個未完成的專案已另開一輪分析。請重新檢查目前批次。",
         ANALYSIS_SOURCE_STATE_CHANGED:
           "來源分析狀態已變更；請重新讀取後再選擇可恢復項目。",
         ANALYSIS_MODEL_SELECTION_STALE:
@@ -428,9 +429,9 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         ANALYSIS_BATCH_ACTIVE:
           "已有另一個分析批次正在執行；請重新讀取目前批次，完成或取消後再試。",
         ANALYSIS_GENERATION_ATTEMPTS_EXHAUSTED:
-          "本輪模型嘗試次數已用盡；原結果保持不變，請檢查後建立新的受控分析輪次。",
+          "這一輪已達請模型產生分析的次數上限。之前的結果已保留，檢查後可另開一輪分析。",
         ANALYSIS_EXECUTION_BUDGET_EXHAUSTED:
-          "本輪有效執行時間已用盡；原結果保持不變，請檢查後建立新的受控分析輪次。",
+          "這一輪已達分析時間上限。之前的結果已保留，檢查後可另開一輪分析。",
         ANALYSIS_IDEMPOTENCY_CONFLICT:
           "這個操作識別碼已用於不同內容；請重新讀取目前狀態後再送出新操作。",
       })[code] ?? null,
@@ -443,28 +444,30 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     batchStatus: (status) => batchStatusLabel(status, "zh-TW"),
   },
   en: {
-    eyebrow: "Bounded batch work",
+    eyebrow: "Project analysis",
     title: "Batch analysis",
     description:
-      "The server processes confirmed public projects within capacity and GitHub limits. Progress never exposes credentials, request bodies, or source data.",
-    preflightHeading: "Analysis preflight",
-    preflightIdle: "Create a preflight after confirming the project selection.",
+      "Analysis only runs on the public projects you confirmed and follows GitHub and system limits. Progress never shows sign-in information, keys, what’s sent for analysis, or project files.",
+    preflightHeading: "Checks before analysis",
+    preflightIdle:
+      "Confirm which projects you want to analyze, then run the checks.",
     preflightLoading:
-      "Checking anonymous GitHub capacity, cache, and analysis model readiness.",
-    preflightReady: "Preflight is complete. The batch can be created.",
+      "Checking how many requests GitHub still allows, which results can be reused, how many projects can run at once, and whether the models are ready.",
+    preflightReady: "Checks are complete. You can start batch analysis.",
     preflightForBatch:
       "This check applies to the current batch. Starting another batch runs a fresh check.",
     preflightExpired:
       "The last check expired. Start batch analysis to check again.",
-    preflightBlocked: "Preflight is blocked. Resolve the items below first.",
+    preflightBlocked:
+      "Analysis can’t start yet. Resolve the issues below first.",
     preflightFailed:
-      "Preflight did not complete. Check status again before creating a batch.",
+      "The checks before analysis didn’t finish. Run them again.",
     repositories: "Selected projects",
-    cachePrediction: "Predicted cache hits",
-    rateBudget: "Anonymous GitHub REST budget",
+    cachePrediction: "Projects that can likely reuse earlier results",
+    rateBudget: "GitHub request limit",
     provider: "Analysis model",
     concurrency: "Projects analyzed at once",
-    maxGenerationAttempts: "Most tries per project",
+    maxGenerationAttempts: "Maximum tries to write the analysis per project",
     estimate: "Estimated duration",
     noEstimate: "An estimate is not available yet",
     notReported: "Not reported by the server",
@@ -480,8 +483,8 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
           "The analysis model is not ready, so analysis cannot begin.",
         rate_limited: `${githubRateLimitLabel("en")}.`,
         github_unavailable:
-          "GitHub is temporarily unavailable. Run preflight again later.",
-        selection_changed: `${slug} selection changed. Run preflight again`,
+          "GitHub is temporarily unavailable. Run the checks again later.",
+        selection_changed: `${slug} selection changed. Run the checks again`,
         archived: `${slug} is archived and can't be analyzed`,
         not_found: `${slug} was not found or is inaccessible`,
         empty_repository:
@@ -498,7 +501,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     providerUnavailable: "Not ready",
     batchHeading: "Batch progress",
     noBatch:
-      "No analysis batch has been created. Recoverable server-side progress will appear here after it starts.",
+      "Batch analysis hasn’t started yet. Once it starts, you can see its progress here.",
     recoveryHeading: "Recent recoverable batch",
     recoveryDescription:
       "This batch finished within the last seven days and still has items that can be retried or reanalyzed. Continue working on it, or remove it from the recovery list.",
@@ -514,14 +517,14 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         connecting: "Connecting live progress.",
         connected: "Live progress is connected.",
         disconnected:
-          "Live progress disconnected; the latest snapshot remains visible.",
-        complete: "Analysis has ended. The final snapshot is displayed.",
+          "Live progress disconnected. The last update is still shown.",
+        complete: "Analysis has ended. The final results are shown.",
         error:
-          "Live progress is temporarily unavailable; the latest snapshot remains visible.",
+          "Live progress is temporarily unavailable. The last update is still shown.",
         reconnecting: "",
       }[state.connection];
     },
-    progress: "Aggregate progress",
+    progress: "Overall progress",
     progressSummary: (progress) =>
       `${progress.processedItems}/${progress.totalItems} processed; ${progress.successfulItems} succeeded; ${progress.activeItems} active; ${progress.failedItems} failed; ${progress.attentionItems} need confirmation; ${progress.cancelledItems} cancelled.`,
     progressAnnouncement: (announcement) =>
@@ -538,9 +541,9 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     active: "Active",
     repositoryHeading: "Project progress",
     stage: "Stage",
-    activeTime: "Active execution",
-    executionBudget: "Safety ceiling",
-    generationAttempts: "Model attempts",
+    activeTime: "Time spent analyzing",
+    executionBudget: "Analysis time limit",
+    generationAttempts: "Times the model tried to write the analysis",
     actionHeading: "Batch controls",
     pause: "Pause batch",
     resume: "Resume batch",
@@ -548,7 +551,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     retry: "Retry all available projects",
     reanalyze: "Reanalyze this project",
     reanalyzeCurrent: "Reanalyze with current models",
-    retryPreflight: "Run preflight again",
+    retryPreflight: "Run the checks again",
     pauseUnavailable: "Only a running batch can be paused.",
     resumeUnavailable: "Only a paused batch can be resumed.",
     cancelUnavailable:
@@ -559,12 +562,12 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     preflightUpdating: "Updating analysis; please wait.",
     reanalyzeUnavailable: (blocker) =>
       blocker === "SUCCESSOR_EXISTS"
-        ? "This item already has a successor. Open that round instead of rewriting the source record."
+        ? "A new round of analysis already exists for this project. Open that round."
         : blocker === "ATTEMPTS_EXHAUSTED"
-          ? "This project's model attempts are exhausted for the current round. You can start a new bounded round."
-          : "This project's active-time budget is exhausted for the current round. You can start a new bounded round.",
+          ? "This round reached the limit for tries to write the analysis. You can start a new round of analysis."
+          : "This round reached its analysis time limit. You can start a new round of analysis.",
     actionPending: (action) =>
-      `Batch ${{ pause: "pause", resume: "resume", cancel: "cancellation", retry: "retry", reanalyze: "successor analysis", dismiss: "dismissal", "clear-old": "cleanup", reconcile: "status check" }[action]} is in progress.`,
+      `Batch ${{ pause: "pause", resume: "resume", cancel: "cancellation", retry: "retry", reanalyze: "reanalysis", dismiss: "dismissal", "clear-old": "cleanup", reconcile: "status check" }[action]} is in progress.`,
     actionFailed:
       "The batch action did not complete. Check the current status and try again.",
     resultUnknown:
@@ -573,11 +576,11 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     recoveryFailure: (code) =>
       ({
         ANALYSIS_RETRY_NOT_AVAILABLE:
-          "This state cannot continue the same round. Reload it and create a successor if the budget is exhausted.",
+          "You can’t retry in this round right now. Check the status again. If a limit has been reached, you can start a new round of analysis.",
         ANALYSIS_REANALYZE_NOT_AVAILABLE:
           "This project cannot be reanalyzed right now. Refresh the analysis status and try again.",
         ANALYSIS_SUCCESSOR_CONFLICT:
-          "This failed item already has a successor. Reload the current batch instead.",
+          "A new round of analysis already exists for this unfinished project. Check the current batch again.",
         ANALYSIS_SOURCE_STATE_CHANGED:
           "The source analysis changed. Reload it before selecting recoverable items again.",
         ANALYSIS_MODEL_SELECTION_STALE:
@@ -585,9 +588,9 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         ANALYSIS_BATCH_ACTIVE:
           "Another analysis batch is active. Reload the current batch, then finish or cancel it before retrying.",
         ANALYSIS_GENERATION_ATTEMPTS_EXHAUSTED:
-          "This round exhausted its model attempts. Existing results are preserved; review them and start a bounded successor round.",
+          "This round reached the limit for tries to write the analysis. Your earlier results are kept. Review them before starting a new round of analysis.",
         ANALYSIS_EXECUTION_BUDGET_EXHAUSTED:
-          "This round exhausted its active-time budget. Existing results are preserved; review them and start a bounded successor round.",
+          "This round reached its analysis time limit. Your earlier results are kept. Review them before starting a new round of analysis.",
         ANALYSIS_IDEMPOTENCY_CONFLICT:
           "This operation identifier was already used for different content. Reload the current state before submitting a new operation.",
       })[code] ?? null,
@@ -1064,16 +1067,21 @@ function ProgressSummary({
 }) {
   const [liveProgress, setLiveProgress] = useState(reportedProgress);
   useEffect(() => {
-    setLiveProgress(reportedProgress);
     if (
-      !reportedProgress ||
       !["queued", "running"].includes(status) ||
       reportedProgress.activeItems === 0
-    )
+    ) {
+      setLiveProgress(reportedProgress);
       return;
-    const started = Date.now();
-    const timer = setInterval(() => {
-      const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
+    }
+    const update = () => {
+      const seconds = Math.floor(
+        (performance.now() - reportedProgress.reportedAt) / 1000,
+      );
+      if (seconds === 0) {
+        setLiveProgress(reportedProgress);
+        return;
+      }
       const estimate = reportedProgress.estimatedRemaining;
       const overdue = Boolean(
         reportedProgress.overdue ||
@@ -1093,7 +1101,9 @@ function ProgressSummary({
             : null,
         announcement: null,
       });
-    }, 1000);
+    };
+    update();
+    const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
   }, [reportedProgress, jobId, status]);
   const progress = liveProgress ?? reportedProgress;
@@ -1498,29 +1508,29 @@ export function repositoryErrorMessage(
   > = {
     "zh-TW": {
       NO_ELIGIBLE_CONTENT:
-        "找不到符合收錄規則的可分析來源檔案；請調整 include/exclude 後重新分析。",
+        "目前的檔案選擇規則找不到可以分析的檔案。請調整要納入或排除的檔案，再重新分析。",
       PROVIDER_OUTPUT_SCHEMA_INVALID:
-        "模型回覆沒有通過輸出檢查（格式或語言不一致），結果未被採用；可直接重新分析。",
+        "模型回覆的格式或語言不符，這份結果未被採用。你可以重新分析。",
       PROVIDER_OUTPUT_LIMIT_REACHED:
-        "模型因輸出 token 上限停止，分析尚未完成；請檢查分析上限與模型容量後重試，或繼續手動編輯。",
+        "模型用完可回覆的文字長度，分析還沒完成。請檢查分析上限和模型容量後再試，或繼續手動編輯。",
       PROVIDER_CONTEXT_OVERFLOW:
         "專案內容超過模型可處理的範圍。請減少分析檔案，或改用其他模型。你的輸入已保留。",
       PROVIDER_EVIDENCE_ID_INVALID:
-        "聊天模型引用了本次未提供的證據 ID；結果已被安全驗證拒絕。",
+        "模型引用了這次分析沒有提供的資料，因此這份結果未被採用。",
       PROVIDER_PERSONAL_INFERENCE_REJECTED:
         "分析結果包含未經你確認的個人貢獻。請重試這個專案。",
     },
     en: {
       NO_ELIGIBLE_CONTENT:
-        "No analyzable source matched the include/exclude rules. Adjust the rules and run analysis again.",
+        "The current file rules found nothing to analyze. Change which files to include or leave out, then try again.",
       PROVIDER_OUTPUT_SCHEMA_INVALID:
-        "The model reply did not pass output checks (format or language mismatch). The result was not used; you can run re-analysis directly.",
+        "The model replied in the wrong format or language, so the result wasn’t used. You can run the analysis again.",
       PROVIDER_OUTPUT_LIMIT_REACHED:
-        "The model stopped at its output token limit before analysis completed. Check the analysis limit and model capacity, then retry or continue editing manually.",
+        "The model reached its reply length limit before finishing the analysis. Check the analysis limit and model capacity, then retry or continue editing manually.",
       PROVIDER_CONTEXT_OVERFLOW:
         "The project content exceeds what this model can read. Analyze fewer files or choose another model. Your input is kept.",
       PROVIDER_EVIDENCE_ID_INVALID:
-        "The chat model cited an evidence ID that was not supplied for this analysis, so validation rejected the result.",
+        "The model cited material it wasn’t given for this analysis, so the result wasn’t used.",
       PROVIDER_PERSONAL_INFERENCE_REJECTED:
         "The analysis included a claim about your contribution that you haven’t confirmed. Retry this project.",
     },
@@ -1533,64 +1543,60 @@ export function repositoryErrorMessage(
     Record<string, string>
   > = {
     "zh-TW": {
-      CONFIG_INVALID: "來源、索引或模型 context 設定無法支援此次分析。",
-      PROVIDER_ERROR: "聊天模型呼叫或回傳內容驗證失敗。",
-      PROVIDER_TIMEOUT: "模型服務在此階段的無活動期限內沒有回應。",
-      ANALYSIS_TIMEOUT: "此專案已達整體分析安全上限。",
+      CONFIG_INVALID: "目前的檔案、搜尋或模型設定無法用於這次分析。",
+      PROVIDER_ERROR: "無法向模型取得可用的回覆。",
+      PROVIDER_TIMEOUT: "這個步驟等了太久，模型還沒有回應。",
+      ANALYSIS_TIMEOUT: "這個專案已達分析時間上限。",
       ANALYSIS_GENERATION_ATTEMPTS_EXHAUSTED:
-        "此專案本輪可用的模型嘗試次數已用盡。",
+        "這個專案在這一輪已達請模型產生分析的次數上限。",
       ARCHIVE_TOO_LARGE:
-        "Repository 封存檔超過目前設定的總大小或項目數安全上限。",
-      ARCHIVE_INVALID: "GitHub 回傳的專案封存檔無法解析。",
-      ARCHIVE_UNSAFE: "Repository 封存檔包含不安全的路徑或項目類型。",
+        "這個專案的下載檔或解開後的內容太大，或裡面的項目太多。",
+      ARCHIVE_INVALID: "無法讀取 GitHub 提供的專案壓縮檔。",
+      ARCHIVE_UNSAFE: "專案壓縮檔含有無法安全使用的檔案路徑或項目。",
       MODEL_UNAVAILABLE: "分析所需的模型目前無法使用。",
       GITHUB_ERROR: "無法從 GitHub 取得此專案。",
       EMPTY_REPOSITORY:
         "這個 GitHub repository 是空專案，沒有內容可以分析。請改選其他專案。",
-      GITHUB_TIMEOUT: "GitHub 在設定的無活動期限內沒有傳回資料。",
+      GITHUB_TIMEOUT: "等了太久，GitHub 還沒有傳回專案資料。",
       GITHUB_RATE_LIMITED: "GitHub 目前限制新的請求。",
       RATE_LIMITED: "模型服務目前限制新的請求。",
-      CONCURRENCY_LIMIT: "分析並行容量目前已滿。",
+      CONCURRENCY_LIMIT: "同時分析的專案數已達上限。",
       SERVICE_NOT_READY: "分析服務尚未就緒。",
       NOT_FOUND: "此專案不存在或目前無法存取。",
       VALIDATION_ERROR: "分析輸入未通過驗證。",
       GENERATION_DISPATCHED_INTERRUPTED:
-        "聊天模型請求送出後中斷，需要明確確認才能重試。",
+        "請模型分析後連線中斷。請先確認，再重試。",
       CANCELLED: "此項分析已取消。",
       ANALYSIS_FAILED: "分析未完成；請依錯誤代碼檢查設定後重試。",
     },
     en: {
       CONFIG_INVALID:
-        "The source, index, or model context configuration cannot support this analysis.",
-      PROVIDER_ERROR:
-        "The chat-model request or returned content failed validation.",
-      PROVIDER_TIMEOUT:
-        "The model service did not respond within this stage's inactivity timeout.",
-      ANALYSIS_TIMEOUT:
-        "This project reached the overall analysis safety ceiling.",
+        "The current file, search, or model settings can’t be used for this analysis.",
+      PROVIDER_ERROR: "We couldn’t get a usable reply from the model.",
+      PROVIDER_TIMEOUT: "The model took too long to respond during this step.",
+      ANALYSIS_TIMEOUT: "This project reached its analysis time limit.",
       ANALYSIS_GENERATION_ATTEMPTS_EXHAUSTED:
-        "This project exhausted its model attempts for the current round.",
+        "This project reached the limit for tries to write the analysis in this round.",
       ARCHIVE_TOO_LARGE:
-        "The project archive exceeded the configured total-size or entry-count safety ceiling.",
-      ARCHIVE_INVALID:
-        "The project archive returned by GitHub could not be parsed.",
+        "The project download or its unpacked contents were too large, or the download contained too many items.",
+      ARCHIVE_INVALID: "We couldn’t read the project download from GitHub.",
       ARCHIVE_UNSAFE:
-        "The project archive contains an unsafe path or entry type.",
+        "The project download contains a file path or item that can’t be used safely.",
       MODEL_UNAVAILABLE:
         "A model required for analysis is currently unavailable.",
       GITHUB_ERROR: "RepoNPC could not retrieve this project from GitHub.",
       EMPTY_REPOSITORY:
         "This GitHub repository is an empty project, so there is nothing to analyze. Choose another project.",
-      GITHUB_TIMEOUT:
-        "GitHub returned no data within the configured inactivity timeout.",
+      GITHUB_TIMEOUT: "GitHub took too long to send the project data.",
       GITHUB_RATE_LIMITED: "GitHub is currently limiting new requests.",
       RATE_LIMITED: "The model service is currently limiting new requests.",
-      CONCURRENCY_LIMIT: "Analysis concurrency is currently full.",
+      CONCURRENCY_LIMIT:
+        "The limit for projects analyzed at the same time has been reached.",
       SERVICE_NOT_READY: "The analysis service is not ready.",
       NOT_FOUND: "This project does not exist or is currently inaccessible.",
       VALIDATION_ERROR: "The analysis input did not pass validation.",
       GENERATION_DISPATCHED_INTERRUPTED:
-        "The chat-model request was interrupted after dispatch and requires explicit confirmation before retrying.",
+        "The request was interrupted after it was sent to the model. Confirm before retrying.",
       CANCELLED: "This analysis item was cancelled.",
       ANALYSIS_FAILED:
         "Analysis did not complete. Check the error code and settings, then try again.",
@@ -1696,11 +1702,11 @@ function repositoryStageLabel(
   > = {
     "zh-TW": {
       queued: "等待處理",
-      resolving_commit: "解析固定 commit",
-      fetching_source: "取得來源",
+      resolving_commit: "確認要分析的專案版本",
+      fetching_source: "取得專案檔案",
       filtering: "篩選內容",
-      indexing: "建立索引",
-      embedding: "建立 embeddings",
+      indexing: "整理專案檔案",
+      embedding: "準備搜尋用的資料",
       generating: "產生分析",
       validating: "驗證結果",
       cleaning_up: "清除暫存資料",
@@ -1709,14 +1715,14 @@ function repositoryStageLabel(
     },
     en: {
       queued: "Queued",
-      resolving_commit: "Resolving immutable commit",
-      fetching_source: "Fetching source",
+      resolving_commit: "Identifying the project version to analyze",
+      fetching_source: "Getting project files",
       filtering: "Filtering content",
-      indexing: "Indexing",
-      embedding: "Embedding",
+      indexing: "Organizing project files",
+      embedding: "Preparing data for search",
       generating: "Generating analysis",
       validating: "Validating result",
-      cleaning_up: "Cleaning up staging",
+      cleaning_up: "Removing temporary files",
       failed: "Analysis failed",
       complete: "Complete",
     },
@@ -1738,7 +1744,7 @@ function repositoryStateLabel(
     "zh-TW": {
       queued: "等待處理",
       waiting_rate_limit: "等待 GitHub 配額",
-      needs_retry_confirmation: "需要明確確認重試",
+      needs_retry_confirmation: "請先確認再重試",
       failed: "需要處理",
       cancelled: "已取消",
       complete: "已完成",
@@ -1746,7 +1752,7 @@ function repositoryStateLabel(
     en: {
       queued: "Queued",
       waiting_rate_limit: "Waiting for GitHub capacity",
-      needs_retry_confirmation: "Needs explicit retry confirmation",
+      needs_retry_confirmation: "Confirm before retrying",
       failed: "Needs attention",
       cancelled: "Cancelled",
       complete: "Complete",

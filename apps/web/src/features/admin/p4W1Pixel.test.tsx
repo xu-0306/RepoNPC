@@ -130,6 +130,7 @@ it("keeps aggregate progress values and announcements in the pixel progressbar",
     attentionItems: 0,
     cancelledItems: 0,
     elapsedSeconds: 12,
+    reportedAt: 0,
     estimatedRemaining: null,
     announcement: { processedItems: 3, totalItems: 7 },
     effectiveConcurrency: 2,
@@ -137,7 +138,7 @@ it("keeps aggregate progress values and announcements in the pixel progressbar",
   };
   const markup = renderToStaticMarkup(<BatchAnalysisPanel {...input} />);
   expect(markup).toContain(
-    'class="px-progress" role="progressbar" aria-label="Aggregate progress" aria-valuemin="0" aria-valuemax="7" aria-valuenow="3"',
+    'class="px-progress" role="progressbar" aria-label="Overall progress" aria-valuemin="0" aria-valuemax="7" aria-valuenow="3"',
   );
   expect(markup).toContain("Batch progress: 3 of 7 processed.");
   expect(markup).not.toContain("<progress");

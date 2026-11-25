@@ -705,6 +705,7 @@ function batchProgress(
     attentionItems: snapshot.progress.needs_retry_confirmation,
     cancelledItems: snapshot.progress.cancelled,
     elapsedSeconds: elapsed,
+    reportedAt: performance.now(),
     overdue: Boolean(
       duration &&
         elapsed > duration.maximumSeconds &&

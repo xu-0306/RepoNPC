@@ -351,6 +351,18 @@ export function useProfileTranslation({
     }
   }
 
+  const unreviewedFields = PROFILE_FIELDS.flatMap((field) => {
+    const tags = supported.filter((tag) => {
+      const review = reviews[`${field}:${tag}`];
+      return (
+        review &&
+        !review.reviewed &&
+        review.translatedText === profile[field][tag]
+      );
+    });
+    return tags.length ? [{ field, tags }] : [];
+  });
+
   return {
     pending,
     status,
@@ -393,17 +405,9 @@ export function useProfileTranslation({
       reviews[`${field}:${locale}`],
     activity: (field: ProfileField, locale: LanguageTag) =>
       activity[`${field}:${locale}`],
-    unreviewedCount: PROFILE_FIELDS.reduce(
-      (count, field) =>
-        count +
-        supported.filter((tag) => {
-          const review = reviews[`${field}:${tag}`];
-          return (
-            review &&
-            !review.reviewed &&
-            review.translatedText === profile[field][tag]
-          );
-        }).length,
+    unreviewedFields,
+    unreviewedCount: unreviewedFields.reduce(
+      (count, { tags }) => count + tags.length,
       0,
     ),
     edit(field: ProfileField, locale: LanguageTag, text: string) {

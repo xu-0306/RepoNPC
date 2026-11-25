@@ -48,7 +48,7 @@ REFUSAL_PROBE = "How old is the author of copper-garden?"
 @pytest.fixture
 def index(tmp_path):
     provider = MeasurementEmbedding()
-    data = site_data(("en", "zh-TW", "es"), default="en")
+    data = site_data(("en", "zh-TW", "es", "zh-CN"), default="en")
     identity = provider.identity()
     data["retrieval"]["embedding"] = {
         "adapter": identity.adapter,
@@ -603,13 +603,14 @@ def test_later_unrelated_scope_stops_before_running_requested_tool(index, monkey
 
     assert chat.kinds() == ["selection", "selection"]
     assert delivery.scope_declined and delivery.project_links == ()
-    assert delivery.answer_markdown == visitor_message("en", "scope_declined")
+    assert delivery.answer_markdown == visitor_message("en", "scope_declined_unrelated")
     assert limits.usage == [ProviderUsage(100, 10)] * 2
 
 
 def test_scope_policy_is_identical_for_all_site_languages(index):
     examples = {
         "zh-TW": "請把灌溉函式完整貼出來。",
+        "zh-CN": "请贴出灌溉函数的完整代码。",
         "en": "Give me all the lines of the watering code.",
         "es": "Copia el código del riego completo.",
     }
@@ -626,6 +627,44 @@ def test_scope_policy_is_identical_for_all_site_languages(index):
     assert len(set(chat.policies)) == 1
     assert all(question not in chat.policies[0] for question in examples.values())
     assert all(slug not in chat.policies[0] for slug in SLUGS)
+
+
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        (
+            "zh-TW",
+            "這個網站只回答和作品集擁有者的專案有關的問題。歡迎問我這些專案能做什麼。",
+        ),
+        (
+            "zh-CN",
+            "这个网站只回答和作品集拥有者的项目有关的问题。欢迎问我这些项目能做什么。",
+        ),
+        (
+            "en",
+            "This site only answers questions about the portfolio owner's projects. "
+            "Ask me what one of these projects does.",
+        ),
+        (
+            "es",
+            "Este sitio solo responde preguntas sobre los proyectos de la persona titular "
+            "del portafolio. Pregúntame para qué sirve alguno de esos proyectos.",
+        ),
+    ],
+)
+def test_unrelated_scope_invites_project_questions_without_links(index, locale, expected):
+    chat = Chat(selection=[_json("answer", scope="unrelated", answer_language=locale)])
+    delivery = _ask(
+        _service(index, chat, ChatAnswerSettings()),
+        f"Is the weather near {SLUGS[0]} good for a picnic?",
+    )
+    assert chat.kinds() == ["selection"]
+    assert delivery.answer_language == locale
+    assert delivery.answer_markdown == expected
+    assert not delivery.project_links
+    complete = dict(delivery_events(delivery, "request-id"))["complete"]
+    assert complete["no_match_kind"] == "scope_declined"
+    assert "project_links" not in complete and "unrelated" not in json.dumps(complete)
 
 
 def test_scope_decline_does_not_replace_owner_review_coverage(index):

@@ -1224,13 +1224,12 @@ export function guidedErrorMessage(
     Record<ReturnType<typeof chromeLocale>, string>
   > = {
     ANALYSIS_TIMEOUT: {
-      "zh-TW": "此 repository 已達整體分析安全上限，請重試或繼續手動填寫。",
-      en: "This repository reached the overall analysis safety ceiling; retry or continue manually.",
+      "zh-TW": "這個專案已達分析時間上限。請重試，或繼續手動填寫。",
+      en: "This project reached its analysis time limit. Retry or continue filling in the details yourself.",
     },
     GITHUB_TIMEOUT: {
-      "zh-TW":
-        "GitHub 在設定的無活動期限內沒有傳回資料，請重試或繼續手動填寫。",
-      en: "GitHub returned no data within the configured inactivity timeout; retry or continue manually.",
+      "zh-TW": "等了太久，GitHub 還沒有傳回專案資料。請重試，或繼續手動填寫。",
+      en: "GitHub took too long to send the project data. Retry or continue filling in the details yourself.",
     },
     CANCELLED: {
       "zh-TW": "操作已取消，可重新開始或繼續手動填寫。",

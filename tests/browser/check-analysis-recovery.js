@@ -505,7 +505,7 @@ export async function checkAnalysisRecovery(tab, options = {}) {
       firstTerminalResponse.body.completed_at ===
         secondTerminalResponse.body.completed_at &&
       failedUiBefore === failedUiAfter &&
-      failedUiAfter.includes("有效執行時間") &&
+      failedUiAfter.includes("已用分析時間") &&
       failedUiAfter.includes(expectedFailedTime),
     "failed item timing matched two fresh production API snapshots",
   );

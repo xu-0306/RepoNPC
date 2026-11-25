@@ -58,9 +58,13 @@ vi.mock("react", async (importOriginal) => ({
     hooks.effect = effect;
   },
 }));
-afterEach(() => {
+function resetHooks() {
   hooks.value = null;
   hooks.effect = null;
+}
+
+afterEach(() => {
+  resetHooks();
   vi.useRealTimers();
 });
 
@@ -69,6 +73,7 @@ it("updates every second without events, reports overdue, and stops on cleanup",
   const progress = {
     activeItems: 1,
     elapsedSeconds: 4,
+    reportedAt: performance.now(),
     estimatedRemaining: {
       minimumSeconds: 0,
       maximumSeconds: 2,
@@ -87,6 +92,52 @@ it("updates every second without events, reports overdue, and stops on cleanup",
   expect(hooks.value?.elapsedSeconds).toBe(7);
 });
 
+it("keeps the last server report's clock when returning to the analysis workspace", () => {
+  vi.useFakeTimers();
+  const progress = {
+    activeItems: 1,
+    elapsedSeconds: 72,
+    estimatedRemaining: null,
+    reportedAt: performance.now(),
+  } as BatchProgressState;
+  useBatchProgress(progress, "running");
+  const cleanup = hooks.effect?.();
+  if (typeof cleanup === "function") cleanup();
+  resetHooks();
+
+  vi.advanceTimersByTime(288_000);
+  useBatchProgress(progress, "running");
+  const remountCleanup = hooks.effect?.();
+  expect(hooks.value?.elapsedSeconds).toBe(360);
+  if (typeof remountCleanup === "function") remountCleanup();
+});
+
+it("uses a new server report immediately and ignores changes to the local wall clock", () => {
+  vi.useFakeTimers();
+  const progress = {
+    activeItems: 1,
+    elapsedSeconds: 40,
+    estimatedRemaining: null,
+    reportedAt: performance.now(),
+  } as BatchProgressState;
+  useBatchProgress(progress, "running");
+  const cleanup = hooks.effect?.();
+  vi.advanceTimersByTime(1_000);
+  expect(hooks.value?.elapsedSeconds).toBe(41);
+  if (typeof cleanup === "function") cleanup();
+
+  useBatchProgress(
+    { ...progress, elapsedSeconds: 56, reportedAt: performance.now() },
+    "running",
+  );
+  const freshCleanup = hooks.effect?.();
+  expect(hooks.value?.elapsedSeconds).toBe(56);
+  vi.setSystemTime(Date.now() - 60_000);
+  vi.advanceTimersByTime(1_000);
+  expect(hooks.value?.elapsedSeconds).toBe(57);
+  if (typeof freshCleanup === "function") freshCleanup();
+});
+
 it.each(["queued", "running"] as const)(
   "does not accumulate during capacity or rate-reset waits in %s",
   (status) => {
@@ -94,6 +145,7 @@ it.each(["queued", "running"] as const)(
     const progress = {
       activeItems: 0,
       elapsedSeconds: 7,
+      reportedAt: performance.now(),
       estimatedRemaining: null,
     } as BatchProgressState;
     useBatchProgress(progress, status);
@@ -115,6 +167,7 @@ it.each([
   vi.useFakeTimers();
   const progress = {
     elapsedSeconds: 7,
+    reportedAt: performance.now(),
     estimatedRemaining: null,
   } as BatchProgressState;
   useBatchProgress(progress, status);

@@ -736,3 +736,22 @@ it("renders only GitHub project links for a scope decline", async () => {
   expect(markup).toContain("What does the project do?");
   expect(markup).not.toContain("Unsafe link");
 });
+
+it("displays the server's invitation and suggestions for a decline without project links", async () => {
+  const answer =
+    "This site only answers questions about the portfolio owner's projects. Ask me what one of these projects does.";
+  const suggestion = "Who is the project for?";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => reply(answer, true, [suggestion], "scope_declined")),
+  );
+  const view = await app("en", []);
+  await view.submit("How far away is Jupiter?");
+  const turn = view.render().turns.at(-1)!;
+  expect(turn.process?.status).toBe("outsideScope");
+  expect(turn.projectLinks).toBeUndefined();
+  const markup = view.markup();
+  expect(markup).toContain("Ask me what one of these projects does.");
+  expect(markup).toContain(suggestion);
+  expect(markup).not.toContain("See GitHub for code details.");
+});

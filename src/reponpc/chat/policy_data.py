@@ -21,6 +21,7 @@ _MESSAGE_KEYS = frozenset(
         "temporary_no_match",
         "owner_prefix",
         "scope_declined",
+        "scope_declined_unrelated",
     }
 )
 

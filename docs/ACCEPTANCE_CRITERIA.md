@@ -2164,7 +2164,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 - **Given** a valid implementation or unrelated action in any selection round
 - **When** the visitor request reaches that action
-- **Then** no further tool or answer generation runs. The reply uses fixed text in the selected enabled answer language and includes project GitHub links from the active index when in scope, plus safe site suggestions when available. The turn shows the localized scope-decline status in AC-117. A project action uses the normal evidence flow.
+- **Then** no further tool or answer generation runs. The reply uses fixed text in the selected enabled answer language, chosen by the private scope (AC-184), and includes project GitHub links from the active index for an implementation decline only, plus safe site suggestions when available. The turn shows the localized scope-decline status in AC-117. A project action uses the normal evidence flow.
 
 ### AC-177 - Scope declines preserve admission, private usage and FAQ coverage
 
@@ -2209,3 +2209,43 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Given** the default anonymous GitHub limiter
 - **When** the observed core budget shows 11 requests remaining, then 10, and a request group of five is tested at 15 and 14 remaining
 - **Then** one request is admitted at 11 and paused until reset at 10, the group is admitted at 15 and paused at 14, and the pause carries the reset time. The local publish page, analysis preflight blocker and waiting plan, batch operation and repository errors, and the embedding-profile error each say in zh-TW, zh-CN, en and es (the analysis panel in its two chrome languages) why the work paused, that nothing is lost and finished progress and settings are kept, and that other settings can be edited meanwhile. With a positive retry time they also show the wait and a local clock time. Without one they say the allowance resets hourly and show no wait or clock time.
+
+### AC-183 - An unanalysed project says what to do next
+
+**Maps to:** FR-025/027/028, NFR-009, AC-039/040/137–139, ADR-085/103/119
+
+- **Given** a confirmed project selection in which a project has not been analysed
+- **When** the owner opens the Analysis step in any admin language
+- **Then** that project says it has not been analysed yet and names its own analysis button, using the label of the button on the card. While a batch is active it points to the batch progress instead. Only an unconfirmed selection shows the "confirm the selection first" warning, and the action stays disabled.
+
+### AC-184 - A visitor decline matches why the question was declined
+
+**Maps to:** FR-044/055, NFR-009, AC-117/175–178, ADR-066/079/111/116/119
+
+- **Given** a visitor question is declined by scope in zh-TW, zh-CN, en or es
+- **When** the reply is produced
+- **Then** an `unrelated` decline says the site only answers questions about the owner's projects and invites one, and carries no project links even if the question names a project. An `implementation` decline keeps the code-detail wording and the active-index GitHub links. Both keep the same status, selected answer language and approved suggestions, and neither exposes the private scope.
+
+### AC-185 - The review step names the unreviewed fields
+
+**Maps to:** FR-025/054/055, NFR-009, AC-040/137–139/147, ADR-078/103/108/119
+
+- **Given** automatically filled profile fields still awaiting review
+- **When** the owner opens the Review step
+- **Then** the announced count equals the number of field and language pairs, and a short list shows each affected field once, with the label it has on the profile form and every affected language by its endonym. A field the owner has reviewed or edited leaves both the count and the list.
+
+### AC-186 - The analysis clock does not fall behind after the panel is reopened
+
+**Maps to:** FR-027/028, NFR-009, AC-040/061, ADR-037/038/119
+
+- **Given** an active batch whose last report said 72 seconds
+- **When** the owner leaves the analysis workspace for 288 seconds and returns before the next report
+- **Then** the elapsed time shows 360 seconds and keeps counting. A new report becomes the baseline even if the browser's wall clock moved backwards, and reported waits, pauses, cancellation and terminal states do not count.
+
+### AC-187 - The analysis page uses everyday words
+
+**Maps to:** FR-025/027/028/055, NFR-009, AC-039/040/061/137–139/182, ADR-037/038/103/118/119
+
+- **Given** an owner is checking, running or retrying analysis
+- **When** the page shows its heading, checks, stages, time used, limits, retry choices or a direct failure message
+- **Then** the text explains them in everyday language in zh-TW, zh-CN, en and es, without terms such as controlled batch, active execution time, safety ceiling, model attempts or embeddings. The underlying limits, stages and recovery actions are unchanged.

@@ -114,6 +114,7 @@ function props(
       attentionItems: 1,
       cancelledItems: 0,
       elapsedSeconds: 75,
+      reportedAt: 0,
       estimatedRemaining: {
         minimumSeconds: 60,
         maximumSeconds: 120,
@@ -235,8 +236,8 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain(
       "This check applies to the current batch. Starting another batch runs a fresh check.",
     );
-    expect(markup).not.toContain("The batch can be created.");
-    expect(markup).toContain("Anonymous GitHub REST budget");
+    expect(markup).not.toContain("You can start batch analysis.");
+    expect(markup).toContain("GitHub request limit");
     expect(markup).not.toContain("GitHub connection");
     expect(markup).not.toContain("Reconnect required");
     expect(markup).toContain("3");
@@ -245,10 +246,50 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("Live progress is connected.");
     expect(markup).toContain("Batch progress: 1 of 3 processed.");
     expect(markup).toContain("octocat/demo");
-    expect(markup).toContain("Embedding");
-    expect(markup).toContain("Needs explicit retry confirmation");
+    expect(markup).toContain("Preparing data for search");
+    expect(markup).toContain("Confirm before retrying");
     expect(markup).toContain("This project needs attention.");
   });
+
+  it.each(LANGUAGES)(
+    "shows plain labels for analysis timing and tries in $tag",
+    ({ tag, chrome }) => {
+      const markup = renderToStaticMarkup(
+        <BatchAnalysisPanel
+          {...props({
+            locale: tag,
+            job: {
+              ...job,
+              items: [
+                {
+                  ...job.items[0],
+                  executionElapsedSeconds: 5,
+                  executionBudgetSeconds: 60,
+                  generationAttemptCount: 2,
+                },
+              ],
+            },
+          })}
+        />,
+      );
+      const copy = (zh: string, en: string) =>
+        chrome === "zh-TW" ? chromeText(tag, zh) : en;
+      expect(markup).toContain(copy("專案分析", "Project analysis"));
+      expect(markup).toContain(copy("分析前檢查", "Checks before analysis"));
+      expect(markup).toContain(
+        copy("準備搜尋用的資料", "Preparing data for search"),
+      );
+      expect(markup).toContain(
+        `<dt>${copy("已用分析時間", "Time spent analyzing")}</dt>`,
+      );
+      expect(markup).toContain(
+        `<dt>${copy("分析時間上限", "Analysis time limit")}</dt>`,
+      );
+      expect(markup).toContain(
+        `<dt>${copy("已請模型產生分析的次數", "Times the model tried to write the analysis")}</dt><dd>2</dd>`,
+      );
+    },
+  );
 
   it("keeps pause and cancel independently available while a pause request is pending", () => {
     const markup = renderToStaticMarkup(
@@ -352,9 +393,11 @@ describe("BatchAnalysisPanel", () => {
     );
 
     expect(markup.match(/role="alert"/g)).toHaveLength(1);
-    expect(markup).toContain("Preflight did not complete.");
     expect(markup).toContain(
-      '<button type="button">Run preflight again</button>',
+      "The checks before analysis didn’t finish. Run them again.",
+    );
+    expect(markup).toContain(
+      '<button type="button">Run the checks again</button>',
     );
     expect(markup).not.toContain("UNSAFE_SERVER_DETAIL");
     expect(markup).toContain("request-safe-42");
@@ -404,8 +447,11 @@ describe("BatchAnalysisPanel", () => {
 
   it.each([
     ["ANALYSIS_BATCH_ACTIVE", "Another analysis batch is active"],
-    ["ANALYSIS_GENERATION_ATTEMPTS_EXHAUSTED", "exhausted its model attempts"],
-    ["ANALYSIS_EXECUTION_BUDGET_EXHAUSTED", "exhausted its active-time budget"],
+    [
+      "ANALYSIS_GENERATION_ATTEMPTS_EXHAUSTED",
+      "reached the limit for tries to write the analysis",
+    ],
+    ["ANALYSIS_EXECUTION_BUDGET_EXHAUSTED", "reached its analysis time limit"],
     ["ANALYSIS_IDEMPOTENCY_CONFLICT", "already used for different content"],
   ])("renders actionable recovery for %s", (code, expected) => {
     const markup = renderToStaticMarkup(
@@ -472,7 +518,7 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("60 reads per hour");
     expect(markup).toContain("Nothing is lost");
     expect(markup).toMatch(/Expected back around \d{2}:\d{2}/);
-    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Run preflight again/);
+    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Run the checks again/);
     expect(markup).not.toContain("GITHUB_RATE_LIMITED");
   });
 
@@ -513,8 +559,8 @@ describe("BatchAnalysisPanel", () => {
       expect(markup).toContain("PROVIDER_OUTPUT_SCHEMA_INVALID");
       expect(markup).toContain(
         locale === "en"
-          ? "The model reply did not pass output checks (format or language mismatch). The result was not used; you can run re-analysis directly."
-          : "模型回覆沒有通過輸出檢查（格式或語言不一致），結果未被採用；可直接重新分析。",
+          ? "The model replied in the wrong format or language, so the result wasn’t used. You can run the analysis again."
+          : "模型回覆的格式或語言不符，這份結果未被採用。你可以重新分析。",
       );
       expect(markup).not.toContain("Verify structured-output support");
       expect(markup).not.toContain("請確認模型支援結構化輸出");
@@ -523,8 +569,8 @@ describe("BatchAnalysisPanel", () => {
   );
 
   it.each([
-    ["zh-TW", "模型因輸出 token 上限停止", "繼續手動編輯"],
-    ["en", "The model stopped at its output token limit", "editing manually"],
+    ["zh-TW", "模型用完可回覆的文字長度", "繼續手動編輯"],
+    ["en", "The model reached its reply length limit", "editing manually"],
   ] as const)(
     "explains output-limit failure in %s without calling retry",
     (locale: "zh-TW" | "en", explanation: string, recovery: string) => {
@@ -660,8 +706,8 @@ describe("BatchAnalysisPanel", () => {
         expect(blocked).toContain("dave/project-four");
         expect(blocked).toContain(
           locale === "zh-TW"
-            ? '<button type="button">重新執行分析前檢查</button>'
-            : '<button type="button">Run preflight again</button>',
+            ? '<button type="button">重新檢查</button>'
+            : '<button type="button">Run the checks again</button>',
         );
         expect(blocked).not.toContain(
           locale === "zh-TW" ? "請在約" : "Try again in about",
@@ -695,8 +741,8 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("60 reads per hour");
     expect(markup).toContain("Nothing is lost");
     expect(markup).toMatch(/Expected back around \d{2}:\d{2}/);
-    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Run preflight again/);
-    expect(markup).toContain("No analysis batch has been created.");
+    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Run the checks again/);
+    expect(markup).toContain("Batch analysis hasn’t started yet.");
   });
 
   it("explains an anonymous rate-limit blocker in Traditional Chinese even without a retry time", () => {
@@ -738,7 +784,7 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("GitHub is temporarily unavailable.");
     expect(markup).not.toContain("repository selection changed");
     expect(markup).toContain(
-      '<button type="button">Run preflight again</button>',
+      '<button type="button">Run the checks again</button>',
     );
   });
 
@@ -757,7 +803,7 @@ describe("BatchAnalysisPanel", () => {
     );
 
     expect(markup).toContain(
-      '<button type="button">Run preflight again</button>',
+      '<button type="button">Run the checks again</button>',
     );
   });
 
@@ -793,7 +839,7 @@ describe("BatchAnalysisPanel", () => {
       expect(markup).toContain(
         "This check applies to the current batch. Starting another batch runs a fresh check.",
       );
-      expect(markup).not.toContain("The batch can be created.");
+      expect(markup).not.toContain("You can start batch analysis.");
       for (const label of [
         "Pause batch",
         "Resume batch",
@@ -807,10 +853,10 @@ describe("BatchAnalysisPanel", () => {
         "This batch has no projects that can be retried.",
       );
       expect(markup).toContain(
-        '<button type="button">Run preflight again</button>',
+        '<button type="button">Run the checks again</button>',
       );
       expect(markup).not.toMatch(
-        /<button[^>]*disabled[^>]*>Run preflight again/,
+        /<button[^>]*disabled[^>]*>Run the checks again/,
       );
     },
   );
@@ -828,7 +874,7 @@ describe("BatchAnalysisPanel", () => {
         />,
       );
 
-      expect(markup).not.toContain("Run preflight again");
+      expect(markup).not.toContain("Run the checks again");
     },
   );
 
@@ -868,7 +914,9 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("Reanalyze with current models");
     expect(markup).toContain("Failure stage");
     expect(markup).toContain("Generating");
-    expect(markup).toContain("model attempts are exhausted");
+    expect(markup).toContain(
+      "reached the limit for tries to write the analysis. You can start a new round of analysis.",
+    );
     expect(markup).toContain("Reanalyze this project");
     expect(markup).not.toContain("Live progress disconnected");
   });
@@ -966,8 +1014,8 @@ it.each([undefined, "2026-11-22T01:00:00Z"])(
       />,
     );
     expect(html).toContain("Reused the previous analysis result");
-    expect(html).not.toContain("Active execution time");
-    expect(html).not.toContain("Model attempts");
+    expect(html).not.toContain("Time spent analyzing");
+    expect(html).not.toContain("Times the model tried to write the analysis");
     if (cachedResultAt) expect(html).toContain(cachedResultAt);
   },
 );

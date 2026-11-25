@@ -205,10 +205,17 @@ describe("ADR-078 profile UI", () => {
         expect(html).not.toContain(view.copy.translationUnreviewed);
         input.onAction({ type: "CONFIRM_PROFILE" });
         const review = profileView(input);
-        expect(renderToStaticMarkup(review.body)).toContain(
+        const reviewMarkup = renderToStaticMarkup(review.body);
+        expect(reviewMarkup).toContain(
           (view.copy.unreviewedTranslations as (count: number) => string)(
             PROFILE_FIELDS.length,
           ),
+        );
+        expect(reviewMarkup).toContain(
+          `<ul>${PROFILE_FIELDS.map(
+            (field) =>
+              `<li>${view.copy[`${field}Label`]} (${endonym(target)})</li>`,
+          ).join("")}</ul>`,
         );
         const create = review.nodes.find(
           (node) =>
@@ -342,6 +349,45 @@ describe("ADR-078 profile UI", () => {
       expect(complete(1, 1)).toMatch(/\b1 field\b(?!s).*\b1 field\b(?!s)/);
       expect(complete(2, 0)).toMatch(/\b2 fields\b/);
       expect(complete(2, 0)).not.toMatch(/\b0 fields\b/);
+    } finally {
+      directHooks.values = null;
+      directHooks.refs = null;
+      directHooks.effects = null;
+    }
+  });
+
+  it("groups unreviewed languages for the same field while counting each one", async () => {
+    directHooks.values = [];
+    directHooks.refs = [];
+    try {
+      const input = props({
+        state: siteState(["zh-TW", "en", "es"]),
+        analysisSelection: confirmedModels,
+        onTranslateProfile: vi.fn(async (items) => translationResponse(items)),
+      });
+      input.onAction = vi.fn((action) => {
+        input.state = guidedOnboardingReducer(input.state, action);
+      });
+      await profileView(input).translation.run([
+        {
+          field: "greeting",
+          source_locale: "zh-TW",
+          target_locale: "en",
+          text: input.state.profile.greeting["zh-TW"],
+        },
+        {
+          field: "greeting",
+          source_locale: "zh-TW",
+          target_locale: "es",
+          text: input.state.profile.greeting["zh-TW"],
+        },
+      ]);
+      input.onAction({ type: "CONFIRM_PROFILE" });
+      const markup = renderToStaticMarkup(profileView(input).body);
+      expect(markup).toContain(
+        "Automatically filled fields not reviewed yet: 2 fields.",
+      );
+      expect(markup).toContain("<ul><li>Greeting (English, Español)</li></ul>");
     } finally {
       directHooks.values = null;
       directHooks.refs = null;
@@ -611,8 +657,12 @@ describe("ADR-078 profile UI", () => {
         input.onAction({ type: "CONFIRM_PROFILE" });
         view = profileView(input);
         expect(input.state.step).toBe("review");
-        expect(renderToStaticMarkup(view.body)).toContain(
+        const reviewMarkup = renderToStaticMarkup(view.body);
+        expect(reviewMarkup).toContain(
           (view.copy.unreviewedTranslations as (count: number) => string)(1),
+        );
+        expect(reviewMarkup).toContain(
+          `<ul><li>${view.copy.greetingLabel} (${endonym(tag)})</li></ul>`,
         );
         const createDraft = view.nodes.find(
           (node) =>
@@ -1564,14 +1614,14 @@ describe("GuidedOnboardingView", () => {
         [
           "ANALYSIS_TIMEOUT",
           locale === "zh-TW"
-            ? "此 repository 已達整體分析安全上限，請重試或繼續手動填寫。"
-            : "This repository reached the overall analysis safety ceiling; retry or continue manually.",
+            ? "這個專案已達分析時間上限。請重試，或繼續手動填寫。"
+            : "This project reached its analysis time limit. Retry or continue filling in the details yourself.",
         ],
         [
           "GITHUB_TIMEOUT",
           locale === "zh-TW"
-            ? "GitHub 在設定的無活動期限內沒有傳回資料，請重試或繼續手動填寫。"
-            : "GitHub returned no data within the configured inactivity timeout; retry or continue manually.",
+            ? "等了太久，GitHub 還沒有傳回專案資料。請重試，或繼續手動填寫。"
+            : "GitHub took too long to send the project data. Retry or continue filling in the details yourself.",
         ],
         [
           "CANCELLED",
@@ -2288,6 +2338,70 @@ describe("GuidedOnboardingView", () => {
     );
   });
 
+  it.each(LANGUAGES)(
+    "points an idle project to its visible analysis action in $tag",
+    ({ tag, chrome }) => {
+      const idle = state({
+        step: "analysis",
+        repositories: [repository({ analysisStatus: "idle", analysis: null })],
+      });
+      const label =
+        chrome === "zh-TW" ? chromeText(tag, "分析專案") : "Analyze project";
+      const message =
+        chrome === "zh-TW"
+          ? chromeText(tag, "這個專案還沒分析。按「分析專案」開始。")
+          : "This project hasn’t been analyzed yet. Select “Analyze project” to start.";
+      const activeMessage =
+        chrome === "zh-TW"
+          ? chromeText(tag, "這個專案還沒分析。請查看上方的批次進度。")
+          : "This project hasn’t been analyzed yet. Check the batch progress above.";
+      const required =
+        chrome === "zh-TW"
+          ? chromeText(tag, "請先確認專案選取。")
+          : "Confirm your project selection first.";
+      const render = (overrides: Partial<GuidedOnboardingViewProps>) =>
+        renderToStaticMarkup(
+          <GuidedOnboardingView
+            {...props({
+              locale: tag,
+              state: idle,
+              ...overrides,
+            })}
+          />,
+        );
+
+      for (const markup of [
+        render({}),
+        render({
+          batchAnalysisView: <section>Analysis results</section>,
+          batchAnalysisTerminal: true,
+        }),
+      ]) {
+        expect(markup).toContain(`>${label}</button>`);
+        expect(markup).toMatch(
+          new RegExp(`<p data-analysis-status="[^"]*"[^>]*>${message}</p>`),
+        );
+        expect(markup).not.toContain(required);
+      }
+
+      const active = render({
+        batchAnalysisView: <section>Analysis progress</section>,
+      });
+      expect(active).toContain(activeMessage);
+      expect(active).not.toContain(`>${label}</button>`);
+      expect(active).not.toContain(required);
+
+      const unconfirmed = render({
+        state: { ...idle, selectionConfirmed: false },
+      });
+      expect(unconfirmed).toContain(required);
+      expect(unconfirmed).not.toContain(message);
+      expect(unconfirmed).toMatch(
+        new RegExp(`<button[^>]*disabled[^>]*>${label}</button>`),
+      );
+    },
+  );
+
   it("uses the durable batch seam in place of serial analysis and gates continuation on terminal state", () => {
     const activeMarkup = renderToStaticMarkup(
       <GuidedOnboardingView
@@ -2339,7 +2453,7 @@ describe("GuidedOnboardingView", () => {
     expect(terminalMarkup).toMatch(
       /<button(?![^>]*disabled)[^>]*>Start batch analysis<\/button>/,
     );
-    expect(terminalMarkup).not.toContain("Run preflight again");
+    expect(terminalMarkup).not.toContain("Run the checks again");
     expect(terminalMarkup).toMatch(/<button[^>]*>Back<\/button>/);
     expect(terminalMarkup).toContain('data-analysis-result="octocat/demo"');
     expect(terminalMarkup).toContain("src/parser.ts");
@@ -2439,8 +2553,8 @@ describe("GuidedOnboardingView", () => {
       );
       expect(markup).not.toContain(
         chrome === "zh-TW"
-          ? chromeText(tag, "請先完成可用的分析前檢查。")
-          : "Complete an available preflight before starting.",
+          ? chromeText(tag, "開始分析前，請先完成檢查。")
+          : "Finish the checks before starting analysis.",
       );
       const cards = markup.split("data-analysis-result=").slice(1);
       expect(cards).toHaveLength(projects.length);
@@ -2500,7 +2614,7 @@ describe("GuidedOnboardingView", () => {
           false,
           chrome === "zh-TW"
             ? "分析前檢查未完成，請重新檢查。"
-            : "Preflight did not finish; run it again.",
+            : "The checks before analysis didn’t finish. Run them again.",
         ],
         [
           {
@@ -2520,7 +2634,7 @@ describe("GuidedOnboardingView", () => {
           false,
           chrome === "zh-TW"
             ? "請先處理分析前檢查列出的問題。"
-            : "Resolve the issues listed in preflight first.",
+            : "Fix the problems listed in the checks before starting analysis.",
         ],
         [
           { status: "idle" },

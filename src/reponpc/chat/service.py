@@ -333,7 +333,12 @@ class GroundedChatService:
                             index_version=bundle_id,
                             locale=locale,
                             evidence_count=0,
-                            answer_markdown=visitor_message(answer_language, "scope_declined"),
+                            answer_markdown=visitor_message(
+                                answer_language,
+                                "scope_declined_unrelated"
+                                if scope == QuestionScope.UNRELATED
+                                else "scope_declined",
+                            ),
                             citations=(),
                             finish_reason="insufficient_context",
                             usage=None,
@@ -346,7 +351,9 @@ class GroundedChatService:
                                 (slug, url)
                                 for slug in projects
                                 if (url := index.repository_github_url(slug)) is not None
-                            ),
+                            )
+                            if scope == QuestionScope.IMPLEMENTATION
+                            else (),
                         )
                     if not ids:
                         return refuse(answer_language, language_diagnostics)

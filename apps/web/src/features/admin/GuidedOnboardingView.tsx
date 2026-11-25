@@ -1,4 +1,9 @@
-import { adminCopy, chromeText, copyFor } from "../../i18n/adminChrome";
+import {
+  adminCopy,
+  adminTemplate,
+  chromeText,
+  copyFor,
+} from "../../i18n/adminChrome";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
 
@@ -374,7 +379,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     retryAnalysis: "重新分析",
     prepareAnalysis: "準備批次分析",
     createBatch: "開始批次分析",
-    batchPreflightRequired: "請先完成可用的分析前檢查。",
+    batchPreflightRequired: "開始分析前，請先完成檢查。",
     batchPreflightLoading: "正在檢查分析條件，請稍候。",
     batchPreflightFailed: "分析前檢查未完成，請重新檢查。",
     batchPreflightBlocked: "請先處理分析前檢查列出的問題。",
@@ -625,10 +630,12 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     retryAnalysis: "Analyze again",
     prepareAnalysis: "Prepare batch analysis",
     createBatch: "Start batch analysis",
-    batchPreflightRequired: "Complete an available preflight before starting.",
+    batchPreflightRequired: "Finish the checks before starting analysis.",
     batchPreflightLoading: "Checking analysis conditions; please wait.",
-    batchPreflightFailed: "Preflight did not finish; run it again.",
-    batchPreflightBlocked: "Resolve the issues listed in preflight first.",
+    batchPreflightFailed:
+      "The checks before analysis didn’t finish. Run them again.",
+    batchPreflightBlocked:
+      "Fix the problems listed in the checks before starting analysis.",
     batchPreflightExpired:
       "The last check expired. Start batch analysis to check again.",
     batchActionPending: "Updating the current batch; please wait.",
@@ -1018,11 +1025,13 @@ function AnalysisStatusLine({
   copy,
   locale,
   error,
+  idleMessage,
 }: {
   repository: GuidedRepository;
   copy: Copy;
   locale: Locale;
   error?: BatchOperationError | null;
+  idleMessage: string;
 }) {
   const unavailable = repository.analysisStatus === "unavailable";
   return (
@@ -1047,7 +1056,7 @@ function AnalysisStatusLine({
                     locale,
                   )
                 : copy.unavailable
-            : copy.analysisRequired}
+            : idleMessage}
     </p>
   );
 }
@@ -1129,6 +1138,7 @@ function BatchAnalysisResults({
   copy,
   busy,
   actionError,
+  idleMessage,
   onAnalyze,
   analyzeAction,
 }: {
@@ -1137,6 +1147,7 @@ function BatchAnalysisResults({
   copy: Copy;
   busy: boolean;
   actionError?: BatchOperationError | null;
+  idleMessage: string;
   onAnalyze: GuidedOnboardingViewProps["onAnalyze"];
   analyzeAction?: (repository: GuidedRepository) => {
     button: ReactNode;
@@ -1167,6 +1178,7 @@ function BatchAnalysisResults({
                 copy={copy}
                 locale={locale}
                 error={actionError}
+                idleMessage={idleMessage}
               />
               {analysisReady(repository) && (
                 <EvidenceGroups
@@ -2321,6 +2333,21 @@ function AnalysisStep({
   const hasBatchAnalysis = batchAnalysisView !== undefined;
   const hasActiveBatch =
     batchAnalysisActive ?? (hasBatchAnalysis && !batchAnalysisTerminal);
+  const idleMessage = !state.selectionConfirmed
+    ? copyFor(
+        locale,
+        "這個專案還沒分析。",
+        "This project hasn’t been analyzed yet.",
+      )
+    : hasActiveBatch
+      ? copyFor(
+          locale,
+          "這個專案還沒分析。請查看上方的批次進度。",
+          "This project hasn’t been analyzed yet. Check the batch progress above.",
+        )
+      : chromeLocale(locale) === "zh-TW"
+        ? adminTemplate(locale)`這個專案還沒分析。按「${copy.analyze}」開始。`
+        : `This project hasn’t been analyzed yet. Select “${copy.analyze}” to start.`;
   const repositories = selectedRepositories(state);
   const completedSingleAnalysis = repositories.find(
     (repository) =>
@@ -2508,6 +2535,7 @@ function AnalysisStep({
             repositories={repositories}
             busy={busy || hasActiveBatch || batchActionsBlocked}
             actionError={batchActions?.error}
+            idleMessage={idleMessage}
             onAnalyze={onAnalyze}
             analyzeAction={hasActiveBatch ? undefined : analyzeAction}
           />
@@ -2563,6 +2591,7 @@ function AnalysisStep({
                       copy={copy}
                       locale={locale}
                       error={batchActions?.error}
+                      idleMessage={idleMessage}
                     />
                     {analysisReady(repository) && (
                       <EvidenceGroups
@@ -2577,9 +2606,9 @@ function AnalysisStep({
                 );
               })}
             </ul>
-          ) : (
+          ) : !state.selectionConfirmed ? (
             <p>{copy.analysisRequired}</p>
-          )}
+          ) : null}
         </>
       )}
       <footer className="guided-analysis__actions">
@@ -3215,14 +3244,17 @@ function ReviewStep({
   busy,
   onCreateDraft,
   onAction,
-  unreviewedCount,
+  translation: { unreviewedCount, unreviewedFields },
 }: {
   state: GuidedOnboardingState;
   copy: Copy;
   busy: boolean;
   onCreateDraft: GuidedOnboardingViewProps["onCreateDraft"];
   onAction: GuidedOnboardingViewProps["onAction"];
-  unreviewedCount: number;
+  translation: Pick<
+    ReturnType<typeof useProfileTranslation>,
+    "unreviewedCount" | "unreviewedFields"
+  >;
 }) {
   const repositories = selectedRepositories(state);
   const confirmationReason = busy
@@ -3248,6 +3280,15 @@ function ReviewStep({
       <p className="px-meta" role="status" aria-live="polite">
         {copy.unreviewedTranslations(unreviewedCount)}
       </p>
+      {unreviewedFields.length > 0 && (
+        <ul>
+          {unreviewedFields.map(({ field, tags }) => (
+            <li key={field}>
+              {copy[`${field}Label`]} ({tags.map(endonym).join(", ")})
+            </li>
+          ))}
+        </ul>
+      )}
       <section
         className="p4-w2__review-profile"
         aria-labelledby="guided-review-profile-heading"
@@ -3870,7 +3911,7 @@ export function GuidedOnboardingView({
               onAction={onAction}
               onCreateDraft={onCreateDraft}
               state={state}
-              unreviewedCount={translation.unreviewedCount}
+              translation={translation}
             />
           )}
           {state.step === "draft" && (

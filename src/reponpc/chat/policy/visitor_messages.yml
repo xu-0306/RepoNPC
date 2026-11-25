@@ -21,6 +21,11 @@ messages:
     zh-CN: "这里介绍项目做什么、怎么设计；代码细节请到 GitHub 查看。"
     en: "This portfolio explains what the projects do and how they're designed. See GitHub for code details."
     es: "Aquí se explica qué hacen los proyectos y cómo están diseñados. Consulta GitHub para ver los detalles del código."
+  scope_declined_unrelated:
+    zh-TW: "這個網站只回答和作品集擁有者的專案有關的問題。歡迎問我這些專案能做什麼。"
+    zh-CN: "这个网站只回答和作品集拥有者的项目有关的问题。欢迎问我这些项目能做什么。"
+    en: "This site only answers questions about the portfolio owner's projects. Ask me what one of these projects does."
+    es: "Este sitio solo responde preguntas sobre los proyectos de la persona titular del portafolio. Pregúntame para qué sirve alguno de esos proyectos."
   owner_prefix:
     zh-TW: "{owner} 自述：{text}"
     zh-CN: "{owner} 自述：{text}"
