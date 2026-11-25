@@ -15,7 +15,7 @@ from enum import StrEnum
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from reponpc.indexing.sources import EmbeddingProvider
-from reponpc.providers.error_messages import MAX_ERROR_MESSAGE_CHARS
+from reponpc.providers.error_messages import MAX_ERROR_MESSAGE_CHARS, PUBLISH_MESSAGE_LIMIT
 
 
 class ProviderFailureCode(StrEnum):
@@ -40,12 +40,16 @@ class ProviderErrorKind(StrEnum):
 class ProviderError(RuntimeError):
     """Safe exception text with optional bounded admin-only provider diagnostics."""
 
+    __slots__ = ("provider_message",)
+
     def __init__(
         self,
         code: ProviderFailureCode,
         *,
         upstream_status: int | None = None,
         upstream_message: str | None = None,
+        provider_message: str | None = None,
+        retry_after_seconds: int | None = None,
         kind: ProviderErrorKind | None = None,
     ) -> None:
         if not isinstance(code, ProviderFailureCode):
@@ -64,7 +68,19 @@ class ProviderError(RuntimeError):
         ):
             raise ValueError("upstream_message must be bounded redacted text")
         self.upstream_message = upstream_message
+        if provider_message is not None and (
+            not isinstance(provider_message, str) or len(provider_message) > PUBLISH_MESSAGE_LIMIT
+        ):
+            raise ValueError("provider_message must be bounded redacted text")
+        self.provider_message = provider_message
+        self.retry_after_seconds = retry_after_seconds
         super().__init__("model provider failed")
+
+    def __reduce__(self) -> str | tuple[object, ...]:
+        # Keep owner diagnostics out of serialized exception state.
+        if type(self) is ProviderError:
+            return type(self), (self.code,), self.__dict__
+        return super().__reduce__()
 
 
 @dataclass(frozen=True, slots=True)

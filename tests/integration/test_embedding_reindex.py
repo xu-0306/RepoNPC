@@ -23,6 +23,7 @@ from reponpc.admin.embedding_reindex import (
     ProductionFrozenProfileBuilder,
     ReindexCancelled,
     ReindexCandidate,
+    ReindexDeadline,
     ReindexTimedOut,
 )
 from reponpc.bundles.archive import BundleError, build_bundle, verify_bundle_archive
@@ -99,12 +100,11 @@ def test_production_reindex_stops_between_passages_and_retains_cache(tmp_path, s
         github_api_url="https://api.github.com",
         max_bundle_bytes=8 * 1024 * 1024,
         source_resolver=Resolver(),
-        monotonic=lambda: clock[0],
     )
     previous = manager.status().active_bundle_id
     try:
         with pytest.raises(ReindexCancelled if stop == "cancel" else ReindexTimedOut):
-            builder(profile, provider, lambda: cancelled[0], 20)
+            builder(profile, provider, lambda: cancelled[0], ReindexDeadline(20, lambda: clock[0]))
         assert len(calls) == 1 and len(calls[0]) <= 6
         assert len(list((tmp_path / "data" / "passage-cache").glob("*.json"))) == len(calls[0])
         assert list((tmp_path / "data" / "embedding-reindex").iterdir()) == []
@@ -557,19 +557,13 @@ def test_deadline_after_provider_transition_rolls_back_before_activation_commit(
         coordinator.shutdown()
 
 
-@pytest.mark.parametrize(
-    ("available", "expected"),
-    [(None, 30 * 60), (lambda: False, 30 * 60), (lambda: True, 2 * 60 * 60)],
-)
-def test_available_descriptions_extend_only_the_overall_reindex_deadline(
-    tmp_path: Path, available, expected: int
-) -> None:
+def test_reindex_without_descriptions_retains_deadline_from_build_start(tmp_path: Path) -> None:
     _database, providers, manager, registry, _selected, transition = _system(tmp_path)
     deadlines: list[float] = []
 
     def builder(profile, provider, cancel_requested, deadline):
         del cancel_requested
-        deadlines.append(deadline)
+        deadlines.append(deadline.expires_at)
         return _candidate(tmp_path, profile, provider, 1)
 
     coordinator = EmbeddingReindexCoordinator(
@@ -577,14 +571,13 @@ def test_available_descriptions_extend_only_the_overall_reindex_deadline(
         manager=manager,
         builder=builder,
         provider_transition=transition,
-        descriptions_available=available,
         monotonic=lambda: 1000.0,
     )
     try:
         profile_a = registry.create(_profile(providers["a"]))
         coordinator.queue(profile_a.profile_id)
         coordinator.wait(profile_a.profile_id, timeout=10)
-        assert deadlines == [1000.0 + expected]
+        assert deadlines == [1000.0 + 30 * 60]
     finally:
         coordinator.shutdown()
 
@@ -811,7 +804,7 @@ def test_production_builder_uses_frozen_profile_over_public_yaml_embedding(
         source_resolver=Resolver(),  # type: ignore[arg-type]
     )
 
-    candidate = builder(profile, provider, lambda: False, float("inf"))
+    candidate = builder(profile, provider, lambda: False, ReindexDeadline(float("inf")))
     try:
         assert candidate.verified.manifest.embedding == profile.identity
         assert candidate.verified.manifest.config_sha256 == hashlib.sha256(config_bytes).hexdigest()

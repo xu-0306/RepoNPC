@@ -598,12 +598,36 @@ messages, exception text, model output, prompts, source text, IDs, paths,
 symbols, credentials or URLs. The authenticated progress DTO/receipt likewise
 contains only the three closed states and nonnegative integer counts.
 
-Every model request uses the existing fair admin batch provider permit, bounded
-by the 85% description-stage share of the overall build deadline (2 hours when
-a description model is available, otherwise 30 minutes). Cancellation
+Every model request uses the existing fair admin batch provider permit and,
+under ADR-120, waits at most 300 seconds; retries follow the run's history (see
+the specification), and the description stage has no overall deadline while the
+30-minute build deadline protects vectors and verification. Cancellation
 and whole-build expiry retain their existing abort behavior; missing/invalid
 descriptions degrade to source vectors without another provider. No automatic
 cloud fallback or visitor-time description request is introduced.
+
+**Owner-visible provider diagnostics (ADR-120, owner-approved 2026-11-25).** On
+the owner description path only, a non-2xx provider response body is read up to
+16 KiB. The first nonblank string of JSON `error.message`, `message`, `detail`,
+`error` is used, otherwise the bounded text. A non-JSON body recognized as HTML
+(media type `text/html` or `application/xhtml+xml`, or a doctype or opening
+element first when the media type is missing, `text/plain` or
+`application/octet-stream`) is reduced to its title and readable body text with
+entities decoded and attributes, comments and `head`/`script`/`style`/`noscript`/
+`template`/`svg` content dropped; JSON string fields stay literal. Before display, the configured API
+key, base URL and host and their URL-encoded, quote-plus and JSON-escaped forms,
+plus `sk-` tokens, bearer tokens and any run of 32 or more token characters, are
+replaced with `•••`; control characters other than line feed and tab are removed,
+whitespace is collapsed and the result is cut to 500 characters (empty means
+null). The text travels on the provider error outside its message, arguments,
+representation and pickled state. It and Responses reasoning summaries (secrets
+suppressed, source quotes allowed because the page is owner-only, labelled
+unverified) appear only in the authenticated, no-store, in-memory publication
+activity feed and render as plain text. They are never written to logs,
+`publication.json` or other runtime state, the description cache, bundles or
+public data, and never appear in visitor responses, SSE or status or in model
+setup endpoints, where the rule "no raw upstream body is returned" still holds.
+Logs keep only closed description failure codes.
 
 ## 30. Cloudflare Tunnel visitor address (0.5.10, ADR-100)
 

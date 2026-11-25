@@ -10,7 +10,7 @@ import {
   isLanguageTag,
   type LanguageTag,
 } from "../../i18n/languages";
-import { publicationMessages } from "../../i18n/messages";
+import { publicationMessages } from "../../i18n/publicationMessages";
 import "../../p4-w3.css";
 import { useEffect, useRef, useState } from "react";
 import { guidedErrorMessage, type SiteLocales } from "./guidedOnboarding";
@@ -19,6 +19,7 @@ import { ChatAnswerPanel } from "./ChatAnswerPanel";
 import { ChatUsagePanel } from "./ChatUsagePanel";
 import {
   PublishActivityFeed,
+  PublishProviderDiagnostic,
   type PublicationActivity,
 } from "./PublishActivityFeed";
 import { CoverageFaqPanel } from "./CoverageFaqPanel";
@@ -66,6 +67,7 @@ interface PublicationStatus {
     total_batches: number;
     described: number;
     missing: number;
+    eta_seconds?: number | null;
   } | null;
   activity?: PublicationActivity[] | null;
   elapsed_seconds?: number | null;
@@ -505,14 +507,29 @@ export function LocalPublishingWorkspace({
     )
       setPreview(result);
   }
+  const doneWithMissing =
+    status?.state === "ready" &&
+    status.description_progress?.state === "done" &&
+    status.description_progress.missing > 0;
+  const lastDescriptionError = status?.activity
+    ?.slice()
+    .reverse()
+    .find(
+      (entry) =>
+        entry.timed_out != null ||
+        entry.status != null ||
+        entry.provider_message != null,
+    );
   const prepareLabelFor = (locale: LanguageTag) =>
-    chromeLocale(locale) === "zh-TW"
-      ? status?.index_ready
-        ? chromeText(locale, "檢查專案並更新 NPC")
-        : chromeText(locale, "準備 NPC 並套用")
-      : status?.index_ready
-        ? "Check projects and update NPC"
-        : "Prepare and apply NPC";
+    doneWithMissing
+      ? publicationMessages[locale].live.publishAgain
+      : chromeLocale(locale) === "zh-TW"
+        ? status?.index_ready
+          ? chromeText(locale, "檢查專案並更新 NPC")
+          : chromeText(locale, "準備 NPC 並套用")
+        : status?.index_ready
+          ? "Check projects and update NPC"
+          : "Prepare and apply NPC";
   const prepareLabel = prepareLabelFor(locale);
   async function save(prepare: boolean) {
     const saved = await request<LocalDraftBody>("/api/admin/portfolio", {
@@ -1000,8 +1017,26 @@ export function LocalPublishingWorkspace({
                     status.description_progress.total_batches,
                   )
                 : status.description_progress.missing > 0
-                  ? copy.missing(status.description_progress.missing)
+                  ? copy.missing(
+                      status.description_progress.missing,
+                      new Intl.NumberFormat(locale, {
+                        style: "percent",
+                        maximumFractionDigits: 1,
+                      }).format(
+                        status.description_progress.missing /
+                          ((status.description_progress.described ?? 0) +
+                            status.description_progress.missing),
+                      ),
+                    )
                   : null}
+          </p>
+        )}
+        {doneWithMissing && lastDescriptionError && (
+          <p>
+            <PublishProviderDiagnostic
+              copy={copy.live}
+              entry={lastDescriptionError}
+            />
           </p>
         )}
         {status?.description_progress?.state === "done" &&

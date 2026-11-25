@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from reponpc.admin.analysis_selection import AnalysisSelectionRegistry
 from reponpc.admin.batch_resolver import BatchResolverError
-from reponpc.admin.embedding_reindex import EmbeddingReindexCoordinator
+from reponpc.admin.embedding_reindex import EmbeddingReindexCoordinator, ReindexDeadline
 from reponpc.admin.local_portfolio import LocalPortfolioStore, _draft_from_validated
 from reponpc.admin.local_publication import LocalPortfolioBuilder, LocalPublication
 from reponpc.config.models import _LEGACY_DEFAULT_INCLUDE_PATTERNS
@@ -383,12 +383,12 @@ def test_local_embedding_cancellation_checks_after_inflight_batch(tmp_path):
     provider.embed_passages = finish_then_cancel
     try:
         with pytest.raises(ReindexCancelled):
-            builder(profile, provider, lambda: cancelled[0], time.monotonic() + 20)
+            builder(profile, provider, lambda: cancelled[0], ReindexDeadline(20))
         assert len(calls) == 1 and len(calls[0]) <= 6
         assert len(list((tmp_path / "data" / "passage-cache").glob("*.json"))) == len(calls[0])
         assert list(builder.root.iterdir()) == []
         with pytest.raises(ReindexTimedOut):
-            builder(profile, provider, lambda: False, time.monotonic() - 1)
+            builder(profile, provider, lambda: False, ReindexDeadline(-1))
         assert len(calls) == 1
         assert list(builder.root.iterdir()) == []
     finally:
@@ -397,7 +397,6 @@ def test_local_embedding_cancellation_checks_after_inflight_batch(tmp_path):
 
 def test_local_bundle_does_not_require_fixture_topic_and_restores(tmp_path):
     import re
-    import time
 
     from reponpc.bundles.archive import verify_retained_bundle_directory
     from tests.integration.test_embedding_reindex import RuntimeFixtureEmbedding
@@ -442,7 +441,7 @@ def test_local_bundle_does_not_require_fixture_topic_and_restores(tmp_path):
 
     candidate = LocalPortfolioBuilder(
         draft, data_directory=tmp_path, resolver=Resolver(), max_bundle_bytes=10 * 1024 * 1024
-    )(Profile(), provider, lambda: False, time.monotonic() + 30)
+    )(Profile(), provider, lambda: False, ReindexDeadline(30))
     directory = candidate.verified.directory
     assert candidate.verified.index.lexical_candidates("retrieval", limit=1) == []
     assert candidate.verified.index.lexical_smoke_test()

@@ -5,16 +5,13 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
-from urllib.parse import quote, quote_plus, unquote, urlsplit
+
+from reponpc.providers.private_values import normalize_private_text, normalized_private_values
 
 MAX_SUMMARY_CHARACTERS = 4096
 MAX_SUMMARY_PARAGRAPHS = 8
 _COPY_WINDOW = 32
 _URL = re.compile(r"(?:https?://|www\.)", re.IGNORECASE)
-
-
-def _normalized(value: str) -> str:
-    return "".join(unicodedata.normalize("NFKC", unquote(value)).casefold().split())
 
 
 class PublicSummaryFilter:
@@ -26,7 +23,7 @@ class PublicSummaryFilter:
     """
 
     def __init__(self, prompts: Iterable[str], private_values: Iterable[str | None]) -> None:
-        normalized_prompts = tuple(_normalized(value) for value in prompts if value)
+        normalized_prompts = tuple(normalize_private_text(value) for value in prompts if value)
         self._copies = {
             prompt[index : index + _COPY_WINDOW]
             for prompt in normalized_prompts
@@ -35,15 +32,7 @@ class PublicSummaryFilter:
         self._short_prompts = tuple(
             prompt for prompt in normalized_prompts if 8 <= len(prompt) < _COPY_WINDOW
         )
-        self._private: set[str] = set()
-        for value in private_values:
-            if not value:
-                continue
-            for variant in (value, quote(value, safe=""), quote_plus(value, safe="")):
-                self._private.add(_normalized(variant))
-            hostname = urlsplit(value).hostname if "://" in value else None
-            if hostname:
-                self._private.add(_normalized(hostname))
+        self._private = normalized_private_values(private_values)
         self._characters = 0
         self._paragraphs = 0
         self._suppressed = False
@@ -51,7 +40,7 @@ class PublicSummaryFilter:
     def project(self, text: object) -> str | None:
         if self._suppressed or not isinstance(text, str) or not text.strip():
             return None
-        normalized = _normalized(text)
+        normalized = normalize_private_text(text)
         if (
             len(text) > MAX_SUMMARY_CHARACTERS
             or _URL.search(text)

@@ -11,7 +11,7 @@ import { CoverageFaqPanel } from "./CoverageFaqPanel";
 import { chromeLocale, endonym, type LanguageTag } from "../../i18n/languages";
 import { ADMIN_CHROMES, SITE_SETS } from "./__fixtures__/siteLanguages";
 import { LANGUAGES } from "../../i18n/languages";
-import { publicationMessages } from "../../i18n/messages";
+import { publicationMessages } from "../../i18n/publicationMessages";
 
 // The suite uses Node; retain hook state while exercising the real component's
 // event handlers and element tree, without mounting unrelated polling panels.
@@ -61,7 +61,17 @@ it.each(LANGUAGES.map(({ tag }) => tag))(
     const copy = publicationMessages[locale];
     for (const [state, missing, expected] of [
       ["running", 0, copy.running(2, 5)],
-      ["done", 7, copy.missing(7)],
+      [
+        "done",
+        7,
+        copy.missing(
+          7,
+          new Intl.NumberFormat(locale, {
+            style: "percent",
+            maximumFractionDigits: 1,
+          }).format(7 / 19),
+        ),
+      ],
       ["unavailable", 0, copy.unavailable],
     ] as const) {
       hooks.values[1] = {
@@ -162,10 +172,27 @@ it("keeps description message keys aligned in every registered language", () => 
       "activitySampleToggle",
       "activityTitle",
       "elapsed",
+      "live",
       "missing",
       "running",
       "sampleLabel",
       "unavailable",
+    ]);
+    expect(Object.keys(copy.live).sort()).toEqual([
+      "calculating",
+      "eta",
+      "generating",
+      "noResponse",
+      "providerQuote",
+      "publishAgain",
+      "resume",
+      "retry",
+      "status",
+      "stopped",
+      "summary",
+      "thinking",
+      "timeout",
+      "waiting",
     ]);
     expect(Object.keys(copy.activity).sort()).toEqual([
       "describeBatch",
@@ -182,7 +209,8 @@ it("keeps description message keys aligned in every registered language", () => 
     }
     expect(copy.running(29, 31)).toContain("29");
     expect(copy.running(29, 31)).toContain("31");
-    expect(copy.missing(37)).toContain("37");
+    expect(copy.missing(37, "5%")).toContain("37");
+    expect(copy.missing(37, "5%")).toContain("5%");
     expect(copy.unavailable.length).toBeGreaterThan(10);
   }
 });
@@ -1097,5 +1125,74 @@ it.each([false, true])(
     expect(html).toContain(
       measured ? "about 6 min." : "about as long as the first run.",
     );
+  },
+);
+
+it.each([
+  ["zh-TW", "有 12.5% 的段落沒有說明", "再發佈一次", "AI 服務商回應 418"],
+  ["zh-CN", "有 12.5% 的段落没有说明", "再发布一次", "AI 服务商回应 418"],
+  [
+    "en",
+    "12.5% of code passages have no description",
+    "Publish again",
+    "AI provider returned 418",
+  ],
+  ["es", "12,5", "Volver a publicar", "El proveedor de IA respondió con 418"],
+] as const)(
+  "shows the missing percentage and reuses the publish action in %s",
+  (locale, percent, label, statusCopy) => {
+    const ownerText =
+      "Provider said <script>no</script> https://support.example/status";
+    const view = workspace(locale, vi.fn() as <T>() => Promise<T>);
+    hooks.values[1] = {
+      state: "ready",
+      index_ready: true,
+      description_progress: {
+        state: "done",
+        missing: 3,
+        described: 21,
+        done_batches: 4,
+        total_batches: 4,
+      },
+      activity: [
+        {
+          seq: 1,
+          stage: "describe_done",
+          at: "2026-11-20T08:00:00Z",
+          provider_message: ownerText,
+          status: 418,
+        },
+        { seq: 2, stage: "verify", at: "2026-11-20T08:00:09Z" },
+      ],
+    };
+    const rendered = view.render();
+    expect(
+      rendered.some(
+        (node) =>
+          node.props.role === "status" &&
+          typeof node.props.children === "string" &&
+          node.props.children.includes(percent),
+      ),
+    ).toBe(true);
+    const diagnostic = rendered.find(
+      (node) =>
+        (node.props.entry as { provider_message?: string } | undefined)
+          ?.provider_message === ownerText,
+    );
+    expect(diagnostic).toBeDefined();
+    const html = renderToStaticMarkup(diagnostic!);
+    expect(html).toContain(statusCopy);
+    expect(html).toContain(
+      "&lt;script&gt;no&lt;/script&gt; https://support.example/status",
+    );
+    expect(html).not.toMatch(/<script|<a\b|href=/u);
+    expect(
+      rendered.some(
+        (node) =>
+          node.type === "button" &&
+          node.props.children === label &&
+          typeof node.props.onClick === "function",
+      ),
+    ).toBe(true);
   },
 );

@@ -1,4 +1,4 @@
-import { adminTemplate, copyFor } from "../../i18n/adminChrome";
+import { adminTemplate, chromeText, copyFor } from "../../i18n/adminChrome";
 import { chromeLocale } from "../../i18n/languages";
 import type { LanguageTag as Locale } from "../../i18n/languages";
 
@@ -68,16 +68,42 @@ export function retryAfter(seconds: number, locale: Locale): string {
     : `Try again in about ${formatDuration(seconds, locale)}.`;
 }
 
-export function formatDuration(seconds: number, locale: Locale): string {
+export function formatDuration(
+  seconds: number,
+  locale: Locale,
+  style: "units" | "clock" | "estimate" | "elapsed" = "units",
+): string {
   const boundedSeconds = Math.max(0, Math.round(seconds));
-  const minutes = Math.floor(boundedSeconds / 60);
+  const wholeMinutes = Math.floor(boundedSeconds / 60);
   const remainder = boundedSeconds % 60;
-  if (chromeLocale(locale) === "zh-TW") {
-    return minutes > 0
-      ? adminTemplate(locale)`${minutes} 分 ${remainder} 秒`
-      : adminTemplate(locale)`${remainder} 秒`;
+  if (style === "clock")
+    return `${wholeMinutes}:${String(remainder).padStart(2, "0")}`;
+
+  const estimate = style === "estimate";
+  if (estimate && seconds < 60) {
+    return locale === "es"
+      ? "menos de un minuto"
+      : copyFor(locale, "不到 1 分鐘", "less than a minute");
   }
-  return minutes > 0 ? `${minutes}m ${remainder}s` : `${remainder}s`;
+  const totalMinutes = estimate ? Math.round(seconds / 60) : wholeMinutes;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  const chinese = chromeLocale(locale) === "zh-TW";
+  const [hourUnit, minuteUnit, secondUnit] = chinese
+    ? [chromeText(locale, " 小時"), " 分", " 秒"]
+    : style === "units"
+      ? ["h", "m", "s"]
+      : [" h", " min", " s"];
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${hours}${hourUnit}`);
+  if (minutes > 0 || style === "elapsed" || (!estimate && hours > 0)) {
+    parts.push(`${minutes}${minuteUnit}`);
+  }
+  if (!estimate) parts.push(`${remainder}${secondUnit}`);
+  const duration = parts.join(" ");
+  if (!estimate) return duration;
+  if (chinese) return adminTemplate(locale)`約 ${duration}`;
+  return locale === "es" ? `alrededor de ${duration}` : `about ${duration}`;
 }
 
 function clockAfter(seconds: number, locale: Locale, nowMs: number): string {

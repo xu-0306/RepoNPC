@@ -6,6 +6,7 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 from reponpc.providers.chat_stream import ChatStreamParser, ProviderActivity
@@ -23,11 +24,13 @@ from reponpc.providers.contracts import (
 )
 from reponpc.providers.error_messages import provider_error_message
 from reponpc.providers.http_transport import (
+    ProviderHttpResponse,
     ProviderHttpTransport,
     ProviderOrigin,
     UrllibProviderHttpTransport,
     failure_for_status,
     failure_kind_for_status,
+    raise_publish_http_error,
 )
 from reponpc.providers.model_catalog import openai_model_available
 from reponpc.providers.response_diagnostics import ProviderResponseError, ResponseIssue
@@ -106,6 +109,7 @@ class OpenAICompatibleChatProvider(ChatProvider):
         *,
         on_progress: Callable[[ProviderActivity], None] | None = None,
         cancelled: Callable[[], bool] = lambda: False,
+        owner_diagnostics: bool = False,
     ) -> ProviderResult:
         _validate_request(self.capabilities_config, messages, max_output_tokens, timeout)
         request: dict[str, Any] = {
@@ -126,6 +130,9 @@ class OpenAICompatibleChatProvider(ChatProvider):
                 },
             }
         started = time.monotonic()
+        publish_error = partial(
+            raise_publish_http_error, private_values=(self.base_url, self.api_key)
+        )
         if on_progress is not None:
             stream_lines = getattr(self.transport, "stream_lines", None)
             if not callable(stream_lines):
@@ -141,8 +148,11 @@ class OpenAICompatibleChatProvider(ChatProvider):
                 timeout=timeout,
                 cancelled=cancelled,
                 on_line=parser.line,
+                **({"on_error_response": publish_error} if owner_diagnostics else {}),
             )
             if status != 200:
+                if owner_diagnostics:
+                    publish_error(ProviderHttpResponse(status, {}, b""))
                 raise ProviderError(
                     failure_for_status(status), kind=failure_kind_for_status(status)
                 )
@@ -164,6 +174,8 @@ class OpenAICompatibleChatProvider(ChatProvider):
             timeout=timeout,
         )
         if response.status != 200:
+            if owner_diagnostics:
+                publish_error(response)
             raise ProviderError(
                 _failure_for_response(response.status, response.body),
                 kind=failure_kind_for_status(response.status),
@@ -224,9 +236,16 @@ class OpenAICompatibleChatProvider(ChatProvider):
         *,
         on_progress: Callable[[ProviderActivity], None],
         cancelled: Callable[[], bool],
+        owner_diagnostics: bool = False,
     ) -> ProviderResult:
         if not callable(getattr(self.transport, "stream_lines", None)):
-            return self.generate(messages, response_schema, max_output_tokens, timeout)
+            return self.generate(
+                messages,
+                response_schema,
+                max_output_tokens,
+                timeout,
+                owner_diagnostics=owner_diagnostics,
+            )
         return self.generate(
             messages,
             response_schema,
@@ -234,6 +253,7 @@ class OpenAICompatibleChatProvider(ChatProvider):
             timeout,
             on_progress=on_progress,
             cancelled=cancelled,
+            owner_diagnostics=owner_diagnostics,
         )
 
     def _headers(self, additional: dict[str, str] | None = None) -> dict[str, str]:

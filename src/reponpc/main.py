@@ -1565,33 +1565,26 @@ def _configure_embedding_reindex(settings: EnvironmentSettings) -> None:
             max_bundle_bytes=settings.max_bundle_bytes,
             source_resolver=github_sources,
             participation_collector=github_sources.participation,
-            description_supplier=lambda deadline: _passage_description_generator(
-                settings, deadline
+            description_supplier=lambda cancelled: _passage_description_generator(
+                settings, cancelled
             ),
         ),
         provider_transition=provider_transition,
-        descriptions_available=_descriptions_available,
         on_activated=publish_activation,
     )
     app.state.embedding_reindex_coordinator = coordinator
     app.state.admin_operations = replace(operations, embedding_reindex=coordinator)
 
 
-def _descriptions_available() -> bool:
-    return (
-        app.state.description_runtime_supplier() is not None and app.state.chat_limits is not None
-    )
-
-
 def _passage_description_generator(
-    settings: EnvironmentSettings, deadline: float
+    settings: EnvironmentSettings, cancelled: Callable[[], bool]
 ) -> PassageDescriptionGenerator | None:
     runtime = app.state.description_runtime_supplier()
     limits = app.state.chat_limits
     if runtime is None or limits is None:
         return None
     return PassageDescriptionGenerator(
-        runtime, limits, settings.data_dir / "description-cache", deadline=deadline
+        runtime, limits, settings.data_dir / "description-cache", cancelled=cancelled
     )
 
 
@@ -1686,7 +1679,7 @@ def _configure_local_publication(settings: EnvironmentSettings) -> None:
         resolver=github_sources,
         participation_collector=github_sources.participation,
         max_bundle_bytes=settings.max_bundle_bytes,
-        description_supplier=lambda deadline: _passage_description_generator(settings, deadline),
+        description_supplier=lambda cancelled: _passage_description_generator(settings, cancelled),
         transition_factory=transition_factory,
         stop_remote=stop_remote,
         source_resolver=LocalArchiveResolver(

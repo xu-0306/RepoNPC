@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from reponpc.providers.chat_stream import ProviderActivity
@@ -16,7 +17,12 @@ from reponpc.providers.contracts import (
     ProviderResult,
     ResponseSchema,
 )
-from reponpc.providers.http_transport import failure_for_status, failure_kind_for_status
+from reponpc.providers.http_transport import (
+    ProviderHttpResponse,
+    failure_for_status,
+    failure_kind_for_status,
+    raise_publish_http_error,
+)
 from reponpc.providers.openai_compatible import (
     OpenAICompatibleChatProvider,
     _failure_for_response,
@@ -25,6 +31,7 @@ from reponpc.providers.openai_compatible import (
     _usage,
     _validate_request,
 )
+from reponpc.providers.private_values import normalize_private_text, normalized_private_values
 from reponpc.providers.public_summary import PublicSummaryFilter
 from reponpc.providers.response_diagnostics import (
     ProviderResponseError,
@@ -128,11 +135,11 @@ class ResponsesStreamParser:
         self,
         on_activity: Callable[[ProviderActivity], None],
         on_summary: Callable[[str], None],
-        privacy: PublicSummaryFilter,
+        project_summary: Callable[[object], str | None],
     ) -> None:
         self._on_activity = on_activity
         self._on_summary = on_summary
-        self._privacy = privacy
+        self._project_summary = project_summary
         self._data: list[str] = []
         self._items: dict[tuple[object, object], str] = {}
         self._ignored_items: set[tuple[object, object]] = set()
@@ -200,7 +207,7 @@ class ResponsesStreamParser:
             if identity in self._summaries:
                 raise ValueError
             self._summaries.add(identity)
-            text = self._privacy.project(chunk.get("text"))
+            text = self._project_summary(chunk.get("text"))
             if text is not None:
                 self._on_summary(text)
         elif kind == "response.output_text.delta":
@@ -250,6 +257,7 @@ class OpenAIResponsesChatProvider(OpenAICompatibleChatProvider):
         on_progress: Callable[[ProviderActivity], None] | None = None,
         cancelled: Callable[[], bool] = lambda: False,
         on_summary: Callable[[str], None] | None = None,
+        owner_diagnostics: bool = False,
     ) -> ProviderResult:
         _validate_request(self.capabilities_config, messages, max_output_tokens, timeout)
         request: dict[str, Any] = {
@@ -271,11 +279,25 @@ class OpenAIResponsesChatProvider(OpenAICompatibleChatProvider):
                 }
             }
         started = time.monotonic()
+        publish_error = partial(
+            raise_publish_http_error, private_values=(self.base_url, self.api_key)
+        )
         if on_progress is not None:
-            privacy = PublicSummaryFilter(
-                (item.content for item in messages), (self.base_url, self.api_key)
+            if owner_diagnostics:
+                private = normalized_private_values((self.base_url, self.api_key))
+
+                def project_summary(text: object) -> str | None:
+                    if not isinstance(text, str) or not text.strip():
+                        return None
+                    normalized = normalize_private_text("".join(c for c in text if c.isprintable()))
+                    return None if any(value in normalized for value in private) else text
+            else:
+                project_summary = PublicSummaryFilter(
+                    (item.content for item in messages), (self.base_url, self.api_key)
+                ).project
+            parser = ResponsesStreamParser(
+                on_progress, on_summary or (lambda _: None), project_summary
             )
-            parser = ResponsesStreamParser(on_progress, on_summary or (lambda _: None), privacy)
             stream_lines = getattr(self.transport, "stream_lines", None)
             if not callable(stream_lines):
                 raise ProviderError(ProviderFailureCode.UNAVAILABLE)
@@ -289,8 +311,11 @@ class OpenAIResponsesChatProvider(OpenAICompatibleChatProvider):
                 timeout=timeout,
                 cancelled=cancelled,
                 on_line=parser.line,
+                **({"on_error_response": publish_error} if owner_diagnostics else {}),
             )
             if status != 200:
+                if owner_diagnostics:
+                    publish_error(ProviderHttpResponse(status, {}, b""))
                 raise ProviderError(
                     failure_for_status(status), kind=failure_kind_for_status(status)
                 )
@@ -304,6 +329,8 @@ class OpenAIResponsesChatProvider(OpenAICompatibleChatProvider):
                 timeout=timeout,
             )
             if response.status != 200:
+                if owner_diagnostics:
+                    publish_error(response)
                 raise ProviderError(
                     _failure_for_response(response.status, response.body),
                     kind=failure_kind_for_status(response.status),
@@ -328,6 +355,7 @@ class OpenAIResponsesChatProvider(OpenAICompatibleChatProvider):
         on_progress: Callable[[ProviderActivity], None],
         cancelled: Callable[[], bool],
         on_summary: Callable[[str], None],
+        owner_diagnostics: bool = False,
     ) -> ProviderResult:
         return self.generate(
             messages,
@@ -337,4 +365,5 @@ class OpenAIResponsesChatProvider(OpenAICompatibleChatProvider):
             on_progress=on_progress,
             cancelled=cancelled,
             on_summary=on_summary,
+            owner_diagnostics=owner_diagnostics,
         )

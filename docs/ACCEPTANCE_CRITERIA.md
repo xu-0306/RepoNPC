@@ -1626,7 +1626,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 - **Given** primary `REPOSITORY_FACT` code passages, mixed other source roles, and the explicitly selected analysis runtime,
 - **When** an explicit publication or reindex runs,
-- **Then** English plus the default language (English only when default is English) are requested through the fair admin batch lane, sorted by path/line in batches of at most 30/45,000 content characters; an oversized passage stands alone. Model-visible numbers are local 1..k. Check number range/uniqueness, exact language fields, string type, English 20–400/other 10–250 characters, nonblank text and no controls. Only missing items retry once. Three consecutive wholly failed batches or an immediate authorization failure stop generation, while remaining passages use fallback vectors. The stage consumes at most 85% of remaining overall time, and the overall reindex deadline is 2 hours when a description model is available (30 minutes otherwise); overall cancellation/deadline still aborts the build.
+- **Then** English plus the default language (English only when default is English) are requested through the fair admin batch lane, sorted by path/line in batches of at most 30/45,000 content characters; an oversized passage stands alone. Model-visible numbers are local 1..k. Check number range/uniqueness, exact language fields, string type, English 20–400/other 10–250 characters, nonblank text and no controls. Only missing items retry once. Three consecutive wholly failed batches stop generation, while remaining passages use fallback vectors. Provider failures, request limits and deadlines follow AC-188–AC-190 (ADR-120, which replaced the immediate authorization stop, the 85% share and the 2-hour deadline); overall cancellation still aborts the build.
 - **Cache:** Atomic per-passage entries contain descriptions, validation hashes and timestamps only; keys change with prompt version/languages/path/symbol/normalized content. Corrupt, expired and malformed entries are discarded, storage is at most 64 MiB/90 days, hits make no generation call, and interrupted work resumes only uncached batches. Completed descriptions are cached before a cancellation is observed. Provider diagnostics and source text are absent from cache envelopes and logs.
 - **Verification:** `tests/unit/test_passage_descriptions.py`; includes malformed/duplicate/missing numbers, controls, retry call counts, auth/timeout/cancellation, cache corruption/bounds/identity and injected instructions with structure-only validation.
 
@@ -1789,7 +1789,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 - **Given** a local preparation in progress, finished or failed,
 - **When** the status, prepare or cancel response is read,
-- **Then** it adds `activity` (at most 40 entries, oldest first, each with an increasing `seq`) and nullable `elapsed_seconds`. Stages are the closed set `repository|read|describe_batch|describe_retry|describe_done|embed|verify`. Counts are nonnegative integers, strings are printable only and bounded (name 100, path 200, text 200), at most three paths. Vector progress advances one line in place. Nothing is persisted. Prompts, credentials and unvalidated model output never appear; the only model text is one validated description per finished batch. A new preparation clears the list.
+- **Then** it adds `activity` (at most 40 entries, oldest first, each with an increasing `seq`) and nullable `elapsed_seconds`. Stages are the closed set `repository|read|describe_batch|describe_retry|describe_wait|describe_thinking|describe_backoff|describe_stopped|describe_done|embed|verify` (the ADR-120 stages and fields are covered by AC-191–AC-194). Counts are nonnegative integers, strings are printable only and bounded (name 100, path 200, text 200), at most three paths. Vector progress advances one line in place. Nothing is persisted. Prompts and credentials never appear; model text is one validated description per finished batch plus, under ADR-120, at most three Responses reasoning summaries for the current batch labelled unverified. A new preparation clears the list.
 - **UI:** A current-step card shows the project, timestamped step in plain words, file paths, elapsed time, batch or embedding progress when available, and the latest model-written description. A labelled, keyboard-scrollable `role="log"` shows up to five preceding steps in time order, with native disclosures for earlier steps and individual samples. The panel is open with a first-publish waiting note while preparing and collapsed afterwards, when the card is titled as the last preparation. Names, paths and model text render as escaped plain text, unchanged in Simplified Chinese. Every registered language has the same keys.
 - **Verification:** generator event, publication feed sanitization/bounds/restart, server-rendered feed in every language, and the Simplified Chinese copy parity test.
 
@@ -2249,3 +2249,63 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Given** an owner is checking, running or retrying analysis
 - **When** the page shows its heading, checks, stages, time used, limits, retry choices or a direct failure message
 - **Then** the text explains them in everyday language in zh-TW, zh-CN, en and es, without terms such as controlled batch, active execution time, safety ceiling, model attempts or embeddings. The underlying limits, stages and recovery actions are unchanged.
+
+### AC-188 - One hung description request cannot stall a publish
+
+**Maps to:** FR-004/027/035, NFR-001/014, AC-122/140, ADR-099/120
+
+- **Given** a publish with an analysis model where one description request does not answer
+- **When** 300 seconds pass from dispatch (connection setup included)
+- **Then** that attempt counts as a timeout and is retried under AC-189, the publish continues, and a description stage longer than 2 hours is not aborted by a time limit. The 30-minute build limit starts when vectors start; a vector or verification timeout keeps the last known-good bundle. Without an analysis model the 30-minute limit counts from the build start.
+
+### AC-189 - Retries follow this run's history, not the status code
+
+**Maps to:** FR-004/027/035, NFR-001/003, AC-122, ADR-099/120
+
+- **Given** a publish whose description requests fail with any HTTP status (tested with 401, 402, 418, 503 and 599), a timeout or a connection failure
+- **When** no request of this run has returned a result yet
+- **Then** descriptions stop at once and the feed shows the failure under AC-191.
+- **When** at least one request of this run has returned a result
+- **Then** the request is retried after 30, 120 and 300 seconds, a returned result resets the sequence, the third failed retry stops descriptions, and cancellation during a wait takes effect within 0.5 seconds without another dispatch. Cached results are kept and a later publish resumes only missing passages.
+
+### AC-190 - A 429 Retry-After is honored
+
+**Maps to:** FR-004/027, NFR-001, ADR-120
+
+- **Given** a retry-eligible 429 response with `Retry-After` as delta-seconds or an HTTP-date
+- **When** the next retry is scheduled
+- **Then** that step waits the provider's time clamped to 0–600 seconds; any other response uses the scheduled step.
+
+### AC-191 - The provider's own error text, masked, only for the owner
+
+**Maps to:** FR-018/022, NFR-003/009, SECURITY section 29, ADR-120
+
+- **Given** a non-2xx description response whose body is OpenAI-style JSON, `{"detail": …}`, `{"error": "…"}`, HTML or plain text, larger than 16 KiB, containing control characters, or empty
+- **When** the owner reads the preparation status
+- **Then** the feed shows the HTTP status and the extracted text (at most 500 characters, null when empty) with the API key, base URL, host and their encoded forms and key-like tokens masked. An HTML error page (by media type, or by a leading doctype or element when the media type is missing or generic) shows only its title and readable body text, consecutive duplicates removed, never markup, CSS or script; masking applies to the extracted text and JSON string fields stay literal. Nothing maps a status code to RepoNPC's own explanation. The text never appears in logs, exception text or pickled state, `publication.json`, the description cache, bundles, visitor responses/SSE/status or model setup endpoints.
+
+### AC-192 - The owner sees what the model is doing
+
+**Maps to:** FR-018/022, NFR-003/009, AC-141, ADR-104/120
+
+- **Given** a Responses provider that streams reasoning summaries, or a Chat Completions or Ollama provider that does not
+- **When** a description request runs
+- **Then** the current request line shows the model activity (thinking or writing) and, only when supplied, up to three complete summaries labelled unverified; a summary containing a configured secret is suppressed. No text is invented for providers without summaries, and descriptions still validate, cache and resume as before. Visitor chat summary filtering is unchanged.
+
+### AC-193 - An estimated remaining time that ignores cached batches
+
+**Maps to:** FR-018/022, NFR-009, AC-124, ADR-120
+
+- **Given** a publish with fully cached and uncached description batches
+- **When** fewer than two batches that sent a request have finished
+- **Then** `eta_seconds` is null and the page says the estimate is being calculated.
+- **When** two or more have finished
+- **Then** `eta_seconds` is the rounded mean duration of the latest five such batches times the batches still scheduled for a request; it is absent from the publication receipt. The page shows it in the admin language as "less than a minute" below 60 seconds, otherwise rounded to whole minutes with hours from 60 minutes (for example 「約 1 小時 40 分」 / "about 1 h 40 min").
+
+### AC-194 - Live waiting, retry and pause feedback in every language
+
+**Maps to:** FR-018/022/027, NFR-009, AC-141, ADR-104/120
+
+- **Given** the authenticated preparation page in zh-TW, zh-CN, en or es
+- **When** a request waits, retries, times out, stops, or the publish ends with missing descriptions
+- **Then** the page shows a per-second waiting timer (not announced by screen readers), the retry countdown with "retry n of 3", the provider status and text or the no-status timeout sentence, the generic sentence that publishing again continues where it stopped, the missing percentage and count, and the existing publish action. The waiting timer and retry countdown use `m:ss`; elapsed time adds hours from 60 minutes (「已進行 1 小時 50 分 20 秒」 / "Elapsed 1 h 50 min 20 s"); the hint promises no duration and says the estimate updates as batches finish. Provider and model text render as escaped plain text, never as links or markup.

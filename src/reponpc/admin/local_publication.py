@@ -16,7 +16,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Annotated, Any, Literal, get_args
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -33,6 +33,7 @@ from reponpc.admin.embedding_reindex import (
     CancellableSourceResolver,
     EmbeddingReindexCoordinator,
     ReindexCandidate,
+    ReindexDeadline,
     ReindexOutcome,
     _BoundedResolver,
     _collect_participation,
@@ -73,14 +74,37 @@ class DescriptionProgressState(BaseModel):
     total_batches: int = Field(ge=0)
     described: int = Field(ge=0)
     missing: int = Field(ge=0)
+    eta_seconds: int | None = Field(default=None, ge=0)
 
 
 ActivityStage = Literal[
-    "repository", "read", "describe_batch", "describe_retry", "describe_done", "embed", "verify"
+    "repository",
+    "read",
+    "describe_batch",
+    "describe_retry",
+    "describe_done",
+    "describe_wait",
+    "describe_thinking",
+    "describe_backoff",
+    "describe_stopped",
+    "embed",
+    "verify",
 ]
 _ACTIVITY_STAGES = get_args(ActivityStage)
-_ACTIVITY_INTS = ("done", "total", "count", "cached", "files", "described", "missing")
-_ACTIVITY_TEXT_LIMITS = {"slug": 100, "path": 200, "text": 200}
+_ACTIVITY_INTS = (
+    "done",
+    "total",
+    "count",
+    "cached",
+    "files",
+    "described",
+    "missing",
+    "attempt",
+    "attempts",
+    "wait_seconds",
+)
+_REQUEST_STAGES = ("describe_wait", "describe_thinking")
+_ACTIVITY_TEXT_LIMITS = {"slug": 100, "path": 200, "text": 200, "provider_message": 500}
 ACTIVITY_LIMIT = 40
 
 
@@ -102,6 +126,16 @@ class ActivityEntry(BaseModel):
     files: int | None = Field(default=None, ge=0)
     described: int | None = Field(default=None, ge=0)
     missing: int | None = Field(default=None, ge=0)
+    status: int | None = Field(default=None, ge=100, le=599)
+    provider_message: str | None = Field(default=None, max_length=500)
+    wait_seconds: int | None = Field(default=None, ge=0, le=600)
+    attempt: int | None = Field(default=None, ge=1)
+    attempts: int | None = Field(default=None, ge=1)
+    timed_out: bool | None = None
+    model_activity: Literal["thinking", "generating"] | None = None
+    summaries: list[Annotated[str, Field(max_length=500)]] | None = Field(
+        default=None, max_length=3
+    )
 
 
 def _printable(value: object, limit: int) -> str:
@@ -130,7 +164,7 @@ def _safe_description_progress(value: object) -> dict[str, Any] | None:
         return None
     if result.done_batches > result.total_batches:
         return None
-    return result.model_dump()
+    return result.model_dump(exclude_unset=True)
 
 
 class LocalArchiveResolver:
@@ -205,13 +239,18 @@ class LocalPortfolioBuilder:
         profile: EmbeddingProfile,
         provider: EmbeddingProvider,
         cancel_requested: Callable[[], bool],
-        deadline: float,
+        deadline: ReindexDeadline,
     ) -> ReindexCandidate:
+        generator = (
+            self.description_supplier(cancel_requested) if self.description_supplier else None
+        )
+        if generator is not None:
+            deadline.defer()
         self.root.mkdir(parents=True, exist_ok=True)
         workspace = Path(tempfile.mkdtemp(prefix="prepare-", dir=self.root))
         verified = None
         try:
-            _raise_if_stopped(cancel_requested, deadline, time.monotonic)
+            deadline.check(cancel_requested)
             config = parse_public_config_bytes(self.draft.content.encode("utf-8"))
             source_root = workspace / "source"
             source_root.mkdir()
@@ -252,7 +291,6 @@ class LocalPortfolioBuilder:
                 github_html_url="/",
                 origin="local",
             )
-            generator = self.description_supplier(deadline) if self.description_supplier else None
             if generator is None and self.description_unavailable is not None:
                 self.description_unavailable()
             built = build_index_bundle(
@@ -261,16 +299,16 @@ class LocalPortfolioBuilder:
                 resolver=_BoundedResolver(
                     self.resolver,
                     cancel_requested,
-                    deadline,
-                    time.monotonic,
+                    deadline.expires_at,
+                    deadline.monotonic,
                 ),
                 participation_collector=(
                     partial(
                         _collect_participation,
                         self.participation_collector,
                         cancel_requested,
-                        deadline,
-                        time.monotonic,
+                        deadline.expires_at,
+                        deadline.monotonic,
                     )
                     if self.participation_collector is not None
                     else None
@@ -280,11 +318,12 @@ class LocalPortfolioBuilder:
                 embedding_identity_override=profile.identity,
                 passage_cache=self.cache,
                 description_generator=generator,
+                before_vectors=deadline.start if generator is not None else None,
                 description_progress=self.description_progress,
                 activity=self.activity,
-                check_stopped=lambda: _raise_if_stopped(cancel_requested, deadline, time.monotonic),
+                check_stopped=partial(deadline.check, cancel_requested),
             )
-            _raise_if_stopped(cancel_requested, deadline, time.monotonic)
+            deadline.check(cancel_requested)
             if self.activity is not None:
                 self.activity("verify", {})
             verified = verify_bundle_archive(
@@ -294,7 +333,7 @@ class LocalPortfolioBuilder:
                 expected_embedding=profile.identity,
                 max_bundle_bytes=self.max_bundle_bytes,
             )
-            _raise_if_stopped(cancel_requested, deadline, time.monotonic)
+            deadline.check(cancel_requested)
             query = provider.embed_query(["RepoNPC semantic activation smoke"])
             if query.shape != (1, profile.dimension) or not all(
                 math.isfinite(float(v)) for v in query.flat
@@ -307,7 +346,7 @@ class LocalPortfolioBuilder:
                 bundle_directory=verified.directory,
                 settings=config.character.scene,
             )
-            _raise_if_stopped(cancel_requested, deadline, time.monotonic)
+            deadline.check(cancel_requested)
             return ReindexCandidate(verified, workspace)
         except Exception:
             if verified is not None:
@@ -352,6 +391,7 @@ class LocalPublication:
         # In-memory only: the live step feed is not part of the persisted receipt.
         self._activity: deque[dict[str, Any]] = deque(maxlen=ACTIVITY_LIMIT)
         self._activity_seq = 0
+        self._description_eta: int | None = None
         self._started: float | None = None
         self._ended: float | None = None
         self.path = data_directory / "local-portfolio" / "publication.json"
@@ -391,12 +431,15 @@ class LocalPublication:
         with self.lock:
             active = self.manager.status().active_bundle_id
             draft = self.store.read()
+            progress = _safe_description_progress(self.job.get("description_progress"))
+            if progress is not None:
+                progress["eta_seconds"] = (
+                    self._description_eta if progress["state"] == "running" else None
+                )
             return {
                 **self.job,
                 "retry_at": self.job.get("retry_at"),
-                "description_progress": _safe_description_progress(
-                    self.job.get("description_progress")
-                ),
+                "description_progress": progress,
                 "activity": list(self._activity),
                 "elapsed_seconds": (
                     None
@@ -446,6 +489,7 @@ class LocalPublication:
                 "description_progress": None,
             }
             self._activity.clear()
+            self._description_eta = None
             self._started, self._ended = time.monotonic(), None
             self._persist()
             try:
@@ -480,8 +524,11 @@ class LocalPublication:
                 self.coordinator.cancel(str(self.job.get("profile_id", "")))
             return self.status()
 
-    def _description_progress(self, done: int, total: int, described: int, missing: int) -> None:
+    def _description_progress(
+        self, done: int, total: int, described: int, missing: int, eta_seconds: int | None = None
+    ) -> None:
         with self.lock:
+            self._description_eta = eta_seconds
             previous = self.job.get("description_progress")
             unavailable = isinstance(previous, dict) and previous.get("state") == "unavailable"
             self.job["description_progress"] = {
@@ -508,7 +555,7 @@ class LocalPublication:
         if stage not in _ACTIVITY_STAGES:
             return
         entry: dict[str, Any] = {
-            "at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "at": datetime.now(UTC).isoformat(timespec="milliseconds"),
             "stage": stage,
         }
         for key, limit in _ACTIVITY_TEXT_LIMITS.items():
@@ -521,7 +568,18 @@ class LocalPublication:
             value = fields.get(key)
             if type(value) is int and value >= 0:
                 entry[key] = value
+        if stage in ("describe_backoff", "describe_stopped") or "status" in fields:
+            status = fields.get("status")
+            entry["status"] = status if type(status) is int and 100 <= status <= 599 else None
+            entry.setdefault("provider_message", None)
+        if type(fields.get("timed_out")) is bool:
+            entry["timed_out"] = fields["timed_out"]
+        if fields.get("model_activity") in ("thinking", "generating"):
+            entry["model_activity"] = fields["model_activity"]
         with self.lock:
+            if stage in _REQUEST_STAGES:
+                self._record_description_request(entry, fields.get("summary"))
+                return
             # Vector progress is one line that advances in place, not one entry per batch.
             if stage == "embed" and self._activity and self._activity[-1]["stage"] == "embed":
                 entry["seq"] = self._activity[-1]["seq"]
@@ -529,6 +587,30 @@ class LocalPublication:
                 return
             self._activity_seq += 1
             self._activity.append({"seq": self._activity_seq, **entry})
+
+    def _record_description_request(self, entry: dict[str, Any], summary: object) -> None:
+        summaries: list[str] = []
+        for index in range(len(self._activity) - 1, -1, -1):
+            previous = self._activity[index]
+            if previous.get("done") != entry.get("done"):
+                break
+            if previous["stage"] not in _REQUEST_STAGES:
+                continue
+            summaries = previous.get("summaries", [])
+            if index == len(self._activity) - 1 and previous.get("attempt") == entry.get("attempt"):
+                entry.update(seq=previous["seq"], at=previous["at"])
+                self._activity.pop()
+            else:
+                del self._activity[index]
+            break
+        if isinstance(summary, str) and (text := _printable(summary, 500)):
+            summaries = [*summaries[-2:], text]
+        if summaries:
+            entry["summaries"] = summaries
+        if "seq" not in entry:
+            self._activity_seq += 1
+            entry["seq"] = self._activity_seq
+        self._activity.append(entry)
 
     def _finished(self, outcome: ReindexOutcome) -> None:
         with self.lock:

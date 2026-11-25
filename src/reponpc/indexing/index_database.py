@@ -204,10 +204,12 @@ class IndexDatabaseBuilder:
         passage_cache: PassageVectorCache | None = None,
         check_stopped: Callable[[], None] | None = None,
         description_generator: PassageDescriptionGenerator | None = None,
+        before_vectors: Callable[[], None] | None = None,
         description_progress: DescriptionProgress | None = None,
         activity: ActivitySink | None = None,
     ) -> None:
         self._description_generator = description_generator
+        self._before_vectors = before_vectors
         self._description_progress = description_progress
         self._activity = activity or (lambda _stage, _fields: None)
         self._descriptions: dict[str, dict[str, str]] = {}
@@ -312,8 +314,10 @@ class IndexDatabaseBuilder:
                 )
             elif self._description_progress is not None:
                 self._description_progress(
-                    0, 0, 0, sum(is_primary_code(item) for item in all_evidence_rows)
+                    0, 0, 0, sum(is_primary_code(item) for item in all_evidence_rows), None
                 )
+            if self._before_vectors is not None:
+                self._before_vectors()
             self._insert_embeddings(connection, all_evidence_rows)
             connection.execute("COMMIT")
             self._quick_check(connection)

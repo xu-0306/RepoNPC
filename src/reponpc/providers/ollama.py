@@ -6,6 +6,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Any, Literal
 
 from reponpc.providers.chat_stream import ChatStreamParser, ProviderActivity
@@ -23,10 +24,12 @@ from reponpc.providers.contracts import (
 )
 from reponpc.providers.error_messages import provider_error_message
 from reponpc.providers.http_transport import (
+    ProviderHttpResponse,
     ProviderHttpTransport,
     ProviderOrigin,
     UrllibProviderHttpTransport,
     failure_for_status,
+    raise_publish_http_error,
 )
 from reponpc.providers.model_catalog import ollama_model_available
 from reponpc.providers.openai_compatible import (
@@ -150,6 +153,7 @@ class OllamaChatProvider(ChatProvider):
         *,
         on_progress: Callable[[ProviderActivity], None] | None = None,
         cancelled: Callable[[], bool] = lambda: False,
+        owner_diagnostics: bool = False,
     ) -> ProviderResult:
         if self._preparation_error is not None:
             raise ProviderError(self._preparation_error)
@@ -171,6 +175,7 @@ class OllamaChatProvider(ChatProvider):
         if self.capabilities_config.structured_output:
             request["format"] = response_schema
         started = time.monotonic()
+        publish_error = partial(raise_publish_http_error, private_values=(self.base_url,))
         if on_progress is not None:
             stream_lines = getattr(self.transport, "stream_lines", None)
             if not callable(stream_lines):
@@ -184,8 +189,11 @@ class OllamaChatProvider(ChatProvider):
                 timeout=timeout,
                 cancelled=cancelled,
                 on_line=parser.line,
+                **({"on_error_response": publish_error} if owner_diagnostics else {}),
             )
             if status != 200:
+                if owner_diagnostics:
+                    publish_error(ProviderHttpResponse(status, {}, b""))
                 raise ProviderError(failure_for_status(status))
             parser.finish()
             return ProviderResult(
@@ -209,6 +217,8 @@ class OllamaChatProvider(ChatProvider):
             timeout=timeout,
         )
         if response.status != 200:
+            if owner_diagnostics:
+                publish_error(response)
             raise ProviderError(
                 failure_for_status(response.status),
                 upstream_status=response.status,
@@ -254,9 +264,16 @@ class OllamaChatProvider(ChatProvider):
         *,
         on_progress: Callable[[ProviderActivity], None],
         cancelled: Callable[[], bool],
+        owner_diagnostics: bool = False,
     ) -> ProviderResult:
         if not callable(getattr(self.transport, "stream_lines", None)):
-            return self.generate(messages, response_schema, max_output_tokens, timeout)
+            return self.generate(
+                messages,
+                response_schema,
+                max_output_tokens,
+                timeout,
+                owner_diagnostics=owner_diagnostics,
+            )
         return self.generate(
             messages,
             response_schema,
@@ -264,6 +281,7 @@ class OllamaChatProvider(ChatProvider):
             timeout,
             on_progress=on_progress,
             cancelled=cancelled,
+            owner_diagnostics=owner_diagnostics,
         )
 
 

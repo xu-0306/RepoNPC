@@ -46,6 +46,31 @@ describe("GitHub pause explanation", () => {
     },
   );
 
+  it.each([
+    [
+      "zh-TW",
+      "請在約 39 分 0 秒 後再試。",
+      "請在約 1 小時 10 分 0 秒 後再試。",
+    ],
+    [
+      "zh-CN",
+      "请在约 39 分 0 秒 后再试。",
+      "请在约 1 小时 10 分 0 秒 后再试。",
+    ],
+    ["en", "Try again in about 39m 0s.", "Try again in about 1h 10m 0s."],
+    [
+      "es",
+      "Inténtalo de nuevo en unos 39m 0s.",
+      "Inténtalo de nuevo en unos 1h 10m 0s.",
+    ],
+  ] as const)(
+    "adds hours to the longer GitHub retry wait in %s",
+    (locale, short, long) => {
+      expect(githubRateLimitMessage(locale, 39 * 60, NOW)).toContain(short);
+      expect(githubRateLimitMessage(locale, 70 * 60, NOW)).toContain(long);
+    },
+  );
+
   it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
     "still explains the pause without a wait or clock time in %s",
     (locale) => {

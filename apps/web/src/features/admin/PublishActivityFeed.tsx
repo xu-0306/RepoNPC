@@ -1,5 +1,7 @@
-import { type CSSProperties, useEffect, useId, useRef } from "react";
-import type { PublicationMessages } from "../../i18n/messages";
+import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
+import type { PublicationMessages } from "../../i18n/publicationMessages";
+import type { LanguageTag } from "../../i18n/languages";
+import { formatDuration } from "./githubRetry";
 
 export interface PublicationActivity {
   seq: number;
@@ -10,6 +12,10 @@ export interface PublicationActivity {
     | "describe_batch"
     | "describe_retry"
     | "describe_done"
+    | "describe_wait"
+    | "describe_thinking"
+    | "describe_backoff"
+    | "describe_stopped"
     | "embed"
     | "verify";
   slug?: string | null;
@@ -23,18 +29,27 @@ export interface PublicationActivity {
   files?: number | null;
   described?: number | null;
   missing?: number | null;
+  status?: number | null;
+  provider_message?: string | null;
+  wait_seconds?: number | null;
+  attempt?: number | null;
+  attempts?: number | null;
+  timed_out?: boolean | null;
+  model_activity?: "thinking" | "generating" | null;
+  summaries?: string[] | null;
 }
 
 interface DescriptionProgress {
   state: "unavailable" | "running" | "done";
   done_batches: number;
   total_batches: number;
+  eta_seconds?: number | null;
 }
 
 // Fixed wording and numbers come from `copy`; names, paths and model text are
 // shown as-is next to it so a language conversion never rewrites them.
 function describeEntry(
-  a: PublicationMessages["activity"],
+  { activity: a, live }: PublicationMessages,
   entry: PublicationActivity,
 ): { action: string; prefix?: string; suffix?: string } {
   const n = (value?: number | null) => value ?? 0;
@@ -59,6 +74,14 @@ function describeEntry(
           n(missing),
         ),
       };
+    case "describe_wait":
+      return { action: live.waiting };
+    case "describe_thinking":
+      return { action: live[entry.model_activity ?? "thinking"] };
+    case "describe_backoff":
+      return { action: diagnosticLabel(live, entry) };
+    case "describe_stopped":
+      return { action: live.stopped };
     case "embed":
       return { action: a.embed(n(done), n(total)) };
     case "verify":
@@ -89,6 +112,80 @@ function sampleQuote(entry: PublicationActivity, label?: string) {
   );
 }
 
+function hasDiagnostic(entry: PublicationActivity) {
+  return (
+    entry.timed_out != null ||
+    entry.status != null ||
+    entry.provider_message != null
+  );
+}
+
+function diagnosticLabel(
+  copy: PublicationMessages["live"],
+  entry: PublicationActivity,
+) {
+  if (entry.status != null) return copy.status(entry.status);
+  return entry.timed_out ? copy.timeout : copy.noResponse;
+}
+
+function providerQuote(
+  copy: PublicationMessages["live"],
+  entry: PublicationActivity,
+) {
+  return (
+    entry.provider_message && (
+      <span className="publish-activity__provider-message">
+        {copy.providerQuote[0]}
+        {entry.provider_message}
+        {copy.providerQuote[1]}
+      </span>
+    )
+  );
+}
+
+export function PublishProviderDiagnostic({
+  copy,
+  entry,
+}: {
+  copy: PublicationMessages["live"];
+  entry: PublicationActivity;
+}) {
+  return hasDiagnostic(entry) ? (
+    <>
+      {diagnosticLabel(copy, entry)}
+      {providerQuote(copy, entry)}
+    </>
+  ) : null;
+}
+
+export function PublishActivityTimer({
+  entry,
+  copy,
+  locale,
+}: {
+  entry: PublicationActivity;
+  copy: PublicationMessages["live"];
+  locale: LanguageTag;
+}) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const elapsed = Math.max(0, Math.floor((now - Date.parse(entry.at)) / 1000));
+  const backoff = entry.stage === "describe_backoff";
+  const seconds = backoff ? (entry.wait_seconds ?? 0) - elapsed : elapsed;
+  const time = formatDuration(seconds, locale, "clock");
+  return (
+    <span aria-live="off">
+      {" · "}
+      {backoff
+        ? copy.retry(time, entry.attempt ?? 0, entry.attempts ?? 0)
+        : time}
+    </span>
+  );
+}
+
 export function PublishActivityFeed({
   copy,
   locale,
@@ -98,7 +195,7 @@ export function PublishActivityFeed({
   progress,
 }: {
   copy: PublicationMessages;
-  locale: string;
+  locale: LanguageTag;
   entries: PublicationActivity[];
   running: boolean;
   elapsedSeconds: number | null;
@@ -123,7 +220,7 @@ export function PublishActivityFeed({
   const recent = entries.slice(-6, -1);
   const earlier = entries.slice(0, entries.length - recent.length - 1);
   const elapsed = elapsedSeconds === null ? null : copy.elapsed(elapsedSeconds);
-  const { prefix, action, suffix } = describeEntry(copy.activity, current);
+  const { prefix, action, suffix } = describeEntry(copy, current);
   const files = fileList(current);
 
   const embedding = current.stage === "embed";
@@ -157,7 +254,7 @@ export function PublishActivityFeed({
   const rows = (steps: PublicationActivity[]) => (
     <ol className="publish-activity__steps" role="list">
       {steps.map((entry) => {
-        const { prefix, action, suffix } = describeEntry(copy.activity, entry);
+        const { prefix, action, suffix } = describeEntry(copy, entry);
         const detail = [entry.slug, fileList(entry)]
           .filter(Boolean)
           .join(" · ");
@@ -168,6 +265,27 @@ export function PublishActivityFeed({
               {prefix}
               {action}
               {suffix}
+              {entry.stage === "describe_backoff" && (
+                <>
+                  {providerQuote(copy.live, entry)}
+                  {" · "}
+                  {copy.live.retry(
+                    formatDuration(entry.wait_seconds ?? 0, locale, "clock"),
+                    entry.attempt ?? 0,
+                    entry.attempts ?? 0,
+                  )}
+                </>
+              )}
+              {entry.stage === "describe_stopped" && (
+                <>
+                  {" "}
+                  <PublishProviderDiagnostic
+                    copy={copy.live}
+                    entry={entry}
+                  />{" "}
+                  {copy.live.resume}
+                </>
+              )}
               {detail && " · "}
               {detail && <code>{detail}</code>}
             </span>
@@ -225,7 +343,34 @@ export function PublishActivityFeed({
               {time(current)} · {prefix}
               <strong>{action}</strong>
               {suffix}
+              {current.stage === "describe_backoff" &&
+                providerQuote(copy.live, current)}
+              {running &&
+                (current.stage === "describe_wait" ||
+                  current.stage === "describe_thinking" ||
+                  current.stage === "describe_backoff") && (
+                  <PublishActivityTimer
+                    key={current.seq}
+                    entry={current}
+                    copy={copy.live}
+                    locale={locale}
+                  />
+                )}
             </p>
+            {current.stage === "describe_stopped" && (
+              <p>
+                <PublishProviderDiagnostic copy={copy.live} entry={current} />{" "}
+                {copy.live.resume}
+              </p>
+            )}
+            {current.summaries && current.summaries.length > 0 && (
+              <div className="publish-activity__sample px-panel px-panel--inset">
+                <p className="px-meta">{copy.live.summary}</p>
+                {current.summaries.map((summary, index) => (
+                  <p key={index}>{summary}</p>
+                ))}
+              </div>
+            )}
             {files && (
               <p className="publish-activity__files">
                 <code>{files}</code>
@@ -253,6 +398,15 @@ export function PublishActivityFeed({
                     style={barStyle}
                   />
                 </>
+              )}
+              {meter && batch && (
+                <p className="px-meta">
+                  {copy.live.eta(
+                    batch.eta_seconds == null
+                      ? copy.live.calculating
+                      : formatDuration(batch.eta_seconds, locale, "estimate"),
+                  )}
+                </p>
               )}
               {elapsed && <p className="px-meta">{elapsed}</p>}
             </div>

@@ -237,6 +237,10 @@
 .publish-activity__meter > p.px-meta {
   margin-block-start: 6px;
 }
+.publish-activity__provider-message,
+.publish-activity__sample {
+  overflow-wrap: anywhere;
+}
 .publish-activity__sample.px-panel {
   font-size: 14px;
   padding: 8px 10px;

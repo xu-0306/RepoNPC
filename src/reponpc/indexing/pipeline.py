@@ -108,6 +108,7 @@ def build_index_bundle(
     passage_cache: PassageVectorCache | None = None,
     check_stopped: Callable[[], None] | None = None,
     description_generator: PassageDescriptionGenerator | None = None,
+    before_vectors: Callable[[], None] | None = None,
     description_progress: DescriptionProgress | None = None,
     activity: ActivitySink | None = None,
 ) -> BuiltBundle:
@@ -185,6 +186,7 @@ def build_index_bundle(
         passage_cache=passage_cache,
         check_stopped=check_stopped,
         description_generator=description_generator,
+        before_vectors=before_vectors,
         description_progress=description_progress,
         activity=activity,
     ).build(

@@ -187,12 +187,14 @@ class ProviderRuntime:
         on_progress: Callable[[str], None],
         cancelled: Callable[[], bool],
         on_summary: Callable[[str], None] | None = None,
+        owner_diagnostics: bool = False,
     ) -> ProviderResult:
         """Stream activity with one bounded Responses empty-stream retry when eligible."""
         with self._lock:
             chat = self.chat
         generate_summary = getattr(chat, "generate_with_public_summary", None)
         generate = getattr(chat, "generate_with_progress", None)
+        options = {"owner_diagnostics": True} if owner_diagnostics else {}
 
         def call(remaining: float) -> ProviderResult:
             if on_summary is not None and callable(generate_summary):
@@ -204,6 +206,7 @@ class ProviderRuntime:
                     on_progress=on_progress,
                     cancelled=cancelled,
                     on_summary=on_summary,
+                    **options,
                 )
             if callable(generate):
                 return generate(
@@ -213,10 +216,11 @@ class ProviderRuntime:
                     remaining,
                     on_progress=on_progress,
                     cancelled=cancelled,
+                    **options,
                 )
             return chat.generate(messages, response_schema, max_output_tokens, remaining)
 
-        if not isinstance(chat, OpenAIResponsesChatProvider):
+        if owner_diagnostics or not isinstance(chat, OpenAIResponsesChatProvider):
             return call(timeout)
 
         def check_stopped() -> None:

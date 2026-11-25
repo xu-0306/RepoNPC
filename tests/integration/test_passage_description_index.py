@@ -8,11 +8,14 @@ from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from urllib.parse import unquote
+from urllib.parse import quote, quote_plus, unquote
 
 import pytest
 
-from reponpc.admin.embedding_reindex import ProductionFrozenProfileBuilder
+from reponpc.admin.embedding_reindex import (
+    ProductionFrozenProfileBuilder,
+    ReindexDeadline,
+)
 from reponpc.admin.local_portfolio import LocalPortfolioStore
 from reponpc.admin.local_publication import ACTIVITY_LIMIT, ActivityEntry, LocalPublication
 from reponpc.bundles.archive import verify_bundle_archive
@@ -210,8 +213,8 @@ def test_local_publication_description_status_and_restart(tmp_path, available):
     value, chat, _ = generator(tmp_path)
     value.monotonic = time.monotonic
 
-    def supplier(deadline):
-        value.deadline = deadline
+    def supplier(cancelled):
+        value.cancelled = cancelled
         return value if available else None
 
     coordinator = EmbeddingReindexCoordinator(
@@ -255,7 +258,11 @@ def test_local_publication_description_status_and_restart(tmp_path, available):
         assert [ActivityEntry.model_validate(entry) for entry in activity]
         assert [entry["seq"] for entry in activity] == sorted({e["seq"] for e in activity})
         assert {"repository", "read", "embed", "verify"} <= set(stages)
-        assert {"describe_batch", "describe_done"} <= set(stages) if available else True
+        assert (
+            {"describe_batch", "describe_wait", "describe_done"} <= set(stages)
+            if available
+            else True
+        )
         assert ("describe_batch" in stages) == available
         assert status["elapsed_seconds"] >= 0
         assert "activity" not in publication.path.read_text(encoding="utf-8")
@@ -272,8 +279,8 @@ def test_frozen_reindex_uses_lazy_description_supplier(tmp_path, caplog):
     calls = []
     value, chat, _ = generator(tmp_path)
 
-    def supplier(deadline):
-        calls.append(deadline)
+    def supplier(cancelled):
+        calls.append(cancelled)
         return value
 
     def resolve(**kwargs):
@@ -294,14 +301,17 @@ def test_frozen_reindex_uses_lazy_description_supplier(tmp_path, caplog):
         github_api_url="https://api.github.com",
         max_bundle_bytes=10 * 1024 * 1024,
         source_resolver=SimpleNamespace(resolve=resolve),
-        monotonic=lambda: 0,
         description_supplier=supplier,
     )
     assert not calls
+
+    def cancelled():
+        return False
+
     try:
         with caplog.at_level("INFO"):
-            candidate = builder(profile, provider, lambda: False, 100)
-        assert calls == [100] and chat.calls
+            candidate = builder(profile, provider, cancelled, ReindexDeadline(100, lambda: 0))
+        assert calls == [cancelled] and chat.calls
         progress = [
             json.loads(record.getMessage())
             for record in caplog.records
@@ -375,6 +385,7 @@ def test_interrupted_description_receipt_is_terminal_and_retains_counts(tmp_path
         "total_batches": 3,
         "described": 30,
         "missing": 2,
+        "eta_seconds": None,
     }
     publication._finished(ReindexOutcome(None, "EMBEDDING_REINDEX_CANCELLED"))
     assert (
@@ -431,6 +442,7 @@ def test_admin_openapi_advertises_description_progress():
         "total_batches",
         "described",
         "missing",
+        "eta_seconds",
     }
     assert progress["additionalProperties"] is False
 
@@ -443,11 +455,17 @@ def test_main_supplier_uses_analysis_selection_and_shared_limits(tmp_path, monke
     # also accepts a search model marked reindexing by the publish itself.
     monkeypatch.setattr(main.app.state, "description_runtime_supplier", lambda: value.runtime)
     monkeypatch.setattr(main.app.state, "chat_limits", limits)
-    supplied = main._passage_description_generator(SimpleNamespace(data_dir=tmp_path), 80)
+
+    def cancelled():
+        return True
+
+    supplied = main._passage_description_generator(SimpleNamespace(data_dir=tmp_path), cancelled)
     assert supplied.runtime is value.runtime and supplied.limits is limits
-    assert supplied.deadline == 80 and supplied.root == tmp_path / "description-cache"
+    assert supplied.cancelled is cancelled and supplied.root == tmp_path / "description-cache"
     monkeypatch.setattr(main.app.state, "description_runtime_supplier", lambda: None)
-    assert main._passage_description_generator(SimpleNamespace(data_dir=tmp_path), 80) is None
+    assert (
+        main._passage_description_generator(SimpleNamespace(data_dir=tmp_path), cancelled) is None
+    )
 
 
 def test_analysis_temporary_indexes_do_not_enable_description_generation():
@@ -465,3 +483,285 @@ def test_analysis_temporary_indexes_do_not_enable_description_generation():
     ]
     assert len(calls) == 2
     assert all("description_generator" not in {kw.arg for kw in call.keywords} for call in calls)
+
+
+def _receipt_publication(tmp_path):
+    return LocalPublication(
+        store=LocalPortfolioStore(tmp_path),
+        data_directory=tmp_path,
+        coordinator=None,
+        registry=None,
+        manager=SimpleNamespace(status=lambda: SimpleNamespace(active_bundle_id=None)),
+        resolver=None,
+        max_bundle_bytes=1000,
+        transition_factory=lambda _: None,
+        stop_remote=lambda: None,
+    )
+
+
+def test_publish_status_and_logs_keep_only_allowed_diagnostics(tmp_path, caplog):
+    from fastapi.testclient import TestClient
+
+    from reponpc.providers.contracts import ProviderError
+    from reponpc.providers.http_transport import ProviderHttpResponse, raise_publish_http_error
+    from tests.security.test_admin_assets import ORIGIN, _login, local_admin_application
+
+    publication = _receipt_publication(tmp_path / "portfolio")
+    app = local_admin_application(tmp_path)
+    app.state.admin_operations = replace(app.state.admin_operations, local_publication=publication)
+    key = "synthetic+a made-up key/part"
+    base = "https://private.example.test/backend"
+    secrets = (
+        key,
+        quote(key, safe=""),
+        quote_plus(key, safe=""),
+        base,
+        "private.example.test",
+        "sk-SyntheticXyz",
+        "Bearer synthetic.012",
+        "aBC-" * 10,
+    )
+    label = "Owner-specific payment details:"
+    upstream = label + " " + " ".join(secrets)
+
+    def fail(_):
+        raise_publish_http_error(
+            ProviderHttpResponse(402, {}, json.dumps({"detail": upstream}).encode()),
+            private_values=(key, base),
+        )
+
+    value, _, _ = generator(tmp_path, fail)
+    with caplog.at_level("INFO"):
+        assert (
+            describe(
+                value,
+                [evidence()],
+                progress=publication._description_progress,
+                activity=publication._record_activity,
+            )
+            == {}
+        )
+    assert not list(value.root.glob("*.json"))
+    with pytest.raises(ProviderError) as caught:
+        fail(None)
+    error = caught.value
+    exception = str(error) + repr(error) + repr(error.args)
+    assert label not in exception + caplog.text
+    assert "passage.description.invalid_response" in caplog.text
+    with TestClient(app, base_url=ORIGIN) as client:
+        path = "/api/admin/portfolio/status"
+        assert client.get(path, headers={"Origin": ORIGIN}).status_code == 401
+        _login(client)
+        result = client.get(path, headers={"Origin": ORIGIN})
+        public = client.get("/api/public/status")
+    assert result.status_code == public.status_code == 200
+    (stopped,) = [
+        entry for entry in result.json()["activity"] if entry["stage"] == "describe_stopped"
+    ]
+    assert stopped["status"] == 402 and stopped["provider_message"] == label + " " + " ".join(
+        ["•••"] * len(secrets)
+    )
+    assert result.headers["cache-control"] == "no-store"
+    receipt = publication.path.read_text(encoding="utf-8")
+    assert label not in public.text + receipt
+    assert "provider_message" not in public.text + receipt
+    assert all(secret not in result.text + caplog.text + receipt + exception for secret in secrets)
+
+
+@pytest.mark.parametrize("interface", ["responses", "completions", "ollama"])
+def test_streamed_descriptions_coalesce_summaries_and_cache_only_results(tmp_path, interface):
+    from reponpc.providers.ollama import OllamaChatProvider
+    from reponpc.providers.openai_compatible import OpenAICompatibleChatProvider
+    from tests.unit.test_chat_stream import CAP, StreamTransport, ndjson, sse
+    from tests.unit.test_openai_responses import completed, events, provider
+    from tests.unit.test_public_summary import KEY
+
+    record = evidence(content="def keep_this_code_in_the_owner_summary(): return 12345")
+    description = {"en": EN, "zh-TW": ZH}
+    text = json.dumps({"items": [{"number": 1, "descriptions": description}]})
+    value, _, _ = generator(tmp_path)
+    summary = record.content
+    if interface == "responses":
+        frames = events("Model is starting", completed(text))
+        complete = frames[2]
+        frames[3:3] = [
+            {**complete, "summary_index": i, "text": item}
+            for i, item in enumerate(
+                ["second", "third", summary, KEY, KEY[:8] + "\x00" + KEY[8:]], 1
+            )
+        ]
+        chat, transport = provider(frames)
+    elif interface == "completions":
+        transport = StreamTransport(
+            sse(
+                {
+                    "choices": [
+                        {"delta": {"content": text, "reasoning": summary}, "finish_reason": "stop"}
+                    ]
+                }
+            )
+            + sse("[DONE]")
+        )
+        chat = OpenAICompatibleChatProvider(
+            "https://provider.example.test/v1", "completions", CAP, transport=transport
+        )
+    else:
+        transport = StreamTransport(
+            [
+                ndjson({"message": {"thinking": summary}, "done": False}),
+                ndjson({"message": {"content": text}, "done": True, "done_reason": "stop"}),
+            ]
+        )
+        chat = OllamaChatProvider("http://localhost:11434", "local", CAP, transport=transport)
+    value.runtime.replace_chat(chat)
+    publication = _receipt_publication(tmp_path)
+    snapshots = []
+
+    def activity(stage, fields):
+        publication._record_activity(stage, fields)
+        snapshots.append(publication.status()["activity"][-1])
+
+    assert describe(value, [record], activity=activity) == {str(record.evidence_id): description}
+    waiting = next(entry for entry in snapshots if entry["stage"] == "describe_wait")
+    (thinking,) = [
+        entry for entry in publication.status()["activity"] if entry["stage"] == "describe_thinking"
+    ]
+    assert (thinking["seq"], thinking["at"], thinking["attempt"]) == (
+        waiting["seq"],
+        waiting["at"],
+        1,
+    )
+    assert thinking["model_activity"] == "generating"
+    if interface == "responses":
+        assert thinking["summaries"] == ["second", "third", summary]
+        assert transport.requests[0]["reasoning"] == {"summary": "auto"}
+        assert any(entry.get("model_activity") == "thinking" for entry in snapshots)
+    else:
+        assert "summaries" not in thinking
+    assert KEY not in json.dumps(snapshots)
+    (cache_file,) = value.root.glob("*.json")
+    cached = cache_file.read_text(encoding="utf-8")
+    assert summary not in cached and KEY not in cached
+    assert json.loads(cached)["descriptions"] == description
+    assert describe(value, [record]) == {str(record.evidence_id): description}
+    assert len(transport.requests) == 1
+
+
+def test_description_empty_responses_stream_is_one_dispatch(tmp_path):
+    from tests.unit.test_openai_responses import provider
+
+    value, _, _ = generator(tmp_path)
+    chat, transport = provider([])
+    value.runtime.replace_chat(chat)
+    stages = []
+    assert describe(value, [evidence()], activity=lambda stage, _: stages.append(stage)) == {}
+    assert stages.count("describe_wait") == stages.count("describe_stopped") == 1
+    assert len(transport.requests) == 1
+
+
+@pytest.mark.parametrize("vector_seconds", [1799, 1800])
+def test_local_publication_starts_vector_and_verify_budget_after_long_descriptions(
+    tmp_path, vector_seconds
+):
+    from reponpc.admin.embedding_reindex import EmbeddingReindexCoordinator
+    from tests.unit.test_passage_descriptions import FakeTime
+
+    clock = FakeTime()
+    _db, providers, manager, registry, _, transition = _system(tmp_path)
+    provider = providers["a"]
+    profile = registry.probe(registry.create(_profile(provider)).profile_id)
+    store = LocalPortfolioStore(tmp_path / "data")
+    draft = store.save(
+        content=FIXTURE_CONFIG.read_text(encoding="utf-8"),
+        sprite_base64=None,
+        expected_revision=None,
+    )
+    completed = []
+    vector_started = []
+    verified_at = []
+
+    value, chat, _ = generator(tmp_path, clock=clock.monotonic)
+    original_describe = value.describe
+
+    def long_descriptions(*args, **kwargs):
+        result = original_describe(*args, **kwargs)
+        assert result and chat.calls
+        clock.now += 2 * 60 * 60 + 9
+        completed.append(clock.now)
+        return result
+
+    value.describe = long_descriptions
+    embed = provider.embed_passages
+    query = provider.embed_query
+
+    def timed_embed(texts):
+        if not vector_started:
+            vector_started.append(clock.now)
+            clock.now += vector_seconds
+        return embed(texts)
+
+    def timed_query(texts):
+        verified_at.append(clock.now)
+        return query(texts)
+
+    provider.embed_passages = timed_embed
+    provider.embed_query = timed_query
+    coordinator = EmbeddingReindexCoordinator(
+        registry=registry,
+        manager=manager,
+        builder=lambda *args: None,
+        provider_transition=transition,
+        monotonic=clock.monotonic,
+    )
+    publication = LocalPublication(
+        store=store,
+        data_directory=tmp_path / "data",
+        coordinator=coordinator,
+        registry=registry,
+        manager=manager,
+        resolver=SimpleNamespace(resolve=lambda **_: snapshot()),
+        max_bundle_bytes=10 * 1024 * 1024,
+        transition_factory=lambda _: transition,
+        stop_remote=lambda: None,
+        description_supplier=lambda _: value,
+    )
+    try:
+        publication.prepare(
+            expected_revision=draft.revision,
+            embedding_profile_id=profile.profile_id,
+            chat_profile_id="fixture",
+        )
+        coordinator.wait(profile.profile_id, timeout=30)
+        assert vector_started == completed == [7209]
+        status = publication.status()
+        if vector_seconds < 1800:
+            assert status["state"] == "ready" and verified_at == [7209 + vector_seconds]
+            assert manager.status().active_bundle_id
+        else:
+            assert status["state"] == "failed" and not verified_at
+            assert status["error_code"] == "EMBEDDING_REINDEX_TIMEOUT"
+            assert manager.status().active_bundle_id is None
+        assert chat.calls and list(value.root.glob("*.json"))
+    finally:
+        coordinator.shutdown()
+        manager.close()
+
+
+def test_live_eta_is_available_in_status_and_excluded_from_publication_receipt(tmp_path):
+    publication = _receipt_publication(tmp_path)
+    publication._description_progress(1, 7, 30, 0, None)
+    assert publication.status()["description_progress"]["eta_seconds"] is None
+    publication._description_progress(2, 7, 60, 0, 63)
+    assert publication.status()["description_progress"]["eta_seconds"] == 63
+    receipt = json.loads(publication.path.read_text(encoding="utf-8"))
+    assert receipt["description_progress"]["described"] == 60
+    assert "eta_seconds" not in receipt["description_progress"]
+
+
+def test_stopped_without_provider_text_reports_explicit_null_diagnostics(tmp_path):
+    publication = _receipt_publication(tmp_path)
+    publication._record_activity("describe_stopped", {"status": 599, "provider_message": None})
+    publication._record_activity("describe_stopped", {"status": None, "timed_out": True})
+    upstream, timeout = publication.status()["activity"]
+    assert upstream["status"] == 599 and upstream["provider_message"] is None
+    assert timeout["status"] is timeout["provider_message"] is None and timeout["timed_out"]

@@ -3,19 +3,25 @@
 from __future__ import annotations
 
 import ipaddress
+import math
+import re
 import socket
 import ssl
 import threading
 import time
 from collections.abc import Callable, Mapping
+from concurrent.futures import Future
 from contextlib import suppress
 from dataclasses import dataclass, field
-from http.client import HTTPConnection, HTTPException, HTTPMessage, HTTPSConnection
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from http.client import HTTPConnection, HTTPException, HTTPMessage, HTTPSConnection, IncompleteRead
 from typing import IO, Protocol, cast
 from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener  # noqa: F401
 
 from reponpc.providers.contracts import ProviderError, ProviderErrorKind, ProviderFailureCode
+from reponpc.providers.error_messages import PUBLISH_ERROR_BODY_LIMIT, publish_error_message
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,14 +122,19 @@ class UrllibProviderHttpTransport:
         timeout: float,
         cancelled: Callable[[], bool],
         on_line: Callable[[bytes], None],
+        on_error_response: Callable[[ProviderHttpResponse], None] | None = None,
     ) -> int:
         """Read a bounded NDJSON response while honoring cooperative cancellation."""
 
         if not method or timeout <= 0:
             raise ProviderError(ProviderFailureCode.TIMEOUT)
-        connection, target = self._connection(url, timeout)
+        if on_error_response is None:
+            connection, target = self._connection(url, timeout)
+            deadline = time.monotonic() + timeout
+        else:
+            deadline = time.monotonic() + timeout
+            connection, target = self._owner_stream_connection(url, deadline, cancelled)
         consumed = 0
-        deadline = time.monotonic() + timeout
         finished = threading.Event()
         expired = threading.Event()
         active_socket: socket.socket | None = None
@@ -154,6 +165,21 @@ class UrllibProviderHttpTransport:
             connection.request(method, target, body=body, headers=dict(headers))
             active_socket = connection.sock
             response = connection.getresponse()
+            if on_error_response is not None and not 200 <= response.status < 300:
+                payload = b""
+                try:
+                    payload = response.read(min(self._max_response_bytes, PUBLISH_ERROR_BODY_LIMIT))
+                except IncompleteRead as exc:
+                    payload = exc.partial
+                except HTTPException, OSError:
+                    # The HTTP status and headers are available even if the error body stalls.
+                    payload = b""
+                if cancelled():
+                    raise InterruptedError
+                on_error_response(
+                    ProviderHttpResponse(response.status, dict(response.headers.items()), payload)
+                )
+                return int(response.status)
             if response.status >= 300:
                 return int(response.status)
             while True:
@@ -190,7 +216,7 @@ class UrllibProviderHttpTransport:
         except (HTTPException, OSError) as exc:
             if cancelled():
                 raise InterruptedError from None
-            if expired.is_set():
+            if expired.is_set() or (on_error_response is not None and time.monotonic() >= deadline):
                 raise ProviderError(ProviderFailureCode.TIMEOUT) from None
             raise ProviderError(ProviderFailureCode.UNAVAILABLE) from exc
         finally:
@@ -198,7 +224,36 @@ class UrllibProviderHttpTransport:
             connection.close()
             watcher.join(timeout=0.1)
 
-    def _connection(self, url: str, timeout: float) -> tuple[HTTPConnection, str]:
+    def _owner_stream_connection(
+        self, url: str, deadline: float, cancelled: Callable[[], bool]
+    ) -> tuple[HTTPConnection, str]:
+        if cancelled():
+            raise InterruptedError
+        resolved: Future[tuple[HTTPConnection, str]] = Future()
+
+        def resolve() -> None:
+            try:
+                # DNS can block in the OS. This constructs a pinned connection
+                # without connecting, so a late result can safely be discarded.
+                resolved.set_result(
+                    self._connection(url, _time_left(deadline), stream_deadline=deadline)
+                )
+            except ProviderError as error:
+                resolved.set_exception(error)
+
+        threading.Thread(target=resolve, daemon=True).start()
+        while not cancelled():
+            try:
+                connection, target = resolved.result(timeout=min(0.05, _time_left(deadline)))
+            except TimeoutError:
+                continue
+            connection.timeout = _time_left(deadline)
+            return connection, target
+        raise InterruptedError
+
+    def _connection(
+        self, url: str, timeout: float, *, stream_deadline: float | None = None
+    ) -> tuple[HTTPConnection, str]:
         try:
             parsed = urlsplit(url)
             hostname = parsed.hostname
@@ -221,12 +276,21 @@ class UrllibProviderHttpTransport:
             if parsed.query:
                 target = f"{target}?{parsed.query}"
             if parsed.scheme == "https":
-                return _PinnedHTTPSConnection(hostname, port, address, timeout), target
-            return _PinnedHTTPConnection(hostname, port, address, timeout), target
+                return _PinnedHTTPSConnection(
+                    hostname, port, address, timeout, stream_deadline
+                ), target
+            return _PinnedHTTPConnection(hostname, port, address, timeout, stream_deadline), target
         except ProviderError:
             raise
         except OSError, ValueError, TypeError:
             raise ProviderError(ProviderFailureCode.UNAVAILABLE) from None
+
+
+def _time_left(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise ProviderError(ProviderFailureCode.TIMEOUT)
+    return remaining
 
 
 class _PinnedHTTPConnection(HTTPConnection):
@@ -236,19 +300,26 @@ class _PinnedHTTPConnection(HTTPConnection):
         port: int,
         address: tuple[int, int, int, tuple[object, ...]],
         timeout: float,
+        stream_deadline: float | None = None,
     ) -> None:
         super().__init__(hostname, port, timeout=timeout)
         self._provider_address = address
+        self._stream_deadline = stream_deadline
 
     def connect(self) -> None:
         family, socktype, protocol, sockaddr = self._provider_address
         sock = socket.socket(family, socktype, protocol)
         try:
-            sock.settimeout(self.timeout)
+            if self._stream_deadline is not None:
+                self.sock = sock
+                sock.settimeout(_time_left(self._stream_deadline))
+            else:
+                sock.settimeout(self.timeout)
             sock.connect(sockaddr)
             self.sock = sock
-        except Exception:
+        except OSError, ValueError, ProviderError:
             sock.close()
+            self.close()
             raise
 
 
@@ -259,21 +330,36 @@ class _PinnedHTTPSConnection(HTTPSConnection):
         port: int,
         address: tuple[int, int, int, tuple[object, ...]],
         timeout: float,
+        stream_deadline: float | None = None,
     ) -> None:
         context = ssl.create_default_context()
         super().__init__(hostname, port, timeout=timeout, context=context)
         self._provider_address = address
+        self._stream_deadline = stream_deadline
         self._provider_context = context
 
     def connect(self) -> None:
         family, socktype, protocol, sockaddr = self._provider_address
         sock = socket.socket(family, socktype, protocol)
         try:
-            sock.settimeout(self.timeout)
+            if self._stream_deadline is not None:
+                self.sock = sock
+                sock.settimeout(_time_left(self._stream_deadline))
+            else:
+                sock.settimeout(self.timeout)
             sock.connect(sockaddr)
-            self.sock = self._provider_context.wrap_socket(sock, server_hostname=self.host)
-        except Exception:
+            if self._stream_deadline is None:
+                self.sock = self._provider_context.wrap_socket(sock, server_hostname=self.host)
+            else:
+                sock.settimeout(_time_left(self._stream_deadline))
+                secured = self._provider_context.wrap_socket(
+                    sock, server_hostname=self.host, do_handshake_on_connect=False
+                )
+                self.sock = secured
+                secured.do_handshake()
+        except OSError, ValueError, ProviderError:
             sock.close()
+            self.close()
             raise
 
 
@@ -393,3 +479,42 @@ def failure_kind_for_status(status: int) -> ProviderErrorKind | None:
     if failure_for_status(status) is ProviderFailureCode.INVALID_RESPONSE:
         return ProviderErrorKind.UNAVAILABLE
     return None
+
+
+_MAX_RETRY_AFTER_SECONDS = 600
+
+
+def _publish_retry_after(headers: Mapping[str, str], *, now: datetime) -> int | None:
+    value = next(
+        (value.strip() for key, value in headers.items() if key.lower() == "retry-after"), ""
+    )
+    if not value:
+        return None
+    if re.fullmatch(r"[0-9]+", value):
+        digits = value.lstrip("0")
+        return min(_MAX_RETRY_AFTER_SECONDS, int(digits[:4] or "0"))
+    try:
+        retry_at = parsedate_to_datetime(value)
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=UTC)
+        seconds = math.ceil((retry_at - now).total_seconds())
+    except ValueError, OverflowError:
+        return None
+    return min(_MAX_RETRY_AFTER_SECONDS, max(0, seconds))
+
+
+def raise_publish_http_error(
+    response: ProviderHttpResponse, *, private_values: tuple[str | None, ...]
+) -> None:
+    status = response.status
+    raise ProviderError(
+        failure_for_status(status),
+        kind=failure_kind_for_status(status),
+        upstream_status=status if 100 <= status <= 599 else None,
+        provider_message=publish_error_message(
+            response.body, response.headers, private_values=private_values
+        ),
+        retry_after_seconds=(
+            _publish_retry_after(response.headers, now=datetime.now(UTC)) if status == 429 else None
+        ),
+    )

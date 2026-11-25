@@ -1,13 +1,13 @@
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { adminCopy } from "../../i18n/adminChrome";
 import { LANGUAGES, type LanguageTag } from "../../i18n/languages";
 import {
   publicationMessages,
   type PublicationMessages,
-} from "../../i18n/messages";
+} from "../../i18n/publicationMessages";
 import {
   PublishActivityFeed,
   type PublicationActivity,
@@ -348,4 +348,242 @@ describe("PublishActivityFeed", () => {
     });
     expect(sample(explicit)).toEqual(sample(converted));
   });
+});
+
+it.each([
+  [
+    "zh-TW",
+    "等待 AI 回應中",
+    "計算中",
+    "AI 的思考摘要（未經檢查）",
+    "程式碼說明暫停了。",
+    "AI 服務商回應 599",
+  ],
+  [
+    "zh-CN",
+    "等待 AI 回应中",
+    "计算中",
+    "AI 的思考摘要（未经检查）",
+    "代码说明暂停了。",
+    "AI 服务商回应 599",
+  ],
+  [
+    "en",
+    "Waiting for the AI",
+    "Calculating",
+    "AI reasoning summary (unverified)",
+    "Code descriptions paused.",
+    "AI provider returned 599",
+  ],
+  [
+    "es",
+    "Esperando respuesta de la IA",
+    "Calculando",
+    "Resumen del razonamiento de la IA (sin verificar)",
+    "Se pausaron las descripciones del código.",
+    "El proveedor de IA respondió con 599",
+  ],
+] as const)(
+  "shows waiting, summaries, ETA and diagnostics as text in %s",
+  (locale, waiting, calculating, summary, stopped, status) => {
+    const copy = publicationMessages[locale].live;
+    const waitingHtml = render(locale, true, {
+      entries: [{ ...current, stage: "describe_wait", attempt: 1 }],
+    });
+    expect(waitingHtml).toContain(waiting);
+    expect(waitingHtml).toContain(calculating);
+    expect(waitingHtml).toContain('aria-live="off"');
+
+    const modelText =
+      "自己的設定程式碼 <script>safe</script> https://provider.example/docs";
+    const thinkingHtml = render(locale, true, {
+      entries: [
+        {
+          ...current,
+          stage: "describe_thinking",
+          model_activity: "generating",
+          summaries: [modelText],
+        },
+      ],
+      progress: {
+        state: "running",
+        done_batches: 4,
+        total_batches: 160,
+        eta_seconds: 87,
+      },
+    });
+    expect(thinkingHtml).toContain(summary);
+    expect(thinkingHtml).toContain(copy.generating);
+    const roundedMinute = {
+      "zh-TW": "約 1 分",
+      "zh-CN": "约 1 分",
+      en: "about 1 min",
+      es: "alrededor de 1 min",
+    }[locale];
+    expect(thinkingHtml).toContain(copy.eta(roundedMinute));
+    expect(thinkingHtml).toContain(
+      "自己的設定程式碼 &lt;script&gt;safe&lt;/script&gt; https://provider.example/docs",
+    );
+
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(current.at));
+    const backoffHtml = render(locale, true, {
+      entries: [
+        {
+          ...current,
+          stage: "describe_backoff",
+          provider_message: modelText,
+          status: 599,
+          wait_seconds: 120,
+          attempt: 2,
+          attempts: 3,
+        },
+      ],
+    });
+    now.mockRestore();
+    expect(backoffHtml).toContain(status);
+    expect(backoffHtml).toContain(copy.retry("2:00", 2, 3));
+    expect(backoffHtml).toContain(
+      "&lt;script&gt;safe&lt;/script&gt; https://provider.example/docs",
+    );
+
+    const stoppedHtml = render(locale, true, {
+      entries: [
+        {
+          ...current,
+          stage: "describe_stopped",
+          provider_message: modelText,
+          status: 599,
+        },
+      ],
+    });
+    expect(stoppedHtml).toContain(stopped);
+    expect(stoppedHtml).toContain(status);
+    expect(stoppedHtml).toContain(copy.resume);
+    expect(stoppedHtml).toContain(
+      "&lt;script&gt;safe&lt;/script&gt; https://provider.example/docs",
+    );
+    expect(thinkingHtml + stoppedHtml).not.toMatch(/<script|<a\b|href=/u);
+  },
+);
+
+it.each([
+  [
+    "zh-TW",
+    "預估剩餘時間：",
+    ["不到 1 分鐘", "約 25 分", "約 1 小時 40 分", "約 3 小時", "約 1 小時"],
+    [
+      "已進行 0 分 20 秒",
+      "已進行 59 分 59 秒",
+      "已進行 1 小時 0 分 0 秒",
+      "已進行 1 小時 50 分 20 秒",
+    ],
+    "每完成一批，下方的時間估計就會更新。你可以離開這頁再回來。",
+  ],
+  [
+    "zh-CN",
+    "预估剩余时间：",
+    ["不到 1 分钟", "约 25 分", "约 1 小时 40 分", "约 3 小时", "约 1 小时"],
+    [
+      "已进行 0 分 20 秒",
+      "已进行 59 分 59 秒",
+      "已进行 1 小时 0 分 0 秒",
+      "已进行 1 小时 50 分 20 秒",
+    ],
+    "每完成一批，下方的时间估计就会更新。你可以离开这页再回来。",
+  ],
+  [
+    "en",
+    "Estimated time remaining: ",
+    [
+      "less than a minute",
+      "about 25 min",
+      "about 1 h 40 min",
+      "about 3 h",
+      "about 1 h",
+    ],
+    [
+      "Elapsed 0 min 20 s",
+      "Elapsed 59 min 59 s",
+      "Elapsed 1 h 0 min 0 s",
+      "Elapsed 1 h 50 min 20 s",
+    ],
+    "The estimate below updates as batches finish. You can leave this page and come back.",
+  ],
+  [
+    "es",
+    "Tiempo restante estimado: ",
+    [
+      "menos de un minuto",
+      "alrededor de 25 min",
+      "alrededor de 1 h 40 min",
+      "alrededor de 3 h",
+      "alrededor de 1 h",
+    ],
+    [
+      "Transcurrido 0 min 20 s",
+      "Transcurrido 59 min 59 s",
+      "Transcurrido 1 h 0 min 0 s",
+      "Transcurrido 1 h 50 min 20 s",
+    ],
+    "La estimación de abajo se actualiza a medida que se completan los lotes. Puedes salir de esta página y volver.",
+  ],
+] as const)(
+  "shows a minute-rounded ETA, elapsed time, and the updated hint in %s",
+  (locale, etaLabel, estimates, elapsedLabels, hint) => {
+    for (const [index, etaSeconds] of [30, 1500, 6025, 10800, 3585].entries()) {
+      const markup = render(locale, true, {
+        progress: {
+          state: "running",
+          done_batches: 4,
+          total_batches: 160,
+          eta_seconds: etaSeconds,
+        },
+      });
+      expect(markup).toContain(`${etaLabel}${estimates[index]}</p>`);
+      expect(markup).toContain(hint);
+    }
+    for (const [index, elapsedSeconds] of [20, 3599, 3600, 6620].entries()) {
+      expect(render(locale, true, { elapsedSeconds })).toContain(
+        `${elapsedLabels[index]}</p>`,
+      );
+    }
+  },
+);
+
+it("keeps both multi-minute timers in m:ss", () => {
+  const now = Date.parse(current.at) + 247_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  try {
+    expect(
+      render("en", true, {
+        entries: [{ ...current, stage: "describe_wait", attempt: 1 }],
+      }),
+    ).toContain('<span aria-live="off"> · 4:07</span>');
+    expect(
+      render("en", true, {
+        entries: [
+          {
+            ...current,
+            at: new Date(now).toISOString(),
+            stage: "describe_backoff",
+            attempt: 2,
+            attempts: 3,
+            wait_seconds: 600,
+          },
+        ],
+      }),
+    ).toContain("Retry in 10:00 (retry 2 of 3)");
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("uses the no-status timeout copy when the request reaches its cap", () => {
+  const markup = render("zh-TW", true, {
+    entries: [
+      { ...current, stage: "describe_stopped", status: null, timed_out: true },
+    ],
+  });
+  expect(markup).toContain("AI 服務超過 5 分鐘沒有回應");
+  expect(markup).not.toContain("AI 服務商回應");
 });

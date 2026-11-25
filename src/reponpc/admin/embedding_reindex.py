@@ -11,7 +11,7 @@ import time
 import traceback
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
@@ -35,10 +35,7 @@ from reponpc.indexing.build_files import BuildFileError
 from reponpc.indexing.github import GitHubSourceResolver, SourceResolutionError
 from reponpc.indexing.index_database import IndexBuildError
 from reponpc.indexing.passage_cache import PassageVectorCache
-from reponpc.indexing.passage_descriptions import (
-    DESCRIPTION_BUILD_TIMEOUT_SECONDS,
-    DescriptionSupplier,
-)
+from reponpc.indexing.passage_descriptions import DescriptionSupplier
 from reponpc.indexing.pipeline import IndexPipelineError, build_index_bundle
 from reponpc.indexing.sources import (
     LOCAL_CONFIGURATION_REPOSITORY,
@@ -128,13 +125,32 @@ class CancellableSourceResolver(Protocol):
     ) -> ResolvedRepository: ...
 
 
+@dataclass(slots=True)
+class ReindexDeadline:
+    seconds: float
+    monotonic: Callable[[], float] = time.monotonic
+    expires_at: float = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.start()
+
+    def defer(self) -> None:
+        self.expires_at = math.inf
+
+    def start(self) -> None:
+        self.expires_at = self.monotonic() + self.seconds
+
+    def check(self, cancelled: Callable[[], bool]) -> None:
+        _raise_if_stopped(cancelled, self.expires_at, self.monotonic)
+
+
 class FrozenProfileBuilder(Protocol):
     def __call__(
         self,
         profile: EmbeddingProfile,
         provider: EmbeddingProvider,
         cancel_requested: Callable[[], bool],
-        deadline: float,
+        deadline: ReindexDeadline,
     ) -> ReindexCandidate: ...
 
 
@@ -149,16 +165,12 @@ class EmbeddingReindexCoordinator:
         builder: FrozenProfileBuilder,
         provider_transition: Callable[[EmbeddingProfile, EmbeddingProvider], Callable[[], None]],
         timeout_seconds: float = 30 * 60,
-        description_timeout_seconds: float = DESCRIPTION_BUILD_TIMEOUT_SECONDS,
-        descriptions_available: Callable[[], bool] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         on_activated: Callable[[EmbeddingProfile, str], None] | None = None,
         now: Callable[[], datetime] | None = None,
     ) -> None:
-        if timeout_seconds <= 0 or description_timeout_seconds <= 0:
+        if timeout_seconds <= 0:
             raise ValueError("reindex timeout must be positive")
-        self._description_timeout_seconds = description_timeout_seconds
-        self._descriptions_available = descriptions_available
         self._registry = registry
         self._manager = manager
         self._builder = builder
@@ -302,11 +314,7 @@ class EmbeddingReindexCoordinator:
     ) -> None:
         candidate: ReindexCandidate | None = None
         activated_bundle_id: str | None = None
-        timeout = self._timeout_seconds
-        if self._descriptions_available is not None and self._descriptions_available():
-            # Describing primary code takes about an hour for a large portfolio.
-            timeout = max(timeout, self._description_timeout_seconds)
-        deadline = self._monotonic() + timeout
+        deadline = ReindexDeadline(self._timeout_seconds, self._monotonic)
         try:
             candidate = builder(
                 profile,
@@ -314,7 +322,7 @@ class EmbeddingReindexCoordinator:
                 cancellation.is_set,
                 deadline,
             )
-            _raise_if_stopped(cancellation.is_set, deadline, self._monotonic)
+            deadline.check(cancellation.is_set)
             bundle_id = candidate.verified.manifest.bundle_id
 
             def transition() -> ActivationTransition:
@@ -356,7 +364,7 @@ class EmbeddingReindexCoordinator:
                 # makes BundleManager run the transition rollback hooks while
                 # its active/previous pointers are still unchanged.
                 with self._lock:
-                    _raise_if_stopped(cancellation.is_set, deadline, self._monotonic)
+                    deadline.check(cancellation.is_set)
                     if self._activation_phases.get(profile.profile_id) != "building":
                         raise ReindexCancelled
                     self._activation_phases[profile.profile_id] = "committing"
@@ -445,7 +453,6 @@ class ProductionFrozenProfileBuilder:
         source_resolver: GitHubSourceResolver | None = None,
         description_supplier: DescriptionSupplier | None = None,
         participation_collector: Callable[..., RepositoryParticipation] | None = None,
-        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._description_supplier = description_supplier
         self._root = Path(data_directory) / "embedding-reindex"
@@ -455,22 +462,26 @@ class ProductionFrozenProfileBuilder:
         self._resolver = source_resolver or GitHubSourceResolver(api_base_url=github_api_url)
         self._participation_collector = participation_collector
         self._max_bundle_bytes = max_bundle_bytes
-        self._monotonic = monotonic
 
     def __call__(
         self,
         profile: EmbeddingProfile,
         provider: EmbeddingProvider,
         cancel_requested: Callable[[], bool],
-        deadline: float,
+        deadline: ReindexDeadline,
     ) -> ReindexCandidate:
+        generator = (
+            self._description_supplier(cancel_requested) if self._description_supplier else None
+        )
+        if generator is not None:
+            deadline.defer()
         workspace = Path(tempfile.mkdtemp(prefix="candidate-", dir=self._root))
         try:
             bounded = _BoundedResolver(
                 self._resolver,
                 cancel_requested=cancel_requested,
-                deadline=deadline,
-                monotonic=self._monotonic,
+                deadline=deadline.expires_at,
+                monotonic=deadline.monotonic,
             )
             active_id = self._manager.status().active_bundle_id
             manifest = self._manager.verify(active_id) if active_id is not None else None
@@ -490,7 +501,7 @@ class ProductionFrozenProfileBuilder:
             )
             if config_blob is None or config_blob.content is None:
                 raise IndexPipelineError("configuration_revision_unavailable")
-            _raise_if_stopped(cancel_requested, deadline, self._monotonic)
+            deadline.check(cancel_requested)
             config = parse_public_config_bytes(config_blob.content)
             config_path = workspace / "source" / "reponpc.yml"
             config_path.parent.mkdir(parents=True, exist_ok=True)
@@ -526,8 +537,8 @@ class ProductionFrozenProfileBuilder:
                         _collect_participation,
                         self._participation_collector,
                         cancel_requested,
-                        deadline,
-                        self._monotonic,
+                        deadline.expires_at,
+                        deadline.monotonic,
                     )
                     if self._participation_collector is not None
                     else None
@@ -537,10 +548,9 @@ class ProductionFrozenProfileBuilder:
                 built_at=datetime.now(UTC),
                 embedding_identity_override=profile.identity,
                 passage_cache=self._passage_cache,
-                description_generator=(
-                    self._description_supplier(deadline) if self._description_supplier else None
-                ),
-                description_progress=lambda done, total, described, missing: SafeLogger(
+                description_generator=generator,
+                before_vectors=deadline.start if generator is not None else None,
+                description_progress=lambda done, total, described, missing, _eta: SafeLogger(
                     logging.getLogger(__name__)
                 ).emit(
                     logging.INFO,
@@ -550,11 +560,9 @@ class ProductionFrozenProfileBuilder:
                     described=described,
                     missing=missing,
                 ),
-                check_stopped=lambda: _raise_if_stopped(
-                    cancel_requested, deadline, self._monotonic
-                ),
+                check_stopped=partial(deadline.check, cancel_requested),
             )
-            _raise_if_stopped(cancel_requested, deadline, self._monotonic)
+            deadline.check(cancel_requested)
             verified = verify_bundle_archive(
                 archive_path=built.archive_path,
                 staging_directory=workspace / "candidate",
@@ -562,7 +570,7 @@ class ProductionFrozenProfileBuilder:
                 expected_embedding=profile.identity,
                 max_bundle_bytes=self._max_bundle_bytes,
             )
-            _raise_if_stopped(cancel_requested, deadline, self._monotonic)
+            deadline.check(cancel_requested)
             query = provider.embed_query(["RepoNPC semantic activation smoke"])
             if query.shape != (1, profile.dimension) or not all(
                 math.isfinite(float(value)) for value in query.flat
@@ -575,7 +583,7 @@ class ProductionFrozenProfileBuilder:
             ):
                 verified.close()
                 raise IndexPipelineError("bundle_smoke_query_failed")
-            _raise_if_stopped(cancel_requested, deadline, self._monotonic)
+            deadline.check(cancel_requested)
             return ReindexCandidate(verified=verified, workspace=workspace)
         except Exception:
             shutil.rmtree(workspace, ignore_errors=True)

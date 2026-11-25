@@ -9,8 +9,10 @@ import os
 import tempfile
 import time
 import unicodedata
+from collections import deque
 from collections.abc import Callable, Sequence
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -30,15 +32,13 @@ if TYPE_CHECKING:
 DESCRIPTION_PROMPT_VERSION: Final = "passage-desc-v1"
 DESCRIPTION_BATCH_ITEMS: Final = 30
 DESCRIPTION_BATCH_CHARACTERS: Final = 45_000
-DESCRIPTION_TIME_SHARE: Final = 0.85
-# Overall reindex deadline when a description generator is available. One full
-# pass over a large portfolio is about an hour (63 batches at ~60 s each).
-DESCRIPTION_BUILD_TIMEOUT_SECONDS: Final = 2 * 60 * 60
+DESCRIPTION_REQUEST_TIMEOUT_SECONDS: Final = 300
+DESCRIPTION_BACKOFF_SECONDS: Final = (30, 120, 300)
 DESCRIPTION_MAX_FAILURES: Final = 3
 DESCRIPTION_CACHE_MAX_BYTES: Final = 64 * 1024 * 1024
 DESCRIPTION_CACHE_TTL_SECONDS: Final = 90 * 24 * 60 * 60
 _MAX_ENTRY_BYTES: Final = 8192
-DescriptionProgress = Callable[[int, int, int, int], None]
+DescriptionProgress = Callable[[int, int, int, int, int | None], None]
 # Owner-visible "what is happening now" events: (stage, safe fields). Optional everywhere.
 ActivitySink = Callable[[str, dict[str, Any]], None]
 
@@ -159,12 +159,13 @@ class PassageDescriptionGenerator:
         limits: ChatLimits,
         cache_directory: Path,
         *,
-        deadline: float,
+        cancelled: Callable[[], bool] = lambda: False,
         monotonic: Callable[[], float] = time.monotonic,
         clock: Callable[[], float] = time.time,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.runtime, self.limits, self.root = runtime, limits, cache_directory
-        self.deadline, self.monotonic, self.clock = deadline, monotonic, clock
+        self.cancelled, self.monotonic, self.clock, self.sleep = cancelled, monotonic, clock, sleep
 
     def describe(
         self,
@@ -176,18 +177,36 @@ class PassageDescriptionGenerator:
         activity: ActivitySink | None = None,
     ) -> dict[str, dict[str, str]]:
         check_stopped()
-        started = self.monotonic()
-        phase_deadline = started + max(0, self.deadline - started) * DESCRIPTION_TIME_SHARE
         self._evict(check_stopped)
         languages = ("en",) if default_locale == "en" else ("en", default_locale)
         batches = _batches([item for item in evidence if is_primary_code(item)])
+        keys: dict[str, str] = {}
+        cache: dict[str, dict[str, str] | None] = {}
+        needs_request = []
+        for batch in batches:
+            check_stopped()
+            for item in batch:
+                key = description_key(item, languages)
+                keys[str(item.evidence_id)] = key
+                if key not in cache:
+                    cache[key] = self._read(key, languages)
+            needs_request.append(any(cache[keys[str(item.evidence_id)]] is None for item in batch))
+        remaining_batches = sum(needs_request)
+        durations: deque[float] = deque(maxlen=5)
         output: dict[str, dict[str, str]] = {}
-        completed = missing = failures = 0
-        stopped = False
+        completed = missing = failures = attempt = 0
+        started: float | None = None
+        request_succeeded = stopped = False
+        last_error: ProviderError | None = None
 
         def report() -> None:
             if progress is not None:
-                progress(completed, len(batches), len(output), missing)
+                eta = (
+                    round(sum(durations) / len(durations) * remaining_batches)
+                    if len(durations) >= 2
+                    else None
+                )
+                progress(completed, len(batches), len(output), missing, eta)
 
         def note(batch: list[EvidenceRecord], stage: str, **fields: Any) -> None:
             if activity is not None:
@@ -201,20 +220,33 @@ class PassageDescriptionGenerator:
                     },
                 )
 
+        def sent(batch: list[EvidenceRecord]) -> None:
+            nonlocal started, attempt
+            if started is None:
+                started = self.monotonic()
+            attempt += 1
+            note(batch, "describe_wait", attempt=attempt)
+
+        def model_activity(batch: list[EvidenceRecord], state: str, summary: str | None) -> None:
+            note(batch, "describe_thinking", attempt=attempt, model_activity=state, summary=summary)
+
         report()
-        for batch in batches:
+        for batch, expected_request in zip(batches, needs_request, strict=True):
             check_stopped()
             pending = []
             for item in batch:
-                cached = self._read(description_key(item, languages), languages)
+                cached = cache[keys[str(item.evidence_id)]]
                 if cached is None:
                     pending.append(item)
                 else:
                     output[str(item.evidence_id)] = cached
+            was_stopped = stopped
             reused = len(batch) - len(pending)
-            successes = 0
+            successes = attempt = 0
+            started = None
             sample: tuple[str, str] | None = None
-            if pending and not stopped and self.monotonic() < phase_deadline:
+
+            if pending and not stopped:
                 paths = list(dict.fromkeys(item.path for item in pending))
                 note(
                     batch,
@@ -224,63 +256,120 @@ class PassageDescriptionGenerator:
                     files=len(paths),
                     paths=paths[:3],
                 )
-                for _attempt in range(2):
-                    check_stopped()
-                    if self.monotonic() >= phase_deadline:
-                        break
-                    if _attempt:
+                for missing_attempt in range(2):
+                    if missing_attempt:
                         note(batch, "describe_retry", count=len(pending))
-                    try:
-                        validated = self._request(pending, languages, phase_deadline, check_stopped)
-                    except ProviderError as exc:
-                        # Codes are closed; provider diagnostics and text never reach logs.
-                        SafeLogger(logging.getLogger(__name__)).emit(
-                            logging.INFO, f"passage.description.{exc.code.value}"
-                        )
-                        if exc.code == ProviderFailureCode.AUTHENTICATION:
-                            stopped = True
+                    for step in range(len(DESCRIPTION_BACKOFF_SECONDS) + 1):
+                        check_stopped()
+                        try:
+                            validated = self._request(
+                                pending,
+                                languages,
+                                check_stopped,
+                                partial(sent, batch),
+                                partial(model_activity, batch),
+                            )
+                        except ProviderError as exc:
+                            # Codes are closed; provider diagnostics and text never reach logs.
+                            SafeLogger(logging.getLogger(__name__)).emit(
+                                logging.INFO, f"passage.description.{exc.code.value}"
+                            )
+                            last_error = exc
+                            check_stopped()
+                            if not request_succeeded or step == len(DESCRIPTION_BACKOFF_SECONDS):
+                                stopped = True
+                                break
+                            wait = (
+                                exc.retry_after_seconds
+                                if exc.upstream_status == 429
+                                and exc.retry_after_seconds is not None
+                                else DESCRIPTION_BACKOFF_SECONDS[step]
+                            )
+                            note(
+                                batch,
+                                "describe_backoff",
+                                **_error_fields(exc),
+                                wait_seconds=wait,
+                                attempt=step + 1,
+                                attempts=len(DESCRIPTION_BACKOFF_SECONDS),
+                            )
+                            self._wait(wait, check_stopped)
+                        else:
+                            request_succeeded = request_succeeded or attempt > 0
                             break
-                        validated = {}
+                    if stopped:
+                        break
                     remaining = []
                     for number, item in enumerate(pending, 1):
                         if number in validated:
                             descriptions = validated[number]
-                            self._write(description_key(item, languages), descriptions)
-                            output[str(item.evidence_id)] = descriptions
+                            evidence_id = str(item.evidence_id)
+                            key = keys[evidence_id]
+                            self._write(key, descriptions)
+                            cache[key] = descriptions
+                            output[evidence_id] = descriptions
                             successes += 1
                             if sample is None:
                                 sample = (item.path, descriptions[languages[-1]])
                         else:
                             remaining.append(item)
+                    # Write every validated item before observing cancellation.
                     self._evict(check_stopped)
-                    # Persist the batch before observing cancellation or an overall deadline.
                     check_stopped()
                     pending = remaining
                     if not pending:
                         break
                 failures = failures + 1 if successes == 0 else 0
-                if failures >= DESCRIPTION_MAX_FAILURES:
+                if not stopped and failures >= DESCRIPTION_MAX_FAILURES:
                     stopped = True
+            if started is not None:
+                durations.append(self.monotonic() - started)
+            if stopped:
+                remaining_batches = 0
+            elif expected_request:
+                remaining_batches -= 1
             missing += len(pending)
-            note(
-                batch,
-                "describe_done",
-                described=successes,
-                cached=reused,
-                missing=len(pending),
-                **({"path": sample[0], "text": sample[1]} if sample else {}),
-            )
+            if not was_stopped:
+                # Carry an earlier diagnostic forward if telemetry has scrolled it
+                # off the feed and the description run still ends with gaps.
+                diagnostic = (
+                    _error_fields(last_error)
+                    if not stopped and last_error and missing and completed + 1 == len(batches)
+                    else {}
+                )
+                note(
+                    batch,
+                    "describe_done",
+                    described=successes,
+                    cached=reused,
+                    missing=len(pending),
+                    **({"path": sample[0], "text": sample[1]} if sample else {}),
+                    **diagnostic,
+                )
+                if stopped:
+                    note(
+                        batch,
+                        "describe_stopped",
+                        **(_error_fields(last_error) if last_error else {}),
+                    )
             completed += 1
             report()
         check_stopped()
         return output
 
+    def _wait(self, seconds: int, check_stopped: Callable[[], None]) -> None:
+        until = self.monotonic() + seconds
+        while (remaining := until - self.monotonic()) > 0:
+            check_stopped()
+            self.sleep(min(0.5, remaining))
+
     def _request(
         self,
         batch: list[EvidenceRecord],
         languages: tuple[str, ...],
-        deadline: float,
         check_stopped: Callable[[], None],
+        sent: Callable[[], None],
+        model_activity: Callable[[str, str | None], None],
     ) -> dict[int, dict[str, str]]:
         from reponpc.chat.limits import ChatLimitError, ProviderLane
 
@@ -335,15 +424,15 @@ class PassageDescriptionGenerator:
             capabilities.max_context_tokens - request_context_cost(messages, schema) - 256,
         )
         if output_tokens <= 0:
-            raise ProviderError(ProviderFailureCode.CONTEXT_OVERFLOW)
+            SafeLogger(logging.getLogger(__name__)).emit(
+                logging.INFO, "passage.description.context_overflow"
+            )
+            return {}
         while True:
             check_stopped()
-            remaining = deadline - self.monotonic()
-            if remaining <= 0:
-                raise ProviderError(ProviderFailureCode.TIMEOUT)
             try:
                 permit = self.limits.acquire_generation(
-                    ProviderLane.ADMIN_BATCH, timeout_seconds=min(0.25, remaining)
+                    ProviderLane.ADMIN_BATCH, timeout_seconds=0.25
                 )
                 break
             except ChatLimitError as exc:
@@ -351,10 +440,33 @@ class PassageDescriptionGenerator:
                     raise
         with permit:
             check_stopped()
-            # generate_once prevents runtime transient retries from exceeding one call/attempt.
-            result = self.runtime.generate_once(
-                messages, schema, output_tokens, deadline - self.monotonic()
-            )
+            sent()
+            deadline = self.monotonic() + DESCRIPTION_REQUEST_TIMEOUT_SECONDS
+
+            last_activity: str | None = None
+
+            def on_progress(state: str) -> None:
+                nonlocal last_activity
+                if state != last_activity:
+                    last_activity = state
+                    model_activity(state, None)
+
+            try:
+                result = self.runtime.generate_with_progress(
+                    messages,
+                    schema,
+                    output_tokens,
+                    deadline - self.monotonic(),
+                    on_progress=on_progress,
+                    cancelled=self.cancelled,
+                    on_summary=lambda text: model_activity(last_activity or "thinking", text),
+                    owner_diagnostics=True,
+                )
+            except InterruptedError:
+                check_stopped()
+                raise
+            if self.monotonic() >= deadline:
+                raise ProviderError(ProviderFailureCode.TIMEOUT)
         if result.finish_reason != "stop":
             return {}
         try:
@@ -444,4 +556,12 @@ class PassageDescriptionGenerator:
             pass
 
 
-DescriptionSupplier = Callable[[float], PassageDescriptionGenerator | None]
+def _error_fields(error: ProviderError) -> dict[str, Any]:
+    return {
+        "status": error.upstream_status,
+        "provider_message": error.provider_message,
+        "timed_out": error.upstream_status is None and error.code == ProviderFailureCode.TIMEOUT,
+    }
+
+
+DescriptionSupplier = Callable[[Callable[[], bool]], PassageDescriptionGenerator | None]

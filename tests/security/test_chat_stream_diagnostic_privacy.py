@@ -129,3 +129,29 @@ def test_blocked_tool_diagnostic_stays_closed_without_tool_or_model_data(monkeyp
     assert all(value not in caplog.text + json.dumps(event) + data for value in canaries)
     assert "tool_call_blocked" not in data and "web_search_call" not in data
     assert '"code":"REQUEST_FAILED"' in data
+
+
+def test_publish_diagnostic_from_provider_body_is_never_in_visitor_sse_or_status(
+    monkeypatch, caplog
+):
+    from fastapi.testclient import TestClient
+
+    from reponpc.main import create_app
+    from reponpc.providers.http_transport import ProviderHttpResponse, raise_publish_http_error
+
+    message = "Canary payment instructions for the owner."
+    with pytest.raises(ProviderError) as raised:
+        raise_publish_http_error(
+            ProviderHttpResponse(503, {}, json.dumps({"error": {"message": message}}).encode()),
+            private_values=(),
+        )
+    assert raised.value.provider_message == message
+    data, event = capture_failure(monkeypatch, caplog, lambda: raised.value)
+    with TestClient(create_app()) as client:
+        status = client.get("/api/public/status")
+    assert status.status_code == 200
+    assert "event: error" in data
+    assert event["upstream_status"] == 503
+    for blocked in (message, "provider_message", "upstream_status"):
+        assert blocked not in data + status.text
+    assert message not in caplog.text
