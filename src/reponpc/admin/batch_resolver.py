@@ -318,6 +318,11 @@ class UrllibGitHubArchiveTransport:
         )
 
 
+# Anonymous GitHub REST allows 60 core requests per hour; admission pauses when
+# this many remain (ADR-118), so the first-hour usable share is 50.
+DEFAULT_GITHUB_SAFETY_RESERVE = 10
+
+
 class GitHubRateResource(StrEnum):
     CORE = "core"
 
@@ -362,7 +367,7 @@ class GitHubRateLimiter:
     def __init__(
         self,
         *,
-        safety_reserve: int = 25,
+        safety_reserve: int = DEFAULT_GITHUB_SAFETY_RESERVE,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         persistence: GitHubRateStatePersistence | None = None,
     ) -> None:

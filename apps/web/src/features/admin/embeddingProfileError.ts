@@ -92,8 +92,8 @@ const MESSAGES: Record<string, Message> = {
     "No usable index was found; rebuild it.",
   ],
   GITHUB_RATE_LIMITED: [
-    "GitHub 目前限制新的請求，請稍後重試。",
-    "GitHub is currently limiting new requests; retry later.",
+    "為了避免被 GitHub 擋下，RepoNPC 先暫停需要新資料的工作。GitHub 對未登入的程式每小時只開放 60 次讀取，額度每小時重新計算；沒有任何內容遺失，已完成的進度會保留，請稍後再試。",
+    "RepoNPC paused work that needs new data to avoid being blocked by GitHub. GitHub allows apps that are not signed in only 60 reads per hour, and the allowance resets every hour. Nothing is lost and finished progress is kept; try again later.",
   ],
   GITHUB_ERROR: [
     "無法從 GitHub 取得此 repository，請稍後重試。",

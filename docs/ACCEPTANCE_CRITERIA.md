@@ -443,8 +443,8 @@ controls explain the prerequisite instead of linking to creation again.
 ### AC-040 — Personal claims require confirmation and the guided flow remains usable
 
 **2026-11-10 F02/06/10 regression:** With four selected projects and only three
-validated cache hits, the three cached projects finish first at the unchanged
-25-request reserve. The fourth shows the preventive product pause and reset
+validated cache hits, the three cached projects finish first at the then-current
+25-request reserve (10 since ADR-118). The fourth shows the preventive product pause and reset
 wait, without requiring deselection or a busy retry loop. NPC preparation uses
 the same clear wait explanation. Fake timers exercise per-second elapsed
 updates, exceeded estimates and stopped clocks during pause/cancel/terminal
@@ -2201,3 +2201,11 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Given** GitHub rate admission fails local preparation with a known retry time
 - **When** the owner reads the failed publication status
 - **Then** the status supplies the existing sanitized UTC `retry_at`, and the page shows an equivalent positive wait in zh-TW, zh-CN, en and es. For an unknown or elapsed time, the page shows the rate message without a wait.
+
+### AC-182 - The GitHub pause is explained and leaves 50 of 60 requests usable
+
+**Maps to:** FR-040/042, NFR-003/012/014, AC-040, AC-181
+
+- **Given** the default anonymous GitHub limiter
+- **When** the observed core budget shows 11 requests remaining, then 10, and a request group of five is tested at 15 and 14 remaining
+- **Then** one request is admitted at 11 and paused until reset at 10, the group is admitted at 15 and paused at 14, and the pause carries the reset time. The local publish page, analysis preflight blocker and waiting plan, batch operation and repository errors, and the embedding-profile error each say in zh-TW, zh-CN, en and es (the analysis panel in its two chrome languages) why the work paused, that nothing is lost and finished progress and settings are kept, and that other settings can be edited meanwhile. With a positive retry time they also show the wait and a local clock time. Without one they say the allowance resets hourly and show no wait or clock time.

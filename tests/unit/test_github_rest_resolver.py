@@ -10,6 +10,7 @@ import pytest
 
 import reponpc.admin.batch_resolver as resolver_module
 from reponpc.admin.batch_resolver import (
+    DEFAULT_GITHUB_SAFETY_RESERVE,
     BatchCapacity,
     BatchPreflightPlanner,
     BatchResolverError,
@@ -290,7 +291,10 @@ def test_archive_cache_prediction_controls_immediate_capacity_blocker() -> None:
     limiter.observe(
         resource=GitHubRateResource.CORE,
         status=200,
-        headers={"X-RateLimit-Remaining": "25", "X-RateLimit-Reset": str(RESET)},
+        headers={
+            "X-RateLimit-Remaining": str(DEFAULT_GITHUB_SAFETY_RESERVE),
+            "X-RateLimit-Reset": str(RESET),
+        },
     )
     cache = MemoryCache()
     selection = RepositorySelection("owner/repo")
@@ -465,7 +469,7 @@ def test_production_archive_transport_observes_api_redirect_rate_headers(monkeyp
                     {
                         "X-RateLimit-Resource": "core",
                         "X-RateLimit-Limit": "60",
-                        "X-RateLimit-Remaining": "24",
+                        "X-RateLimit-Remaining": str(DEFAULT_GITHUB_SAFETY_RESERVE - 1),
                         "X-RateLimit-Reset": str(RESET),
                     },
                 )
@@ -483,7 +487,7 @@ def test_production_archive_transport_observes_api_redirect_rate_headers(monkeyp
 
     assert b"".join(chunks) == b"archive"
     budget, _secondary = limiter.snapshot()
-    assert budget.remaining == 24
+    assert budget.remaining == DEFAULT_GITHUB_SAFETY_RESERVE - 1
     assert limiter.admit(GitHubRateResource.CORE).allowed is False
 
 

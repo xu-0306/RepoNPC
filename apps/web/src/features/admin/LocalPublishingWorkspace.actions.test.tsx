@@ -968,10 +968,19 @@ it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
           en: "Try again in about 2m 0s.",
           es: "Inténtalo de nuevo en unos 2m 0s.",
         };
+        const reasons = {
+          "zh-TW": ["每小時只開放 60 次讀取", "沒有任何內容遺失"],
+          "zh-CN": ["每小时只开放 60 次读取", "没有任何内容遗失"],
+          en: ["60 reads per hour", "Nothing is lost"],
+          es: ["60 lecturas por hora", "No se pierde nada"],
+        };
         expect(text).toContain(labels[locale]);
+        for (const reason of reasons[locale]) expect(text).toContain(reason);
         if (retryAt === "2026-10-20T00:02:00Z") {
           expect(text).toContain(waits[locale]);
+          expect(text).toMatch(/\d{2}:\d{2}/);
         } else {
+          expect(text).not.toMatch(/\d{2}:\d{2}/);
           expect(text).not.toMatch(
             /請在約|请在约|Try again in about|Inténtalo de nuevo en unos/,
           );

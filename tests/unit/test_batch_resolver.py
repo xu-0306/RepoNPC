@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from reponpc.admin.batch_resolver import (
+    DEFAULT_GITHUB_SAFETY_RESERVE,
     ArchiveSafetyLimits,
     BatchCapacity,
     BatchPreflightPlanner,
@@ -140,6 +141,31 @@ def test_rate_limiter_applies_secondary_pause_to_core_requests() -> None:
     assert core.allowed is False
     assert core.reason == "secondary"
     assert core.retry_after_seconds == 120
+
+
+def test_default_safety_reserve_is_ten_requests_of_the_sixty_per_hour_budget() -> None:
+    reset_at = NOW + timedelta(minutes=30)
+
+    def limiter_with(remaining: int) -> GitHubRateLimiter:
+        limiter = GitHubRateLimiter(now=lambda: NOW)
+        limiter.observe(
+            resource=GitHubRateResource.CORE,
+            status=200,
+            headers={
+                "X-RateLimit-Resource": "core",
+                "X-RateLimit-Limit": "60",
+                "X-RateLimit-Remaining": str(remaining),
+                "X-RateLimit-Reset": str(int(reset_at.timestamp())),
+            },
+        )
+        return limiter
+
+    assert limiter_with(11).admit(GitHubRateResource.CORE).allowed is True
+    paused = limiter_with(10).admit(GitHubRateResource.CORE)
+    assert paused.allowed is False
+    assert paused.retry_after_seconds == 1800
+    assert limiter_with(15).admit_cost(GitHubRateResource.CORE, 5).allowed is True
+    assert limiter_with(14).admit_cost(GitHubRateResource.CORE, 5).allowed is False
 
 
 def test_rate_limiter_understands_http_date_retry_after() -> None:
@@ -362,7 +388,7 @@ def test_rate_reserve_keeps_cached_metadata_after_an_uncached_selection(tmp_path
         resource=GitHubRateResource.CORE,
         status=200,
         headers={
-            "X-RateLimit-Remaining": "25",
+            "X-RateLimit-Remaining": str(DEFAULT_GITHUB_SAFETY_RESERVE),
             "X-RateLimit-Reset": str(int((NOW + timedelta(minutes=10)).timestamp())),
         },
     )

@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 
 import pytest
 
-from reponpc.admin.batch_resolver import GitHubRateLimiter
+from reponpc.admin.batch_resolver import DEFAULT_GITHUB_SAFETY_RESERVE, GitHubRateLimiter
 from reponpc.indexing.exclusions import SourceEntryKind
 from reponpc.indexing.github import GitHubSourceResolver, SourceResolutionError, _last_page
 
@@ -408,7 +408,7 @@ def test_production_discovery_updates_and_honors_the_shared_rate_budget(monkeypa
             {
                 "X-RateLimit-Resource": "core",
                 "X-RateLimit-Limit": "60",
-                "X-RateLimit-Remaining": "24",
+                "X-RateLimit-Remaining": str(DEFAULT_GITHUB_SAFETY_RESERVE - 1),
                 "X-RateLimit-Reset": str(int(reset.timestamp())),
             }
         )
@@ -436,7 +436,7 @@ def test_production_discovery_updates_and_honors_the_shared_rate_budget(monkeypa
 
     resolver._get_json("/repos/owner/repository")
     budget, _secondary = limiter.snapshot()
-    assert budget.remaining == 24
+    assert budget.remaining == DEFAULT_GITHUB_SAFETY_RESERVE - 1
 
     with pytest.raises(SourceResolutionError) as blocked:
         resolver._get_json("/repos/owner/another")

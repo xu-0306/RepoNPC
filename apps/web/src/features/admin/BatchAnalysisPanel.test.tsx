@@ -469,6 +469,9 @@ describe("BatchAnalysisPanel", () => {
       "RepoNPC paused work that needs new data to avoid being blocked by GitHub.",
     );
     expect(markup).toContain("Try again in about 30s.");
+    expect(markup).toContain("60 reads per hour");
+    expect(markup).toContain("Nothing is lost");
+    expect(markup).toMatch(/Expected back around \d{2}:\d{2}/);
     expect(markup).toMatch(/<button[^>]*disabled[^>]*>Run preflight again/);
     expect(markup).not.toContain("GITHUB_RATE_LIMITED");
   });
@@ -689,8 +692,33 @@ describe("BatchAnalysisPanel", () => {
       "RepoNPC paused work that needs new data to avoid being blocked by GitHub.",
     );
     expect(markup).toContain("Try again in about 1m 30s.");
+    expect(markup).toContain("60 reads per hour");
+    expect(markup).toContain("Nothing is lost");
+    expect(markup).toMatch(/Expected back around \d{2}:\d{2}/);
     expect(markup).toMatch(/<button[^>]*disabled[^>]*>Run preflight again/);
     expect(markup).toContain("No analysis batch has been created.");
+  });
+
+  it("explains an anonymous rate-limit blocker in Traditional Chinese even without a retry time", () => {
+    const markup = renderToStaticMarkup(
+      <BatchAnalysisPanel
+        {...props({
+          locale: "zh-TW",
+          preflight: {
+            status: "blocked",
+            blockers: [{ kind: "rate_limited", slug: "github" }],
+          },
+          job: null,
+          progress: null,
+        })}
+      />,
+    );
+
+    expect(markup).toContain("為了避免被 GitHub 擋下");
+    expect(markup).toContain("每小時只開放 60 次讀取");
+    expect(markup).toContain("沒有任何內容遺失");
+    expect(markup).toContain("額度每小時重新計算");
+    expect(markup).not.toContain("請在約");
   });
 
   it("keeps transient GitHub failures distinct from selection changes", () => {

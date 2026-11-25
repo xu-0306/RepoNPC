@@ -6,6 +6,7 @@ import type { LanguageTag as Locale } from "../../i18n/languages";
 import { batchMutationResultUnknown } from "./batchMutationRecovery";
 import {
   formatDuration,
+  githubRateLimitDetail,
   githubRateLimitLabel,
   retryAfter,
 } from "./githubRetry";
@@ -297,6 +298,7 @@ type Copy = {
   repositoryErrorReason: string;
   failureStage: string;
   retryAfter: (seconds: number) => string;
+  rateLimitDetail: (seconds?: number) => string;
   batchStatus: (status: BatchJobStatus) => string;
 };
 
@@ -329,7 +331,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     blocker: ({ kind, slug }) =>
       ({
         provider_unavailable: "分析用的模型還沒準備好，無法開始分析。",
-        rate_limited: `${githubRateLimitLabel("zh-TW")}；請依重試時間再試。`,
+        rate_limited: `${githubRateLimitLabel("zh-TW")}。`,
         github_unavailable: "GitHub 暫時無法使用，請稍後重新檢查。",
         selection_changed: `${slug} 的選擇已變更，請重新檢查`,
         archived: `${slug} 已封存，無法分析`,
@@ -437,6 +439,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     repositoryErrorReason: "失敗原因",
     failureStage: "失敗階段",
     retryAfter: (seconds) => retryAfter(seconds, "zh-TW"),
+    rateLimitDetail: (seconds) => githubRateLimitDetail("zh-TW", seconds),
     batchStatus: (status) => batchStatusLabel(status, "zh-TW"),
   },
   en: {
@@ -475,7 +478,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       ({
         provider_unavailable:
           "The analysis model is not ready, so analysis cannot begin.",
-        rate_limited: `${githubRateLimitLabel("en")}. Try again after its retry window.`,
+        rate_limited: `${githubRateLimitLabel("en")}.`,
         github_unavailable:
           "GitHub is temporarily unavailable. Run preflight again later.",
         selection_changed: `${slug} selection changed. Run preflight again`,
@@ -593,6 +596,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     repositoryErrorReason: "Failure reason",
     failureStage: "Failure stage",
     retryAfter: (seconds) => retryAfter(seconds, "en"),
+    rateLimitDetail: (seconds) => githubRateLimitDetail("en", seconds),
     batchStatus: (status) => batchStatusLabel(status, "en"),
   },
 };
@@ -918,9 +922,8 @@ function PreflightSummary({
             {preflight.blockers.map((blocker, index) => (
               <li key={`${blocker.kind}:${blocker.slug}:${index}`}>
                 {blockerMessage(copy, blocker)}
-                {blocker.kind === "rate_limited" &&
-                preflight.retryAfterSeconds !== undefined
-                  ? ` ${copy.retryAfter(preflight.retryAfterSeconds)}`
+                {blocker.kind === "rate_limited"
+                  ? ` ${copy.rateLimitDetail(preflight.retryAfterSeconds)}`
                   : ""}
               </li>
             ))}
@@ -933,9 +936,7 @@ function PreflightSummary({
             <p role="status">
               {preflight.plan.waiting.slugs.join(", ")}:{" "}
               {githubRateLimitLabel(locale)}.{" "}
-              {preflight.plan.waiting.retryAfterSeconds
-                ? copy.retryAfter(preflight.plan.waiting.retryAfterSeconds)
-                : ""}
+              {copy.rateLimitDetail(preflight.plan.waiting.retryAfterSeconds)}
             </p>
           )}
           <p className="guided-onboarding__confirmed" role="status">
@@ -1374,9 +1375,11 @@ function RepositoryList({
                   <p>
                     {!item.supersededAt && <>{copy.repositoryFailed} </>}
                     {repositoryErrorMessage(item.error, locale)}
-                    {item.error.retryAfterSeconds
-                      ? ` ${copy.retryAfter(item.error.retryAfterSeconds)}`
-                      : ""}
+                    {item.error.code === "GITHUB_RATE_LIMITED"
+                      ? ` ${copy.rateLimitDetail(item.error.retryAfterSeconds)}`
+                      : item.error.retryAfterSeconds
+                        ? ` ${copy.retryAfter(item.error.retryAfterSeconds)}`
+                        : ""}
                   </p>
                   {item.error.code !== "EMPTY_REPOSITORY" && (
                     <dl className="guided-onboarding__repository-meta">
@@ -1636,7 +1639,7 @@ export function operationErrorMessage(
   }
   if (error.code === "RATE_LIMITED" || error.code === "GITHUB_RATE_LIMITED") {
     return withRequestId(
-      `${copy.blocker({ kind: "rate_limited", slug: error.slug ?? "github" })}${retry}`,
+      `${copy.blocker({ kind: "rate_limited", slug: error.slug ?? "github" })} ${copy.rateLimitDetail(error.retryAfterSeconds)}`,
     );
   }
   if (error.scope === "preflight") {
