@@ -205,6 +205,8 @@ type Copy = {
   generateAllProgress: (current: number, total: number) => string;
   generateAllRetry: (retry: number) => string;
   generateAllNone: string;
+  sharedRoleLabel: string;
+  sharedRoleHelp: string;
   proposalHeading: string;
   manualProposalHeading: string;
   manualProposalDescription: string;
@@ -422,6 +424,9 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     defaultStatementApply: "套用到尚未填寫的專案",
     defaultStatementNeedsText: "先填寫共用的貢獻說明。",
     defaultStatementNoEmpty: "每個專案都已經有貢獻說明。",
+    sharedRoleLabel: "共用的角色名稱（選填）",
+    sharedRoleHelp:
+      "新產生的建議，角色直接用這裡寫的名稱，不由模型決定。留空的語言仍由模型提議。已經產生的建議不會改動。",
     generateAll: "一次產生全部建議",
     generateAllHelp:
       "依序為每個已有貢獻說明、但還沒有建議的專案產生建議。每個專案仍要由你確認。",
@@ -679,6 +684,9 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     defaultStatementNeedsText: "Enter a shared contribution description first.",
     defaultStatementNoEmpty:
       "Every project already has a contribution description.",
+    sharedRoleLabel: "Shared role name (optional)",
+    sharedRoleHelp:
+      "New suggestions use the name written here as the role, instead of one proposed by the model. A language left empty still gets the model's proposal. Existing suggestions are not changed.",
     generateAll: "Generate all suggestions",
     generateAllHelp:
       "Generates a suggestion, one project at a time, for every project that has a contribution description but no suggestion yet. You still confirm each project yourself.",
@@ -2676,6 +2684,8 @@ function SharedContributionTools({
   suggestCount,
   batch,
   text,
+  locales,
+  roles,
   onAction,
   onSuggestAll,
 }: {
@@ -2685,6 +2695,8 @@ function SharedContributionTools({
   suggestCount: number;
   batch?: GuidedOnboardingViewProps["contributionBatch"];
   text: string;
+  locales: readonly Locale[];
+  roles: GuidedOnboardingState["sharedRole"];
   onAction: GuidedOnboardingViewProps["onAction"];
   onSuggestAll?: () => void;
 }) {
@@ -2736,6 +2748,28 @@ function SharedContributionTools({
       {disabledReason(reason, "guided-default-statement-reason")}
       {onSuggestAll && (
         <>
+          <div className="p4-w2__fields">
+            {locales.map((tag) => (
+              <label htmlFor={`guided-shared-role-${tag}`} key={tag} lang={tag}>
+                {copy.sharedRoleLabel} ({endonym(tag)})
+                <input
+                  aria-describedby="guided-shared-role-help"
+                  className="px-field"
+                  disabled={busy}
+                  id={`guided-shared-role-${tag}`}
+                  onChange={(event) =>
+                    onAction({
+                      type: "SET_SHARED_ROLE",
+                      locale: tag,
+                      role: event.target.value,
+                    })
+                  }
+                  value={roles[tag] ?? ""}
+                />
+              </label>
+            ))}
+          </div>
+          <p id="guided-shared-role-help">{copy.sharedRoleHelp}</p>
           <p id="guided-generate-all-help">{copy.generateAllHelp}</p>
           <button
             className="px-button px-button--secondary"
@@ -2872,6 +2906,8 @@ function ContributionsStep({
           onSuggestAll={onSuggestAllContributions}
           suggestCount={contributionSuggestionTargets(state).length}
           text={state.sharedStatement}
+          locales={state.locales.supported}
+          roles={state.sharedRole}
         />
       )}
       {contributionFeedback?.batchStop && (

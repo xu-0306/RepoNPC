@@ -120,6 +120,7 @@ import {
   guidedOnboardingReducer,
   guidedOnboardingFromConfig,
   guidedOnboardingFromAnalysisSelection,
+  withSharedRole,
   initialGuidedOnboardingState,
   parseGuidedOnboarding,
   profileIsComplete,
@@ -3583,7 +3584,7 @@ export function AdminPage({
           type: "SET_CONTRIBUTION_PROPOSAL",
           slug,
           originalStatement: result.original_statement,
-          proposal: result.proposal,
+          proposal: withSharedRole(current, result.proposal),
         }),
       );
       setContributionFeedback((current) =>

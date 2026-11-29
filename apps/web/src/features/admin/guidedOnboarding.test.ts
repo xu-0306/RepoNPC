@@ -15,6 +15,7 @@ import {
   parseGuidedOnboarding,
   profileIsComplete,
   serializeGuidedOnboarding,
+  withSharedRole,
   type ContributionProposal,
   type GuidedOnboardingState,
   type RepositoryAnalysis,
@@ -1154,6 +1155,77 @@ describe("guidedOnboardingReducer", () => {
     expect(parseGuidedOnboarding(JSON.stringify(saved))?.sharedStatement).toBe(
       "",
     );
+  });
+
+  it("uses a non-blank shared role per language, only with several projects", () => {
+    const base = selectedState();
+    const two = {
+      ...base,
+      repositories: [base.repositories[0], base.repositories[0]],
+      sharedRole: { "zh-TW": "  AI 協作開發者  ", en: "   ", es: "Autora" },
+    };
+    const model = {
+      role: { "zh-TW": "軟體開發人員", en: "Developer" },
+      summary: { "zh-TW": "摘要", en: "Summary" },
+      claims: [],
+    } as unknown as ContributionProposal;
+    const original = structuredClone(model);
+
+    expect(withSharedRole(two, model)).toEqual({
+      ...original,
+      role: { "zh-TW": "AI 協作開發者", en: "Developer" },
+    });
+    expect(model).toEqual(original);
+    expect(withSharedRole({ ...two, sharedRole: {} }, model)).toEqual(original);
+    expect(withSharedRole({ ...two, repositories: [] }, model)).toBe(model);
+    expect(
+      withSharedRole({ ...two, repositories: [base.repositories[0]] }, model),
+    ).toBe(model);
+  });
+
+  it("sets the shared role only in the contributions step and keeps it across reload", () => {
+    const set = {
+      type: "SET_SHARED_ROLE",
+      locale: "zh-TW",
+      role: "AI 協作開發者",
+    } as const;
+    let state = selectedState();
+    expect(state.sharedRole).toEqual({});
+    expect(() => guidedOnboardingReducer(state, set)).toThrow(
+      "ONBOARDING_ILLEGAL_TRANSITION",
+    );
+    state = guidedOnboardingReducer(state, { type: "CONFIRM_SELECTION" });
+    state = guidedOnboardingReducer(state, {
+      type: "CONTINUE_TO_CONTRIBUTIONS",
+    });
+    state = guidedOnboardingReducer(state, set);
+    state = guidedOnboardingReducer(state, {
+      type: "SET_SHARED_ROLE",
+      locale: "en",
+      role: "AI-assisted developer",
+    });
+    const both = { "zh-TW": "AI 協作開發者", en: "AI-assisted developer" };
+    expect(state.sharedRole).toEqual(both);
+
+    const resumed = parseGuidedOnboarding(serializeGuidedOnboarding(state));
+    expect(resumed?.sharedRole).toEqual(both);
+    expect(
+      guidedOnboardingReducer(resumed!, { type: "RESET" }).sharedRole,
+    ).toEqual({});
+  });
+
+  it("restores a missing or invalid saved shared role as empty", () => {
+    const saved = JSON.parse(serializeGuidedOnboarding(selectedState()));
+    const restore = () =>
+      parseGuidedOnboarding(JSON.stringify(saved))?.sharedRole;
+    delete saved.sharedRole;
+    expect(restore()).toEqual({});
+    for (const invalid of [7, "text", null, ["a"]]) {
+      saved.sharedRole = invalid;
+      expect(restore()).toEqual({});
+    }
+    saved.sharedRole = { en: 7, "zh-TW": "維護者", "not a tag": "x" };
+    expect(restore()).toEqual({ "zh-TW": "維護者" });
   });
 
   it("lists only projects with a statement and no proposal or confirmation for generate-all", () => {

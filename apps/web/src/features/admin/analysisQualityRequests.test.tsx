@@ -1402,6 +1402,12 @@ describe("analysis setup request integration", () => {
     const proposed = guided().props
       .state as import("./guidedOnboarding").GuidedOnboardingState;
     expect(proposed.repositories[0].proposal?.role.en).toBe("Maintainer");
+    // The owner's shared role name replaces the model's role in new suggestions.
+    await action({
+      type: "SET_SHARED_ROLE",
+      locale: "en",
+      role: "AI-assisted developer",
+    });
     // Generate all: only bravo still lacks a suggestion, alpha is not redone.
     (guided().props.onSuggestAllContributions as () => void)();
     await draw();
@@ -1416,7 +1422,11 @@ describe("analysis setup request integration", () => {
     ).toHaveLength(2);
     const all = guided().props
       .state as import("./guidedOnboarding").GuidedOnboardingState;
-    expect(all.repositories[1].proposal?.role.en).toBe("Maintainer");
+    expect(all.repositories.map((repo) => repo.proposal?.role)).toEqual([
+      { "zh-TW": "維護者", en: "Maintainer" },
+      { "zh-TW": "維護者", en: "AI-assisted developer" },
+    ]);
+    await action({ type: "SET_SHARED_ROLE", locale: "en", role: "" });
     // Two projects in one run, with every state update running only after the
     // run ends: each proposal must still land (none dropped without an error).
     for (const item of metadata)

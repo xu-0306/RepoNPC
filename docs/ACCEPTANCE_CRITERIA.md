@@ -2309,3 +2309,12 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Given** the authenticated preparation page in zh-TW, zh-CN, en or es
 - **When** a request waits, retries, times out, stops, or the publish ends with missing descriptions
 - **Then** the page shows a per-second waiting timer (not announced by screen readers), the retry countdown with "retry n of 3", the provider status and text or the no-status timeout sentence, the generic sentence that publishing again continues where it stopped, the missing percentage and count, and the existing publish action. The waiting timer and retry countdown use `m:ss`; elapsed time adds hours from 60 minutes (「已進行 1 小時 50 分 20 秒」 / "Elapsed 1 h 50 min 20 s"); the hint promises no duration and says the estimate updates as batches finish. Provider and model text render as escaped plain text, never as links or markup.
+
+### AC-195 - A shared role name wins over the model's role
+
+**Maps to:** FR-025, NFR-009, ADR-121; supplements AC-146.
+
+- **Given** the contributions step with two or more selected projects, suggestions available, and a role name typed for some site languages
+- **When** a contribution suggestion arrives, from the single or the generate-all action
+- **Then** each filled language's role is the typed name with surrounding spaces removed, each blank language keeps the model's role, and summaries, tags and claims are unchanged. Existing suggestions are not rewritten and a later edit of a project's role is kept. The names survive leaving the step and reloading in the same browser session; a saved record without them, or with non-text values, reads as empty. With one selected project the fields are hidden and no stored name applies.
+- **Verification:** `apps/web/src/features/admin/guidedOnboarding.test.ts` (replacement rules, step guard, round trip, invalid saved values), `GuidedOnboardingView.test.tsx` (one field per site language, edit action, hidden without suggestions) and `analysisQualityRequests.test.tsx` (the stored suggestion of the real admin page path).

@@ -1400,3 +1400,13 @@ ADR-114 supersedes the rule for native tool output. Any tool-call item now fails
 - **Implementation note:** The publication copy moved to `apps/web/src/i18n/publicationMessages.ts` so the visitor bundle stays free of admin localization code; shared private-value variants live in `src/reponpc/providers/private_values.py`.
 - **Verification:** Codex gpt-6.2-sol high implemented it; my acceptance run: ruff, mypy, 500 targeted pytest, full pytest 5729 passed, vitest 2015 passed, tsc, prettier, eslint 0 errors, vite build, LF check.
 - **Requirements:** FR-004/018/022/027/035/042, NFR-001/003/009/014, AC-188–AC-194. Amends ADR-099 R4 and its time budget amendment, ADR-104, AC-122, AC-141 and SECURITY section 29.
+
+## ADR-121: The owner can name the role once for every contribution suggestion
+
+- **Status:** Accepted (owner-approved 2026-11-28).
+- **Context:** The contribution prompt's only role instruction is "Role is the owner's short personal role.", and each project is generated separately. In the 2026-11-28 walk a statement about working with coding agents produced the invented roles 「軟體開發人員」 and 「開發人員」. The role is public (visitor page and README).
+- **Decision:** With two or more selected projects, the contributions step offers an optional role name per site language beside the shared contribution statement. A non-blank value replaces the role of each suggestion as it arrives from the provider, for both the single and the generate-all action. A blank language keeps the model's role. With one project the field is hidden and a stored value is ignored. Existing suggestions, manual entry and later edits of a project's role are not changed.
+- **Alternatives:** Sending the name to the model in the prompt was rejected: it changes the request contract and still lets the model reword the name. Replacing the role in the state reducer was rejected: the owner's manual edits use the same action and would be overwritten.
+- **Not included:** Tightening the prompt when the field is blank was proposed and not approved. Claim texts and summaries are still model drafts and can name a different role; the owner confirms each project.
+- **Implementation:** Sonnet 5.5 (high) agent; frontend only. My acceptance: typecheck, lint, prettier, vitest 2028 passed, build, zh-CN parity test, LF check; browser run with local `qwen3.5:9b`: the filled zh-TW role was used verbatim, the blank English role stayed the model's, the value survived a reload, and a later edit of a project's role was kept.
+- **Requirements:** FR-025, NFR-009, AC-195. Extends ADR-108.

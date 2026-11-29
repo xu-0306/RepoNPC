@@ -231,6 +231,8 @@ export interface GuidedOnboardingState {
   // The owner-written text offered to every project that has no statement yet.
   // It lives here, not in the field, so it survives leaving and re-entering the step.
   sharedStatement: string;
+  // Owner-written role name per site language; new suggestions use it as the role.
+  sharedRole: Partial<Record<Locale, string>>;
   profile: GuidedProfile;
   locales: SiteLocales;
   profileConfirmed: boolean;
@@ -275,6 +277,7 @@ export type GuidedOnboardingAction =
   | { type: "CONTINUE_TO_CONTRIBUTIONS" }
   | { type: "SET_OWNER_STATEMENT"; slug: string; statement: string }
   | { type: "SET_SHARED_STATEMENT"; statement: string }
+  | { type: "SET_SHARED_ROLE"; locale: Locale; role: string }
   | { type: "APPLY_DEFAULT_OWNER_STATEMENT"; statement: string }
   | { type: "BEGIN_MANUAL_CONTRIBUTION"; slug: string }
   | { type: "OPEN_CLAIM_EDITOR"; slug: string; kind: SuggestedClaim["kind"] }
@@ -369,6 +372,7 @@ interface PersistedGuidedOnboarding {
   modelsConfigured?: boolean;
   route?: "ai" | "manual";
   sharedStatement?: string;
+  sharedRole?: Partial<Record<Locale, string>>;
   repositories: PersistedRepository[];
 }
 
@@ -402,6 +406,7 @@ export function initialGuidedOnboardingState(
     repositories: [],
     selectionConfirmed: false,
     sharedStatement: "",
+    sharedRole: {},
     profile: emptyGuidedProfile(supported),
     profileConfirmed: false,
     rawYamlHasUnmappedChanges: false,
@@ -491,6 +496,7 @@ export function guidedOnboardingFromConfig(
     repositories,
     selectionConfirmed: true,
     sharedStatement: "",
+    sharedRole: {},
     profile: {
       displayName: profileValue.display_name,
       githubLogin: profileValue.github_login,
@@ -565,6 +571,24 @@ export function contributionSuggestionTargets(
         !repository.confirmedContribution,
     )
     .map((repository) => repository.metadata.slug);
+}
+
+// The owner's shared role name wins over the model's, per language. With one
+// project the field is hidden, so a stored value must not act.
+export function withSharedRole(
+  state: GuidedOnboardingState,
+  proposal: ContributionProposal,
+): ContributionProposal {
+  if (selectedRepositories(state).length <= 1) return proposal;
+  return {
+    ...proposal,
+    role: Object.fromEntries(
+      Object.entries(proposal.role).map(([tag, role]) => [
+        tag,
+        state.sharedRole[tag as Locale]?.trim() || role,
+      ]),
+    ) as LocalizedText,
+  };
 }
 
 export function guidedOnboardingReducer(
@@ -799,6 +823,12 @@ export function guidedOnboardingReducer(
     case "SET_SHARED_STATEMENT":
       requireStep(state, "contributions");
       return { ...state, sharedStatement: action.statement };
+    case "SET_SHARED_ROLE":
+      requireStep(state, "contributions");
+      return {
+        ...state,
+        sharedRole: { ...state.sharedRole, [action.locale]: action.role },
+      };
     case "APPLY_DEFAULT_OWNER_STATEMENT": {
       requireStep(state, "contributions");
       // The owner wrote this text; it only fills projects that are still empty.
@@ -1073,6 +1103,7 @@ export function serializeGuidedOnboarding(
     modelsConfigured: state.modelsConfigured,
     route: state.modelSetupReturn?.route ?? state.route,
     sharedStatement: state.sharedStatement,
+    sharedRole: state.sharedRole,
     repositories: selectedRepositories(state).map((repository) => ({
       slug: repository.metadata.slug,
       metadata: { ...repository.metadata },
@@ -1166,6 +1197,7 @@ export function parseGuidedOnboarding(
       selectionConfirmed: value.selectionConfirmed,
       sharedStatement:
         typeof value.sharedStatement === "string" ? value.sharedStatement : "",
+      sharedRole: parseSharedRole(value.sharedRole),
       profile,
       locales,
       profileConfirmed: value.profileConfirmed,
@@ -1532,6 +1564,15 @@ export function contributionIsComplete(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseSharedRole(value: unknown): Partial<Record<Locale, string>> {
+  if (!isRecord(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([tag, role]) => isLanguageTag(tag) && typeof role === "string",
+    ),
+  ) as Partial<Record<Locale, string>>;
 }
 
 function isGuidedStep(value: unknown): value is GuidedStep {

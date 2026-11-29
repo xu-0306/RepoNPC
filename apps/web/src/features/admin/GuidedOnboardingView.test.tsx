@@ -2959,6 +2959,72 @@ describe("GuidedOnboardingView", () => {
     }
   });
 
+  it("offers one shared role name per site language beside generate-all", () => {
+    directHooks.values = [];
+    directHooks.refs = [];
+    try {
+      const input = props({
+        state: state({
+          step: "contributions",
+          sharedRole: { en: "AI-assisted developer" },
+          repositories: [repository(), repository({ ownerStatement: "" })],
+        }),
+        onSuggestAllContributions: vi.fn(),
+      });
+      const supported = input.state.locales.supported;
+      const fields = (value: GuidedOnboardingViewProps) => {
+        directHooks.cursor = directHooks.refCursor = 0;
+        directHooks.effects = [];
+        const step = elements(GuidedOnboardingView(value)).find(
+          (node) =>
+            typeof node.type === "function" &&
+            node.type.name === "ContributionsStep",
+        )!;
+        const tools = elements(
+          (step.type as (value: unknown) => ReactNode)(step.props),
+        ).find(
+          (node) =>
+            typeof node.type === "function" &&
+            node.type.name === "SharedContributionTools",
+        )!;
+        return elements(
+          (tools.type as (value: unknown) => ReactNode)(tools.props),
+        ).filter((node) =>
+          String(node.props.id).startsWith("guided-shared-role-"),
+        );
+      };
+      const rendered = fields(input);
+      const inputs = rendered.filter((node) => node.type === "input");
+      expect(supported.length).toBeGreaterThan(1);
+      expect(inputs.map((node) => node.props.id)).toEqual(
+        supported.map((tag) => `guided-shared-role-${tag}`),
+      );
+      expect(inputs.map((node) => node.props.value)).toEqual(
+        supported.map((tag) => (tag === "en" ? "AI-assisted developer" : "")),
+      );
+      for (const node of inputs)
+        expect(node.props["aria-describedby"]).toBe("guided-shared-role-help");
+      expect(
+        rendered.some((node) => node.props.id === "guided-shared-role-help"),
+      ).toBe(true);
+      (inputs[0].props.onChange as (event: unknown) => void)({
+        target: { value: "Maintainer" },
+      });
+      expect(input.onAction).toHaveBeenCalledWith({
+        type: "SET_SHARED_ROLE",
+        locale: supported[0],
+        role: "Maintainer",
+      });
+      expect(
+        fields({ ...input, onSuggestAllContributions: undefined }),
+      ).toEqual([]);
+    } finally {
+      directHooks.values = null;
+      directHooks.refs = null;
+      directHooks.effects = null;
+    }
+  });
+
   it.each(["zh-TW", "en"] as const)(
     "offers generate-all with its reason and progress in %s",
     (locale) => {
