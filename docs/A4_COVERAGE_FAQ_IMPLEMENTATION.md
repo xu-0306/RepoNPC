@@ -4,6 +4,11 @@
 
 ## Owner flow
 
+> **Amendment 2026-11-29 (ADR-122):** checking also adds one question per selected
+> project. The sharing page generates, shows and bulk-approves these and the
+> technologies question before the site download. The coverage panel below keeps
+> the six standard questions and does not auto-generate project questions.
+
 The Preview, try and share workspace offers an explicit **Check six standard questions with models** action against the actual prepared active local bundle. The bilingual finite registry is `src/reponpc/admin/faq_registry.py`: responsibility, built work, duration, team/context, outcomes and technologies. Checking initializes all registry and current profile suggested questions, deduplicating identical localized questions. It generates six registry answers sequentially; suggested candidates remain **Not checked** until explicitly generated.
 
 Answers use the same retrieval, envelope-v2 prompt/schema and validator as ordinary chat. Owner generation uses the existing `ADMIN_SINGLE` fair scheduler without consuming public daily admission. Validated retained citations determine answered; retained citations plus insufficiency or dropped segments determine partially answered; a validated reply without retained citations determines no relevant content. Unchecked/provider failures remain unchecked with an actionable retry message. Dropped segment indexes are zero-based on the wire, shown one-based in the owner UI, with fixed reason codes. Coverage never participates in save, prepare, activation or sharing eligibility.

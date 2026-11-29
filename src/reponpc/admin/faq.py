@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any, Literal, TypedDict
 
-from reponpc.admin.faq_registry import STANDARD_QUESTIONS
+from reponpc.admin.faq_registry import PROJECT_QUESTION, STANDARD_QUESTIONS
 from reponpc.bundles.manager import BundleManager
 from reponpc.chat.answers import NoMatchReason
 from reponpc.chat.service import GroundedChatService
@@ -92,6 +92,14 @@ class ReviewedFaq:
                 known.add(question)
                 key = "suggested_" + hashlib.sha256(question.encode()).hexdigest()
                 questions.append((key, "context", question, None))
+            for repository in profile.locales[written].repositories:
+                question = PROJECT_QUESTION[written].format(name=repository.slug.split("/", 1)[1])
+                if question in known:
+                    continue
+                known.add(question)
+                key = "project_" + hashlib.sha256(repository.slug.encode()).hexdigest()
+                # The owner view matches the project by this topic; it is never public.
+                questions.append((key, "context", question, f"project:{repository.slug}"))
             with self.database.connection() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 for key, kind, question, topic in questions:

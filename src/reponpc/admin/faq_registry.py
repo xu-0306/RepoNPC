@@ -8,6 +8,14 @@ from reponpc.i18n.languages import Locale
 
 ClaimKind = Literal["role", "responsibility", "achievement", "context"]
 
+# One plain question per published project, answerable from its files (ADR-122).
+PROJECT_QUESTION: dict[Locale, str] = {
+    "zh-TW": "{name} 做什麼？",
+    "zh-CN": "{name} 做什么？",
+    "en": "What does {name} do?",
+    "es": "¿Qué hace {name}?",
+}
+
 # This finite product registry is shared by queue creation and claim shortcuts.
 # Spanish copy is a DRAFT awaiting review by a Spanish speaker.
 STANDARD_QUESTIONS: tuple[tuple[str, ClaimKind, dict[Locale, str]], ...] = (

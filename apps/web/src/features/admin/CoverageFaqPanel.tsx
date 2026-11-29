@@ -44,7 +44,7 @@ const noMatchLabels = {
 } as const;
 
 type Request = <T>(path: string, options?: RequestInit) => Promise<T>;
-interface FaqEntry {
+export interface FaqEntry {
   entry_id: string;
   bundle_id: string;
   question: string;
@@ -65,7 +65,7 @@ interface FaqEntry {
   error_code: string | null;
   revision: number;
 }
-interface FaqView {
+export interface FaqView {
   bundle_id: string | null;
   locale: string;
   entries: FaqEntry[];
@@ -200,7 +200,12 @@ export function CoverageFaqPanel({
     });
     if (!active()) return;
     setView(queue);
-    for (const entry of queue.entries.filter((entry) => entry.topic !== null)) {
+    // Per-project questions belong to the visitor questions step; regenerating
+    // them here would withdraw their approval.
+    const standard = queue.entries.filter(
+      (entry) => entry.topic !== null && !entry.topic.startsWith("project:"),
+    );
+    for (const entry of standard) {
       if (!active()) return;
       setNotice(
         `${copyFor(locale, "使用模型檢查", "Checking with models")}: ${entry.question}`,

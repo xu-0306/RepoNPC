@@ -588,6 +588,19 @@ export function VisitorApp() {
     showCharacterSuccess();
   }
 
+  // A published site without live chat offers approved answers, or only the work.
+  const currentFaq =
+    faq && faq.bundle_id === profile?.index.version ? faq : null;
+  const askMode =
+    liveChatConfigured || !currentFaq
+      ? "live"
+      : currentFaq.entries.length > 0
+        ? "answers"
+        : "showcase";
+
+  const offlineFaqAvailable = Boolean(
+    chatStatusValue === false && !statusBundleMismatch && currentFaq,
+  );
   const latestSuggestions = new Set(
     [...turns]
       .reverse()
@@ -600,22 +613,26 @@ export function VisitorApp() {
         : []),
       ...(profile?.suggested_questions ?? copy.suggestionItems),
     ]),
-  ].filter((suggestion) => !latestSuggestions.has(suggestion));
-  const offlineFaqAvailable = Boolean(
-    chatStatusValue === false &&
-      !statusBundleMismatch &&
-      faq &&
-      faq.bundle_id === profile?.index.version,
+  ].filter(
+    (suggestion) =>
+      !latestSuggestions.has(suggestion) &&
+      (askMode !== "answers" || canAskSuggestion(suggestion)),
   );
 
   return (
     <VisitorPage
+      askMode={askMode}
       canAskSuggestion={canAskSuggestion}
       chatAvailable={chatAvailable}
       chatStatusLoading={chatStatusValue === null}
       offlineFaqAvailable={offlineFaqAvailable && liveChatConfigured}
       chatStatusRef={chatStatus}
-      characterState={characterState}
+      characterState={
+        // Nothing is broken on a site that never had live chat.
+        askMode !== "live" && characterState === "offline"
+          ? "idle"
+          : characterState
+      }
       locale={locale}
       onLocaleChange={(next) => {
         setLocale(next);

@@ -109,6 +109,8 @@ export interface VisitorPageProps {
   onRetryProfile: () => void;
   chatAvailable: boolean;
   offlineFaqAvailable?: boolean;
+  /** Without live chat the page offers approved answers, or only the work. */
+  askMode?: "live" | "answers" | "showcase";
   chatStatusLoading?: boolean;
   pending: boolean;
   onRecheckStatus: () => void;

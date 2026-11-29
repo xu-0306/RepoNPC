@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VisitorApp } from "./VisitorApp";
 import { VisitorPage } from "./VisitorPage";
+import { followsNewestEntry } from "./visitorFocus";
 import { VisitorConversation } from "./VisitorConversation";
 import { messages } from "../i18n/messages";
 import type { LanguageTag } from "../i18n/languages";
@@ -493,18 +494,26 @@ describe("visitor no-match UX", () => {
   );
 });
 
-describe("resting approved questions", () => {
+describe("a published site without live chat", () => {
   it.each(["zh-TW", "en"] as const)(
-    "disables the gateway-free chat box but opens the static FAQ in %s",
+    "offers only the approved questions, without a chat box, in %s",
     async (locale) => {
       const send = vi.fn();
       vi.stubGlobal("fetch", send);
       const approved =
         locale === "en" ? "Approved question?" : "已核准的問題？";
-      const view = await app(locale, [], [approved], false, false);
-      expect(view.markup()).toContain(messages[locale].dialogueResting);
-      expect(view.markup()).toContain(messages[locale].restingBadge);
-      expect(view.markup()).toMatch(/<textarea\b[^>]*\bdisabled=""/);
+      const unapproved =
+        locale === "en" ? "Unapproved question?" : "未核准的問題？";
+      const view = await app(locale, [unapproved], [approved], false, false);
+      const copy = messages[locale];
+      expect(view.markup()).toContain(copy.dialogueAnswers);
+      expect(view.markup()).toContain(copy.statusNoLiveChat);
+      expect(view.markup()).toContain(copy.clickOnlyNote);
+      expect(view.markup()).not.toContain(copy.dialogueResting);
+      expect(view.markup()).not.toContain(copy.restingBadge);
+      expect(view.markup()).not.toContain(copy.recheckStatus);
+      expect(view.markup()).not.toContain("<textarea");
+      expect(view.markup()).not.toContain(unapproved);
       expect(view.render().canAskSuggestion(approved)).toBe(true);
       await view.submit("A free-form question");
       expect(view.render().turns).toHaveLength(0);
@@ -515,6 +524,51 @@ describe("resting approved questions", () => {
     },
   );
 
+  it.each(["zh-TW", "en"] as const)(
+    "shows only the work when no answer is approved in %s",
+    async (locale) => {
+      const view = await app(locale, ["Anything?"], [], false, false);
+      view.render().profile!.repositories.push({
+        slug: "owner/project",
+        summary: "A small tool",
+        role: "Author",
+        tags: [],
+        demo_url: null,
+      });
+      const copy = messages[locale];
+      expect(view.render().askMode).toBe("showcase");
+      expect(view.markup()).toContain(copy.dialogueShowcase);
+      expect(view.markup()).toContain(
+        'href="https://github.com/owner/project"',
+      );
+      expect(view.markup()).toContain(copy.githubLink);
+      expect(view.markup()).not.toContain(copy.chatTitle);
+      expect(view.markup()).not.toContain("Anything?");
+      expect(view.markup()).not.toContain("<textarea");
+      expect(view.markup()).not.toContain(copy.restingBadge);
+      expect(view.render().characterState).toBe("idle");
+    },
+  );
+
+  it("reads the work list from the top instead of following it down", () => {
+    const layout = { scrollTop: 300 };
+    const log = { scrollTop: 500, closest: () => layout as HTMLElement };
+    expect(followsNewestEntry("live", log)).toBe(true);
+    expect(followsNewestEntry("answers", log)).toBe(true);
+    expect([log.scrollTop, layout.scrollTop]).toEqual([500, 300]);
+    expect(followsNewestEntry("showcase", log)).toBe(false);
+    expect([log.scrollTop, layout.scrollTop]).toEqual([0, 0]);
+  });
+
+  it("keeps the chat box when live chat exists but is offline", async () => {
+    const view = await app("en", [], [], false);
+    expect(view.render().askMode).toBe("live");
+    expect(view.markup()).toContain("<textarea");
+    expect(view.markup()).toContain(messages.en.restingBadge);
+  });
+});
+
+describe("resting approved questions", () => {
   it.each(["zh-TW", "en"] as const)(
     "shows an admitted FAQ question enabled in %s",
     async (locale) => {

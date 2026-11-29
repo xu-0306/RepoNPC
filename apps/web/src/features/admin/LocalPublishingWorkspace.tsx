@@ -23,6 +23,7 @@ import {
   type PublicationActivity,
 } from "./PublishActivityFeed";
 import { CoverageFaqPanel } from "./CoverageFaqPanel";
+import { VisitorQuestionsStep } from "./VisitorQuestionsStep";
 import type { ClaimKind } from "./ClaimEditor";
 import type {
   AdminLocale,
@@ -1252,6 +1253,14 @@ export function LocalPublishingWorkspace({
           </section>
         )}
       </details>
+      <VisitorQuestionsStep
+        key={contentLocale}
+        contentLocale={contentLocale}
+        locale={locale}
+        request={request}
+        repositories={repositories}
+        bundleId={status?.active_bundle_id ?? null}
+      />
       <PagesSharePanel
         account={account}
         locale={locale}

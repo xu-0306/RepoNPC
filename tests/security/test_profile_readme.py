@@ -391,6 +391,51 @@ def test_public_text_and_links_cannot_inject_markdown_or_html():
     assert "\n# Forged heading" not in result
 
 
+@pytest.mark.parametrize(
+    "gateway,entries,askable",
+    [
+        (None, [], False),
+        (None, [{"question": "Approved?"}], True),
+        ("https://x.example", [], True),
+    ],
+)
+def test_askability_needs_live_chat_or_an_approved_answer(gateway, entries, askable):
+    files = {"faq-en.json": json.dumps({"entries": entries}).encode()}
+    assert pages_module._askable(files, "en", gateway) is askable
+
+
+@pytest.mark.parametrize(
+    "locale,chat,browse",
+    [
+        ("zh-TW", "與我的 NPC 對話", "看我的作品"),
+        ("zh-CN", "与我的 NPC 对话", "看我的作品"),
+        ("en", "Chat with my NPC", "See my work"),
+        ("es", "Habla con mi NPC", "Mira mi trabajo"),
+    ],
+)
+def test_readme_offers_the_work_instead_of_a_chat_when_nothing_can_be_asked(locale, chat, browse):
+    document = LocalizedPublicProfile.model_validate(
+        {
+            "profile": {
+                "display_name": "Owner",
+                "headline": "Headline",
+                "bio": "Bio",
+                "greeting": "Hi",
+                "location": None,
+                "avatar_url": None,
+                "links": [],
+            },
+            "repositories": [],
+            "suggested_questions": ["What did you build?"],
+        }
+    )
+    url = "https://owner.github.io/"
+    asking = render_profile_readme(document, pages_url=url, locale=locale).decode()
+    showing = render_profile_readme(document, pages_url=url, locale=locale, askable=False).decode()
+    assert chat in asking and browse not in asking
+    assert browse in showing and chat not in showing
+
+
 def test_readme_rejects_an_oversized_escaped_document():
     document = LocalizedPublicProfile.model_validate(
         {

@@ -1162,7 +1162,7 @@ Version 0.2.5 extends AC-055/056/057/060 with ADR-032's connection-rebinding cor
 
 - **Given** a prepared bundle, a saved GitHub Pages URL for a project site and for a root site, and no visitor gateway (absent, or a gateway row with no gateway origin),
 - **When** the owner downloads the site, uploads it, checks it and downloads README.md,
-- **Then** each step succeeds with no Funnel URL, port or Tailscale step; the exported `export-manifest.json` has `schema_version` 2 and `gateway_origin: null`; the exported files contain no gateway URL; the visitor page shows the FAQ, the resting status and a disabled chat box with the resting message, makes no request to any gateway and writes no console error; a gateway-free project-site export loads its fonts and assets under the project path; a gateway mismatch between the settings and the Pages URL, or origins that change during export or verification, fail with `SHARING_CONFIGURATION_INVALID` or `SHARING_CONFLICT`.
+- **Then** each step succeeds with no Funnel URL, port or Tailscale step; the exported `export-manifest.json` has `schema_version` 2 and `gateway_origin: null`; the exported files contain no gateway URL; the visitor page follows AC-197 (amended by ADR-122; it showed a resting status and a disabled chat box before), makes no request to any gateway and writes no console error; a gateway-free project-site export loads its fonts and assets under the project path; a gateway mismatch between the settings and the Pages URL, or origins that change during export or verification, fail with `SHARING_CONFIGURATION_INVALID` or `SHARING_CONFLICT`.
 - **And** an export with a gateway origin keeps `schema_version` 1 and is byte-identical to the export before ADR-081; the admin shows one Pages URL input, no second Pages domain field, and live chat as the last optional step with one status line.
 - **Verification:** `tests/unit/test_sharing_optional_gateway.py`, `tests/security/test_sharing_optional_gateway_api.py`, the visitor web tests in `VisitorApp.test.tsx` and `visitorData.test.ts`, the admin web tests for the single input, the order and the numbering, and a real-browser walk of the exported site at a root and a project path in both languages. The external GitHub Pages and README-card click check stays a dated real-host item.
 - **Decided (owner, 2026-11-06, option A):** the strict exported-file host scan lists exactly one non-self host, the inert React diagnostic text `https://react.dev/errors/` (see SECURITY.md section 25). Any other host fails the scan.
@@ -2318,3 +2318,23 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **When** a contribution suggestion arrives, from the single or the generate-all action
 - **Then** each filled language's role is the typed name with surrounding spaces removed, each blank language keeps the model's role, and summaries, tags and claims are unchanged. Existing suggestions are not rewritten and a later edit of a project's role is kept. The names survive leaving the step and reloading in the same browser session; a saved record without them, or with non-text values, reads as empty. With one selected project the fields are hidden and no stored name applies.
 - **Verification:** `apps/web/src/features/admin/guidedOnboarding.test.ts` (replacement rules, step guard, round trip, invalid saved values), `GuidedOnboardingView.test.tsx` (one field per site language, edit action, hidden without suggestions) and `analysisQualityRequests.test.tsx` (the stored suggestion of the real admin page path).
+
+### AC-196 - The owner approves visitor questions before downloading the site
+
+**Maps to:** FR-046, NFR-001, NFR-009, ADR-122.
+
+- **Given** an applied bundle with selected projects
+- **When** the owner uses the step before the site download
+- **Then** each selected project and the technologies question can be generated with one action, answers without citations cannot be approved and can be generated again, fully answered project answers start ticked, one action approves the ticked answers, and an approved question no longer shows a checkbox. Current approvals are not regenerated. The step does not block publication and tells the owner that each site language is done separately.
+- **Verification:** `apps/web/src/features/admin/VisitorQuestionsStep.test.tsx`, `tests/integration/test_reviewed_faq.py`, `tests/integration/test_chat_site_languages.py`, and a real-browser run.
+
+### AC-197 - Without anything to answer there is no ask area
+
+**Maps to:** FR-024, FR-047, NFR-001, NFR-009, ADR-122.
+
+- **Given** an exported site with no gateway origin
+- **When** the page language has approved answers
+- **Then** only those questions are offered, selecting one shows its answer and sources, and there is no text box, resting status or recheck action
+- **And when** the page language has none, the page shows the project cards from the first one, each with its GitHub link, with no chat title, suggestions or text box, and the README link for that language says to see the work.
+- **And** a page with a gateway origin behaves as before, including while the gateway is offline.
+- **Verification:** `apps/web/src/app/VisitorApp.test.tsx`, `tests/security/test_profile_readme.py`, and a real-browser check of an export at desktop and phone widths.

@@ -29,6 +29,8 @@ The file contains the applied, confirmed public name/headline/bio, optional publ
 location/profile links, enabled project links/summary/role/tags/demo links, NPC
 card and **與我的 NPC 對話 / Chat with my NPC** entry. The visitor link opens the
 existing verified RepoNPC Pages site; GitHub README cannot execute chat.
+(ADR-122) With no gateway origin and no approved answer for the language, the
+entry says to see the work instead.
 No generated personal claim, unconfirmed suggestion or unapplied draft enters
 the file. Empty optional sections do not invent content.
 

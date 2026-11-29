@@ -10,6 +10,10 @@ Date: 2026-09-29. Status: implementation of approved A5 / R08 scope.
 > 1 and is byte-identical to the export before this amendment. The statements
 > below about the manifest `gateway_origin` describe the gateway case.
 
+> **Amendment 2026-11-29 (ADR-122):** without a gateway origin the page no longer
+> shows a resting status or a disabled chat box. It offers only approved
+> questions, or only the work when none is approved for the page language.
+
 The owner requested ChatGPT planning followed by `gpt-6-luna` with `max`
 reasoning. The received plan is recorded in
 `A5_CHATGPT_PLAN_2026-09-29.md`. Approved specification 0.4.6, ADR-048–053,

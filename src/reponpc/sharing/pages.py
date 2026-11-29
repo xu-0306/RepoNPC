@@ -197,7 +197,12 @@ class PagesSharingService:
             "en": "Local preview · not published",
             "es": "Vista previa local · sin publicar",
         }[locale]
-        content = render_profile_readme(document, pages_url="./", locale=locale)
+        content = render_profile_readme(
+            document,
+            pages_url="./",
+            locale=locale,
+            askable=_askable(files, locale, self._gateway_origins()[0]),
+        )
         markdown = f"> {label}\n\n" + content.decode("utf-8")
         if len(markdown.encode("utf-8")) > MAX_README_BYTES:
             raise SiteExportError("SHARING_EXPORT_TOO_LARGE")
@@ -251,7 +256,12 @@ class PagesSharingService:
         _latest_files, latest_manifest = build_site_files(**arguments)
         if latest_manifest != manifest or self.state() != state:
             raise SiteExportError("SHARING_CONFLICT")
-        return render_profile_readme(document, pages_url=target.url, locale=locale)
+        return render_profile_readme(
+            document,
+            pages_url=target.url,
+            locale=locale,
+            askable=_askable(files, locale, gateway_origin),
+        )
 
     def _clear_verification(self) -> None:
         try:
@@ -314,6 +324,11 @@ class PagesSharingService:
         ):
             raise SiteExportError("SHARING_CONFIGURATION_INVALID")
         return normalized_gateway, normalized_pages
+
+
+def _askable(files: dict[str, bytes], locale: Locale, gateway_origin: str | None) -> bool:
+    # build_site_files wrote the FAQ file from approved rows only.
+    return gateway_origin is not None or bool(json.loads(files[f"faq-{locale}.json"])["entries"])
 
 
 def _readme_document(files: dict[str, bytes], locale: Locale) -> LocalizedPublicProfile:

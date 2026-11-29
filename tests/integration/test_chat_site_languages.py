@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from reponpc.admin.faq import ReviewedFaq
+from reponpc.admin.faq_registry import STANDARD_QUESTIONS
 from reponpc.api.public import SetupState
 from reponpc.api.visitor_ingress import _message, create_visitor_gateway_app
 from reponpc.bundles.manifest import ManifestError
@@ -302,7 +303,10 @@ def test_faq_queue_review_derivation_and_disabled_rows_follow_active_set(site):
     for tag in plan_languages(tags).written:
         queue = faq.initialize_queue(tag)
         assert queue["locale"] == tag
-        assert len([entry for entry in queue["entries"] if entry["topic"]]) == 6
+        assert [entry["topic"] for entry in queue["entries"] if entry["topic"]] == [
+            *(key for key, _, _ in STANDARD_QUESTIONS),
+            "project:fixture-owner/reponpc-demo",
+        ]
         row = queue["entries"][0]
         with database.connection() as connection:
             connection.execute(

@@ -1410,3 +1410,17 @@ ADR-114 supersedes the rule for native tool output. Any tool-call item now fails
 - **Not included:** Tightening the prompt when the field is blank was proposed and not approved. Claim texts and summaries are still model drafts and can name a different role; the owner confirms each project.
 - **Implementation:** Sonnet 5.5 (high) agent; frontend only. My acceptance: typecheck, lint, prettier, vitest 2028 passed, build, zh-CN parity test, LF check; browser run with local `qwen3.5:9b`: the filled zh-TW role was used verbatim, the blank English role stayed the model's, the value survived a reload, and a later edit of a project's role was kept.
 - **Requirements:** FR-025, NFR-009, AC-195. Extends ADR-108.
+
+## ADR-122: Visitors only get an ask area when something can answer
+
+- **Status:** Accepted (owner-approved 2026-11-29: build proposals A and C together).
+- **Context:** In the 2026-11-28 walk the published page with live chat off had no approved answer, so nothing could be asked, while the page showed a chat box and the README said "ask". The FAQ panel sat in a collapsed optional block after the sharing steps.
+- **Decision:**
+  1. The coverage queue holds one question per selected project, in the site's written languages.
+  2. The sharing page has a step before the site download: generate all, read, approve the ticked answers together. Fully answered project questions start ticked; the technologies question does not. The step is optional. Answers are per language and preparing again voids them.
+  3. A static page with no gateway origin offers only approved questions and no text box. With none approved it shows only the work. Project cards link to GitHub. Pages with live chat, including an offline gateway, are unchanged.
+  4. The README link says to see the work when nothing can be asked.
+- **Alternatives:** Publishing answers built only from the confirmed profile, without a model or review (proposal B), was not chosen.
+- **Not included:** The card image still carries the ask wording. It is rendered at preparation into the immutable bundle, before any approval exists; changing it needs a bundle-format change or a re-render at export, which needs a separate owner decision.
+- **Limits:** A small local model can return no evidence for a question (seen with `qwen3.5:9b` in both the review and visitor lanes). The owner can generate again.
+- **Requirements:** FR-024, FR-046, FR-047, NFR-001, NFR-009, AC-196, AC-197. Replaces the disabled chat box of ADR-081.

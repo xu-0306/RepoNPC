@@ -40,12 +40,13 @@ def _link(label: str, url: str) -> str:
 
 
 def render_profile_readme(
-    document: LocalizedPublicProfile, *, pages_url: str, locale: Locale
+    document: LocalizedPublicProfile, *, pages_url: str, locale: Locale, askable: bool = True
 ) -> bytes:
     """Render escaped confirmed public text, never raw or unconfirmed model output."""
     profile = document.profile
     copy = _readme_copy()[locale]
-    chat_label = copy["chat"]
+    # A site with no live chat and no approved answer is a showcase (ADR-122).
+    chat_label = copy["chat" if askable else "browse"]
     card_url = f"{pages_url}card-light-{locale}.gif"
     paragraphs = [
         f"# {_text(profile.display_name, single_line=True)}",
@@ -76,7 +77,7 @@ def render_profile_readme(
             "## " + copy["card"],
             f"[![{chat_label}](<{card_url}>)](<{pages_url}>)",
             _link(chat_label, pages_url),
-            copy["explanation"],
+            copy["explanation" if askable else "browse_explanation"],
         ]
     )
     content = ("\n\n".join(paragraphs) + "\n").encode("utf-8")

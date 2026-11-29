@@ -17,7 +17,7 @@ from reponpc.admin.faq import (
     normalize_question,
     validate_question_variants,
 )
-from reponpc.admin.faq_registry import STANDARD_QUESTIONS
+from reponpc.admin.faq_registry import PROJECT_QUESTION, STANDARD_QUESTIONS
 from reponpc.admin.local_portfolio import LocalPortfolioStore
 from reponpc.admin.local_publication import LocalPortfolioBuilder
 from reponpc.chat.limits import ProviderLane
@@ -169,7 +169,17 @@ def save_owner_statement(store):
 def test_manual_claim_save_then_normal_regeneration_requires_new_review(tmp_path, locale):
     _database, _manager, store, _chat, _service, limits, faq, build = faq_system(tmp_path)
     initial = faq.initialize_queue(locale)
-    assert len([entry for entry in initial["entries"] if entry["topic"]]) == 6
+    assert [entry["topic"] for entry in initial["entries"] if entry["topic"]][:6] == [
+        key for key, _, _ in STANDARD_QUESTIONS
+    ]
+    projects = [
+        entry for entry in initial["entries"] if (entry["topic"] or "").startswith("project:")
+    ]
+    assert len([entry for entry in initial["entries"] if entry["topic"]]) == 6 + len(projects)
+    assert projects and all(
+        entry["question"] == PROJECT_QUESTION[locale].format(name=entry["topic"].split("/", 1)[1])
+        for entry in projects
+    )
     assert all(entry["coverage_status"] == "unchecked" for entry in initial["entries"])
     entry = faq.regenerate(initial["entries"][0]["entry_id"], 1)
     assert entry["coverage_status"] == "answered"
@@ -203,6 +213,18 @@ def test_manual_claim_save_then_normal_regeneration_requires_new_review(tmp_path
     assert approved["review_state"] == "approved"
     assert faq.public_payload(locale)["entries"][0]["citations"]
     assert limits.public_admissions == 0 and set(limits.lanes) == {ProviderLane.ADMIN_SINGLE}
+
+
+def test_project_question_is_reviewed_and_published_without_its_topic(tmp_path):
+    *_unused, faq, _build = faq_system(tmp_path)
+    queue = faq.initialize_queue("en")
+    assert faq.initialize_queue("en") == queue
+    entry = next(item for item in queue["entries"] if (item["topic"] or "").startswith("project:"))
+    entry = faq.regenerate(entry["entry_id"], entry["revision"])
+    faq.review(entry["entry_id"], entry["revision"], "approve")
+    public = faq.public_payload("en")["entries"]
+    assert [item["question"] for item in public] == [entry["question"]]
+    assert set(public[0]) == {"question", "variants", "answer_markdown", "citations"}
 
 
 def test_validated_partial_reasons_and_failed_generation_never_become_gaps(tmp_path):

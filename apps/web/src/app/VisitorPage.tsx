@@ -5,6 +5,7 @@ import { CharacterRenderer } from "../features/character/CharacterRenderer";
 import { chromeLocale, type LanguageTag } from "../i18n/languages";
 import { messageLocale, messages } from "../i18n/messages";
 import { VisitorConversation } from "./VisitorConversation";
+import { followsNewestEntry } from "./visitorFocus";
 import {
   sceneSwatchStyle,
   sceneThemesForScheme,
@@ -34,6 +35,7 @@ export function VisitorPage(props: ExtendedProps) {
     chatAvailable,
     chatStatusLoading = false,
     offlineFaqAvailable = false,
+    askMode = "live",
     pending,
     onRecheckStatus,
     characterState,
@@ -121,7 +123,8 @@ export function VisitorPage(props: ExtendedProps) {
   const suggestionsList = [...new Set(suggestions)].slice(0, 8);
   const visibleTurns = sampleConversation ? sampleTurns(locale) : turns;
   const latestTurn = visibleTurns.at(-1);
-  const hasRestingState = !chatAvailable && !chatStatusLoading;
+  const hasRestingState =
+    askMode === "live" && !chatAvailable && !chatStatusLoading;
   const restingSuggestions = suggestionsList
     .filter(canAskSuggestion)
     .slice(0, 3);
@@ -141,7 +144,11 @@ export function VisitorPage(props: ExtendedProps) {
           (sampleContent ? sampleGreeting(locale) : copy.dialogueAvailable));
   const dialogueBody = hasRestingState
     ? copy.dialogueFaq
-    : (profile?.profile.headline ?? copy.dialoguePrompt);
+    : askMode === "answers"
+      ? copy.dialogueAnswers
+      : askMode === "showcase"
+        ? copy.dialogueShowcase
+        : (profile?.profile.headline ?? copy.dialoguePrompt);
 
   useEffect(() => {
     const dialog = projectsDialogRef.current;
@@ -275,6 +282,13 @@ export function VisitorPage(props: ExtendedProps) {
     }
   }, [latestTurn?.content, latestTurn?.id, visibleTurns.length, pending]);
 
+  useEffect(() => {
+    followingConversationRef.current = followsNewestEntry(
+      askMode,
+      conversationScrollRef.current,
+    );
+  }, [askMode]);
+
   function closeProjects() {
     setProjectsOpen(false);
     projectsTriggerRef.current?.focus();
@@ -338,6 +352,14 @@ export function VisitorPage(props: ExtendedProps) {
                 ))}
               </ul>
             )}
+            <a
+              href={`https://github.com/${repository.slug.split("/").map(encodeURIComponent).join("/")}`}
+              lang={messageLocale(locale)}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              {copy.githubLink}
+            </a>{" "}
             {repository.demo_url && (
               <a
                 href={repository.demo_url}
@@ -551,7 +573,7 @@ export function VisitorPage(props: ExtendedProps) {
           >
             <div className="px-tab px-display">
               RepoNPC
-              {!chatStatusLoading && (
+              {!chatStatusLoading && askMode === "live" && (
                 <>
                   {" "}
                   <span className="px-badge">
@@ -575,7 +597,7 @@ export function VisitorPage(props: ExtendedProps) {
             </DialogueHeading>
             <p
               lang={
-                !hasRestingState && profile
+                askMode === "live" && !hasRestingState && profile
                   ? profile.locale
                   : messageLocale(locale)
               }
@@ -609,31 +631,38 @@ export function VisitorPage(props: ExtendedProps) {
             <div>
               <p className="visitor-eyebrow">{copy.sceneTitle}</p>
               <h2 className="px-display" id={chatId}>
-                {copy.chatTitle}
+                {askMode === "showcase" ? copy.projectsTitle : copy.chatTitle}
               </h2>
             </div>
-            <div className="visitor-chat-status">
-              <p
-                ref={chatStatusRef}
-                role="status"
-                tabIndex={hasRestingState ? -1 : undefined}
-              >
-                {chatStatusLoading
-                  ? copy.statusLoading
-                  : chatAvailable
-                    ? copy.statusReady
-                    : copy.statusUnavailable}
-              </p>
-              {hasRestingState && (
-                <button
-                  className="px-button px-button--quiet"
-                  onClick={onRecheckStatus}
-                  type="button"
+            {askMode === "answers" && (
+              <div className="visitor-chat-status">
+                <p role="status">{copy.statusNoLiveChat}</p>
+              </div>
+            )}
+            {askMode === "live" && (
+              <div className="visitor-chat-status">
+                <p
+                  ref={chatStatusRef}
+                  role="status"
+                  tabIndex={hasRestingState ? -1 : undefined}
                 >
-                  {copy.recheckStatus}
-                </button>
-              )}
-            </div>
+                  {chatStatusLoading
+                    ? copy.statusLoading
+                    : chatAvailable
+                      ? copy.statusReady
+                      : copy.statusUnavailable}
+                </p>
+                {hasRestingState && (
+                  <button
+                    className="px-button px-button--quiet"
+                    onClick={onRecheckStatus}
+                    type="button"
+                  >
+                    {copy.recheckStatus}
+                  </button>
+                )}
+              </div>
+            )}
           </header>
           <div className="visitor-log__scroll" ref={conversationScrollRef}>
             {profileError && (
@@ -655,7 +684,8 @@ export function VisitorPage(props: ExtendedProps) {
                 {copy.profileLoading}
               </p>
             )}
-            {suggestionsList.length > 0 && (
+            {askMode === "showcase" && projectCards()}
+            {askMode !== "showcase" && suggestionsList.length > 0 && (
               <div className="visitor-suggestions" aria-label={copy.suggested}>
                 <h3 className="px-label">{copy.suggested}</h3>
                 <div className="visitor-suggestion-list">
@@ -688,101 +718,112 @@ export function VisitorPage(props: ExtendedProps) {
               characterState={characterState}
               reducedMotion={reducedMotion}
             />
-            {visibleTurns.length === 0 && (
+            {askMode !== "showcase" && visibleTurns.length === 0 && (
               <div className="visitor-welcome-card px-panel--inset">
                 <h3 className="px-label">{copy.visitorWelcome}</h3>
-                <p>{copy.visitorWelcomeText}</p>
+                <p>
+                  {askMode === "answers"
+                    ? copy.answersWelcomeText
+                    : copy.visitorWelcomeText}
+                </p>
               </div>
             )}
           </div>
-          <form
-            className="visitor-question-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              onSubmit();
-            }}
-          >
-            <label className="px-label" htmlFor={inputId}>
-              {copy.inputLabel}
-            </label>
-            <div className="visitor-question-form__input">
-              <textarea
-                className="px-field"
-                aria-describedby={
-                  mode === "visitor"
-                    ? `${inputId}-hint ${inputId}-keyboard-hint`
-                    : undefined
-                }
-                disabled={
-                  (!chatAvailable && !offlineFaqAvailable) ||
-                  pending ||
-                  mode === "preview"
-                }
-                id={inputId}
-                lang={locale}
-                maxLength={4000}
-                onChange={(event) => onQuestionChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (
-                    event.key !== "Enter" ||
-                    event.shiftKey ||
-                    event.defaultPrevented ||
-                    event.nativeEvent.isComposing ||
-                    event.nativeEvent.keyCode === 229
-                  )
-                    return;
-                  event.preventDefault();
-                  if (
-                    question.trim() &&
-                    (chatAvailable || offlineFaqAvailable) &&
-                    !pending &&
-                    mode !== "preview"
-                  ) {
-                    event.currentTarget.form?.requestSubmit();
-                  }
-                }}
-                placeholder={copy.inputPlaceholder}
-                ref={questionInputRef}
-                rows={2}
-                value={question}
-              />
-              <button
-                className="px-button px-button--primary"
-                disabled={
-                  !question.trim() ||
-                  (!chatAvailable && !offlineFaqAvailable) ||
-                  pending ||
-                  mode === "preview"
-                }
-                type="submit"
-              >
-                {pending ? copy.processingSending : copy.send}
-              </button>
-              {pending && onCancel && (
-                <button
-                  className="px-button px-button--secondary"
-                  onClick={onCancel}
-                  type="button"
-                >
-                  {copy.processingCancel}
-                </button>
-              )}
+          {askMode === "answers" && (
+            <div className="visitor-question-form">
+              <p className="px-meta">{copy.clickOnlyNote}</p>
             </div>
-            <p className="visitor-question-hint px-meta">
-              {mode === "visitor" ? (
-                <>
-                  <span id={`${inputId}-hint`}>
-                    {copy.questionEvidenceHint}
-                  </span>{" "}
-                  <span id={`${inputId}-keyboard-hint`}>
-                    {copy.questionKeyboardHint}
-                  </span>
-                </>
-              ) : (
-                copy.questionEvidenceHint
-              )}
-            </p>
-          </form>
+          )}
+          {askMode === "live" && (
+            <form
+              className="visitor-question-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                onSubmit();
+              }}
+            >
+              <label className="px-label" htmlFor={inputId}>
+                {copy.inputLabel}
+              </label>
+              <div className="visitor-question-form__input">
+                <textarea
+                  className="px-field"
+                  aria-describedby={
+                    mode === "visitor"
+                      ? `${inputId}-hint ${inputId}-keyboard-hint`
+                      : undefined
+                  }
+                  disabled={
+                    (!chatAvailable && !offlineFaqAvailable) ||
+                    pending ||
+                    mode === "preview"
+                  }
+                  id={inputId}
+                  lang={locale}
+                  maxLength={4000}
+                  onChange={(event) => onQuestionChange(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key !== "Enter" ||
+                      event.shiftKey ||
+                      event.defaultPrevented ||
+                      event.nativeEvent.isComposing ||
+                      event.nativeEvent.keyCode === 229
+                    )
+                      return;
+                    event.preventDefault();
+                    if (
+                      question.trim() &&
+                      (chatAvailable || offlineFaqAvailable) &&
+                      !pending &&
+                      mode !== "preview"
+                    ) {
+                      event.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  placeholder={copy.inputPlaceholder}
+                  ref={questionInputRef}
+                  rows={2}
+                  value={question}
+                />
+                <button
+                  className="px-button px-button--primary"
+                  disabled={
+                    !question.trim() ||
+                    (!chatAvailable && !offlineFaqAvailable) ||
+                    pending ||
+                    mode === "preview"
+                  }
+                  type="submit"
+                >
+                  {pending ? copy.processingSending : copy.send}
+                </button>
+                {pending && onCancel && (
+                  <button
+                    className="px-button px-button--secondary"
+                    onClick={onCancel}
+                    type="button"
+                  >
+                    {copy.processingCancel}
+                  </button>
+                )}
+              </div>
+              <p className="visitor-question-hint px-meta">
+                {mode === "visitor" ? (
+                  <>
+                    <span id={`${inputId}-hint`}>
+                      {copy.questionEvidenceHint}
+                    </span>{" "}
+                    <span id={`${inputId}-keyboard-hint`}>
+                      {copy.questionKeyboardHint}
+                    </span>
+                  </>
+                ) : (
+                  copy.questionEvidenceHint
+                )}
+              </p>
+            </form>
+          )}
         </section>
       </div>
 
