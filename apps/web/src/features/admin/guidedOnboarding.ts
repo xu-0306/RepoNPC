@@ -324,6 +324,10 @@ export interface GuidedOnboardingViewProps {
   errorFields?: GuidedFieldError[];
   batchAnalysisView?: ReactNode;
   analysisCleanup?: ReactNode;
+  analysisRunTimes?: ReadonlyMap<
+    string,
+    import("./analysisRunTimes").AnalysisRunTime
+  >;
   batchAnalysisTerminal?: boolean;
   batchAnalysisActive?: boolean;
   batchCanCreate?: boolean;

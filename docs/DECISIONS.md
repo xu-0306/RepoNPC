@@ -1424,3 +1424,16 @@ ADR-114 supersedes the rule for native tool output. Any tool-call item now fails
 - **Not included:** The card image still carries the ask wording. It is rendered at preparation into the immutable bundle, before any approval exists; changing it needs a bundle-format change or a re-render at export, which needs a separate owner decision.
 - **Limits:** A small local model can return no evidence for a question (seen with `qwen3.5:9b` in both the review and visitor lanes). The owner can generate again.
 - **Requirements:** FR-024, FR-046, FR-047, NFR-001, NFR-009, AC-196, AC-197. Replaces the disabled chat box of ADR-081.
+
+## ADR-123: Evidence packing is linear, and each analysis result says which run it is from
+
+- **Status:** Accepted (owner-directed 2026-11-30; the owner chose the card line and the button position).
+- **Context:** Cancelling a batch took minutes. Packing the evidence re-counted every chosen record for every candidate, with no cancel check, so the cost grew with about the cube of the record count. Restored result cards carried no time, and the cleanup button appeared only around a running batch, so the owner could not tell old results from new ones.
+- **Decision:**
+  1. Evidence packing is one pass that keeps a running size estimate. The selected records and text are unchanged. A stop request is checked between candidates.
+  2. A batch item snapshot returns `finished_at`: the item's last update time once it is in a terminal state, otherwise null. No migration.
+  3. Under each finished or failed result card: "Reused earlier result" with the original time for a cache reuse, "This run" for an item the page session saw running or just started, otherwise "Earlier result". No time known means no line. Starting a new analysis removes the line. A single-project analysis gets its line from the item it created.
+  4. The cleanup action sits below the result list, outside collapsed details, with a note that it does not change result reuse.
+  5. A cancelled item says only that it was cancelled, in zh-TW, zh-CN, English or Spanish, not a model failure (owner-directed 2026-11-30).
+- **Not included:** A request already sent to the model is not interrupted; cancel takes effect after it returns. There is no action that forces a fresh result.
+- **Requirements:** FR-018, FR-022, NFR-009, AC-198, AC-199.

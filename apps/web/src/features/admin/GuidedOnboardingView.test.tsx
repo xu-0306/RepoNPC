@@ -3651,3 +3651,66 @@ it.each(["include", "exclude"] as const)(
     }
   },
 );
+
+describe("analysis run time line and cleanup placement", () => {
+  it.each([
+    ["en", "Reused earlier result: "],
+    ["zh-TW", "沿用舊結果："],
+  ] as const)(
+    "shows the run time under a finished card in %s",
+    (locale, label) => {
+      const slug = metadata.slug;
+      const markup = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale,
+            state: state({ step: "analysis" }),
+            analysisRunTimes: new Map([
+              [slug, { kind: "reused", at: "2026-11-29T15:53:00Z" }],
+            ]),
+          })}
+        />,
+      );
+      expect(markup).toContain(label);
+      expect(markup).toContain('dateTime="2026-11-29T15:53:00Z"');
+    },
+  );
+
+  it("hides the run time while the card is still running", () => {
+    const slug = metadata.slug;
+    const markup = renderToStaticMarkup(
+      <GuidedOnboardingView
+        {...props({
+          state: state({
+            step: "analysis",
+            repositories: [repository({ analysisStatus: "running" })],
+          }),
+          analysisRunTimes: new Map([
+            [slug, { kind: "earlier", at: "2026-11-29T15:49:00Z" }],
+          ]),
+        })}
+      />,
+    );
+    expect(markup).not.toContain('dateTime="2026-11-29T15:49:00Z"');
+  });
+
+  it("renders the cleanup button once, outside any details element", () => {
+    const markup = renderToStaticMarkup(
+      <GuidedOnboardingView
+        {...props({
+          state: state({ step: "analysis" }),
+          analysisCleanup: <span>Clear marker</span>,
+        })}
+      />,
+    );
+    expect(markup.split("Clear marker")).toHaveLength(2);
+    const cleanupAt = markup.indexOf("Clear marker");
+    const before = markup.slice(0, cleanupAt);
+    expect(before.split("<details").length - 1).toBe(
+      before.split("</details>").length - 1,
+    );
+    expect(markup).toContain(
+      "Only removes replaced records from the list. It does not change whether earlier results are reused.",
+    );
+  });
+});

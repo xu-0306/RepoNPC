@@ -214,8 +214,6 @@ export interface BatchAnalysisPanelProps {
   onReanalyze: (batchId: string, itemId: string) => void;
   onReanalyzeCurrent?: (batchId: string, itemId: string) => void;
   onDismissRecovery: (batchId: string) => void;
-  onClearOld?: () => void;
-  clearOldResult?: number | null;
   onReconcile: (batchId: string) => void;
   onRetryPreflight: () => void;
 }
@@ -662,8 +660,6 @@ export function BatchAnalysisPanel({
   onReanalyze,
   onReanalyzeCurrent,
   onDismissRecovery,
-  onClearOld,
-  clearOldResult,
   onReconcile,
   onRetryPreflight,
 }: BatchAnalysisPanelProps) {
@@ -831,14 +827,6 @@ export function BatchAnalysisPanel({
               onReanalyzeCurrent={onReanalyzeCurrent}
             />
           </>
-        )}
-        {onClearOld && (
-          <BatchCleanupAction
-            actions={actions}
-            locale={locale}
-            onClearOld={onClearOld}
-            result={clearOldResult}
-          />
         )}
       </section>
     </section>
@@ -1538,6 +1526,8 @@ export function repositoryErrorMessage(
   if (reason) return adminCopy(locale, reasonMessages)[reason];
 
   const code = safeRepositoryErrorCode(error.code);
+  // The admin chrome shows English for Spanish, but a cancel is named in Spanish.
+  if (code === "CANCELLED" && locale === "es") return "Cancelado";
   const codeMessages: Record<
     ReturnType<typeof chromeLocale>,
     Record<string, string>
@@ -1566,7 +1556,7 @@ export function repositoryErrorMessage(
       VALIDATION_ERROR: "分析輸入未通過驗證。",
       GENERATION_DISPATCHED_INTERRUPTED:
         "請模型分析後連線中斷。請先確認，再重試。",
-      CANCELLED: "此項分析已取消。",
+      CANCELLED: "已取消",
       ANALYSIS_FAILED: "分析未完成；請依錯誤代碼檢查設定後重試。",
     },
     en: {
@@ -1597,7 +1587,7 @@ export function repositoryErrorMessage(
       VALIDATION_ERROR: "The analysis input did not pass validation.",
       GENERATION_DISPATCHED_INTERRUPTED:
         "The request was interrupted after it was sent to the model. Confirm before retrying.",
-      CANCELLED: "This analysis item was cancelled.",
+      CANCELLED: "Cancelled",
       ANALYSIS_FAILED:
         "Analysis did not complete. Check the error code and settings, then try again.",
     },

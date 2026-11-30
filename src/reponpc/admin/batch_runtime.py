@@ -320,6 +320,7 @@ class BatchItemSnapshot:
     generation_attempt_count: int
     source_item_id: str | None
     result: dict[str, object] | None
+    finished_at: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2473,6 +2474,11 @@ def _snapshot(
                 generation_attempt_count=int(row["generation_attempt_count"]),
                 source_item_id=_optional_text(row["source_item_id"]),
                 result=_json_object_optional(row["result_json"]),
+                finished_at=(
+                    _optional_text(row["updated_at"])
+                    if str(row["state"]) in ITEM_TERMINAL_STATES
+                    else None
+                ),
             )
             for row in rows
         ),

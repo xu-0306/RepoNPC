@@ -5,7 +5,7 @@ import {
   type ReactNode,
 } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AdminPage } from "./AdminPage";
+import { AdminPage, restoreBatchResults } from "./AdminPage";
 import { ChatProfilePanel, type ChatProfileView } from "./ChatProfilePanel";
 import { AnalysisSelectionPanel } from "./AnalysisSelectionPanel";
 import { GuidedOnboardingView } from "./GuidedOnboardingView";
@@ -233,6 +233,7 @@ async function batchFixture(
       {
         ...old.items[0],
         state: "failed",
+        finished_at: "2026-11-29T15:49:00Z",
         retryable: recovery === "retry",
         reanalyzable: recovery === "reanalyze",
         superseded_at:
@@ -308,6 +309,8 @@ async function batchFixture(
       close = vi.fn();
     },
   );
+  let singleDone = false;
+  let afterSingle: Record<string, unknown> | null = null;
   const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
     const single = path.endsWith("/repositories/analyze");
     if (recoveryFailure && (single || /\/(retry|reanalyze)$/.test(path))) {
@@ -325,7 +328,10 @@ async function batchFixture(
         409,
       );
     }
-    if (single) return response(analysis);
+    if (single) {
+      singleDone = true;
+      return response(analysis);
+    }
     if (path.endsWith("/retry")) {
       return response({
         ...next,
@@ -364,6 +370,7 @@ async function batchFixture(
       });
     }
     if (path === "/api/admin/onboarding/analysis-batches/latest") {
+      if (singleDone && afterSingle) return response({ items: [afterSingle] });
       if (activeProjectRun) {
         return response({
           selection: [slug, ...otherProjects].map((project) => ({
@@ -568,6 +575,9 @@ async function batchFixture(
       batchEvents.dispatchEvent(new Event("batch_terminal"));
     },
     finishRetry: () => batchEvents.dispatchEvent(new Event("batch_terminal")),
+    latestAfterSingle: (overrides: Record<string, unknown>) => {
+      afterSingle = { ...next.items[0], slug, ...overrides };
+    },
     planCount: () => planCount,
     mode: (next: typeof responseMode) => {
       responseMode = next;
@@ -852,6 +862,58 @@ describe("next batch preflight integration (AC-111)", () => {
       fixture.cleanup();
     }
   });
+
+  it("carries the earlier result time until a single-project analysis starts", async () => {
+    const fixture = await batchFixture("completed", true, "successor");
+    try {
+      const { slug } = fixture.guided().state.repositories[0].metadata;
+      fixture.guided().onAction({ type: "CONFIRM_SELECTION" });
+      await fixture.draw("zh-TW");
+      expect(fixture.guided().analysisRunTimes?.get(slug)).toEqual({
+        kind: "earlier",
+        at: "2026-11-29T15:49:00Z",
+      });
+      fixture.guided().onAnalyze(slug);
+      await fixture.draw("zh-TW");
+      expect(fixture.guided().analysisRunTimes?.has(slug)).toBe(false);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it.each([
+    [
+      "a reused result",
+      {
+        cache_reused: true,
+        cached_result_at: "2026-11-20T01:00:00Z",
+        finished_at: "2026-11-30T10:00:00Z",
+      },
+      { kind: "reused", at: "2026-11-20T01:00:00Z" },
+    ],
+    [
+      "a fresh result",
+      { cache_reused: false, finished_at: "2026-11-30T10:00:00Z" },
+      { kind: "this_run", at: "2026-11-30T10:00:00Z" },
+    ],
+  ])(
+    "labels %s after a single-project analysis",
+    async (_name, item, expected) => {
+      const fixture = await batchFixture("completed", true, "successor");
+      try {
+        const { slug } = fixture.guided().state.repositories[0].metadata;
+        fixture.guided().onAction({ type: "CONFIRM_SELECTION" });
+        await fixture.draw("zh-TW");
+        fixture.latestAfterSingle({ item_id: "new-item", ...item });
+        fixture.guided().onAnalyze(slug);
+        await fixture.draw("zh-TW");
+        await fixture.draw("zh-TW");
+        expect(fixture.guided().analysisRunTimes?.get(slug)).toEqual(expected);
+      } finally {
+        fixture.cleanup();
+      }
+    },
+  );
 
   it.each(["successor", "missing"] as const)(
     "uses single-project analysis when the snapshot has %s",
@@ -1614,4 +1676,24 @@ describe("analysis setup request integration", () => {
     await retryFrame();
     expect(feedback().failures.size).toBe(0);
   });
+});
+
+it("restores a cancelled item as cancelled, not as a model failure", () => {
+  const state = initialGuidedOnboardingState(false, "en");
+  state.step = "analysis";
+  state.selectionConfirmed = true;
+  state.repositories = [
+    { metadata: { slug: "octocat/alpha" }, selected: true },
+  ] as unknown as typeof state.repositories;
+  const restored = restoreBatchResults(state, [
+    {
+      item_id: "item",
+      slug: "octocat/alpha",
+      stage: "generating",
+      state: "cancelled",
+      error_code: "PROVIDER_ERROR",
+    },
+  ] as unknown as Parameters<typeof restoreBatchResults>[1]);
+  expect(restored.repositories[0].analysisStatus).toBe("unavailable");
+  expect(restored.repositories[0].analysisErrorCode).toBe("CANCELLED");
 });

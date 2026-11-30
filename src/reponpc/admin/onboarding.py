@@ -34,9 +34,11 @@ from pydantic_core import PydanticCustomError
 
 from reponpc.bundles.index_reader import (
     IndexedEvidence,
+    IndexReadError,
     PackedContext,
     ReadOnlyIndex,
     RetrievalFilters,
+    _context_block,
 )
 from reponpc.chat.answers import schema_diagnostic
 from reponpc.chat.limits import ChatLimitError, ChatLimits, ProviderLane
@@ -78,6 +80,7 @@ from reponpc.providers.contracts import (
     ProviderResult,
     request_context_cost,
     text_context_cost,
+    text_context_raw_weight,
 )
 from reponpc.providers.response_diagnostics import ProviderResponseError, ResponseIssue
 from reponpc.providers.runtime import ProviderRuntime
@@ -1411,7 +1414,10 @@ class GuidedOnboardingService:
     ) -> tuple[list[dict[str, object]], AnalysisEnvelope]:
         """Pack and validate both analysis paths; halve evidence on one explicit overflow."""
 
-        self._check_analysis_stopped(cancel_requested, deadline)
+        def check_stopped() -> None:
+            self._check_analysis_stopped(cancel_requested, deadline)
+
+        check_stopped()
         candidate_count = min(
             len(reader.repository_outline(snapshot.slug)), ANALYSIS_CONTEXT_RECORDS
         )
@@ -1442,9 +1448,11 @@ class GuidedOnboardingService:
         # The runtime snapshot pins one adapter/model for both attempts; no provider switching.
         chat = providers.chat
         for attempt in range(2):
-            self._check_analysis_stopped(cancel_requested, deadline)
-            selected = _analysis_candidates(reader, snapshot, vectors, budget=budget)
-            packed = _pack_analysis_context(reader, selected, budget)
+            check_stopped()
+            selected = _analysis_candidates(
+                reader, snapshot, vectors, budget=budget, check_stopped=check_stopped
+            )
+            packed = _pack_analysis_context(reader, selected, budget, check_stopped=check_stopped)
             if not packed.evidence_ids:
                 if attempt:
                     raise ProviderError(ProviderFailureCode.CONTEXT_OVERFLOW)
@@ -1865,6 +1873,7 @@ def _analysis_candidates(
     query_vectors: Iterable[Any],
     *,
     budget: int | None = None,
+    check_stopped: Callable[[], None] | None = None,
 ) -> list[str]:
     candidates = dict.fromkeys(
         evidence_id
@@ -2008,12 +2017,14 @@ def _analysis_candidates(
             if files[path][0].source_role == implementation_role
             or (implementation_role is None and files[path][0].source_role in {"test", "example"})
         ]
-        prefix = _pack_analysis_context(reader, selected, budget)
+        prefix = _pack_analysis_context(reader, selected, budget, check_stopped=check_stopped)
         share = (budget - prefix.token_count) // max(
             1, min(ANALYSIS_BREADTH_FILES, len(implementation_paths))
         )
         representatives = []
         for path in implementation_paths:
+            if check_stopped is not None:
+                check_stopped()
             costs = {
                 record.evidence_id: _pack_analysis_records(
                     reader, (record.evidence_id,), 2**63 - 1
@@ -2042,8 +2053,17 @@ def _analysis_candidates(
     return (selected + supplements[:supplemental_limit])[:ANALYSIS_CONTEXT_RECORDS]
 
 
+_BLOCK_SEPARATOR = "\n\n"
+_SOURCE_CONTEXT_HEAD = "\n[UNTRUSTED SOURCE CONTEXT]\n"
+_SOURCE_CONTEXT_TAIL = "\n[/UNTRUSTED SOURCE CONTEXT]"
+
+
 def _pack_analysis_context(
-    reader: ReadOnlyIndex, candidates: Sequence[str], budget: int
+    reader: ReadOnlyIndex,
+    candidates: Sequence[str],
+    budget: int,
+    *,
+    check_stopped: Callable[[], None] | None = None,
 ) -> PackedContext:
     records = {key: reader.evidence(key) for key in candidates}
     implementation_roles = (
@@ -2070,14 +2090,46 @@ def _pack_analysis_context(
         and record.start_line == 1
     ]
     ordered = dict.fromkeys((*prefix, *representatives, *openings, *candidates))
-    packed = PackedContext("", (), 0)
-    for evidence_id in ordered:
-        if evidence_id in packed.evidence_ids:
-            continue
-        candidate = _pack_analysis_records(reader, (*packed.evidence_ids, evidence_id), budget)
-        if evidence_id in candidate.evidence_ids:
-            packed = candidate
-    return packed
+    if budget <= 0:
+        return PackedContext("", (), 0)
+    # Accepted text is "blocks" + envelope + "entries" (see _pack_analysis_records). Raw weights
+    # are additive, so each candidate is counted once against the running total: linear work.
+    # The final text and count still come from _pack_analysis_records, unchanged.
+    accepted: list[str] = []
+    block_weight = 0
+    entry_weight = 0
+    envelope_weight = text_context_raw_weight(_SOURCE_CONTEXT_HEAD + "{}" + _SOURCE_CONTEXT_TAIL)
+    separator_weight = text_context_raw_weight(_BLOCK_SEPARATOR)
+    comma_weight = text_context_raw_weight(",")
+    for key in ordered:
+        if check_stopped is not None:
+            check_stopped()
+        record = records[key]
+        if record is None:
+            raise IndexReadError("evidence_not_found")
+        ordinal = len(accepted) + 1
+        block_step = text_context_raw_weight(_context_block(record, ordinal)) + (
+            separator_weight if accepted else 0
+        )
+        entry_step = text_context_raw_weight(_source_context_entry(ordinal, record)) + (
+            comma_weight if accepted else 0
+        )
+        raw_total = block_weight + block_step + envelope_weight + entry_weight + entry_step
+        if (raw_total + 99) // 100 <= budget:
+            accepted.append(key)
+            block_weight += block_step
+            entry_weight += entry_step
+    return _pack_analysis_records(reader, accepted, budget)
+
+
+def _source_context_entry(ordinal: int, evidence: IndexedEvidence) -> str:
+    """Return one ``"S{ordinal}":{...}`` member of the untrusted source-context object."""
+
+    value = {
+        "source_role": evidence.source_role,
+        "parent_signature": _prompt_text(str(evidence.metadata.get("parent_signature", ""))),
+    }
+    return json.dumps({f"S{ordinal}": value}, ensure_ascii=False, separators=(",", ":"))[1:-1]
 
 
 def _pack_analysis_records(
@@ -2092,21 +2144,13 @@ def _pack_analysis_records(
     )
     if tuple(identifiers) != candidate.evidence_ids:
         return PackedContext("", (), 0)
-    source_context = {}
+    entries: list[str] = []
     for ordinal, identifier in enumerate(candidate.evidence_ids, 1):
         evidence = reader.evidence(identifier)
         if evidence is not None:
-            source_context[f"S{ordinal}"] = {
-                "source_role": evidence.source_role,
-                "parent_signature": _prompt_text(
-                    str(evidence.metadata.get("parent_signature", ""))
-                ),
-            }
+            entries.append(_source_context_entry(ordinal, evidence))
     text = (
-        candidate.text
-        + "\n[UNTRUSTED SOURCE CONTEXT]\n"
-        + json.dumps(source_context, ensure_ascii=False, separators=(",", ":"))
-        + "\n[/UNTRUSTED SOURCE CONTEXT]"
+        candidate.text + _SOURCE_CONTEXT_HEAD + "{" + ",".join(entries) + "}" + _SOURCE_CONTEXT_TAIL
     )
     count = text_context_cost(text)
     return (

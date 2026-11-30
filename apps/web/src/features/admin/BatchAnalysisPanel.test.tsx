@@ -1019,3 +1019,14 @@ it.each([undefined, "2026-11-22T01:00:00Z"])(
     if (cachedResultAt) expect(html).toContain(cachedResultAt);
   },
 );
+
+it.each([
+  ["zh-TW", "已取消"],
+  ["zh-CN", "已取消"],
+  ["en", "Cancelled"],
+  ["es", "Cancelado"],
+] as const)("says a project was cancelled in %s", (locale, text) => {
+  expect(
+    repositoryErrorMessage({ scope: "repository", code: "CANCELLED" }, locale),
+  ).toBe(text);
+});

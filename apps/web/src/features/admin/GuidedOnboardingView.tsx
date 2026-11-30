@@ -57,6 +57,10 @@ import { SiteLanguages } from "./SiteLanguages";
 import { Base64PngCanvas } from "./Base64PngCanvas";
 import { localPreviewLabel } from "./localPreview";
 import { guidedFieldTarget } from "./guidedValidation";
+import {
+  formatAnalysisRunTime,
+  type AnalysisRunTime,
+} from "./analysisRunTimes";
 import { ContributionTranslate } from "./ContributionTranslate";
 import { ProfileTranslationFields } from "./ProfileTranslationFields";
 import {
@@ -1069,6 +1073,39 @@ function AnalysisStatusLine({
   );
 }
 
+// Shown only while the card shows a finished result or a failure, so it
+// never outlives the result it describes.
+function AnalysisRunTimeLine({
+  repository,
+  runTime,
+  locale,
+}: {
+  repository: GuidedRepository;
+  runTime?: AnalysisRunTime;
+  locale: Locale;
+}) {
+  if (
+    !runTime ||
+    (repository.analysisStatus !== "complete" &&
+      repository.analysisStatus !== "unavailable")
+  )
+    return null;
+  const label =
+    runTime.kind === "reused"
+      ? copyFor(locale, "沿用舊結果：", "Reused earlier result: ")
+      : runTime.kind === "this_run"
+        ? copyFor(locale, "本次結果：", "This run: ")
+        : copyFor(locale, "上次結果：", "Earlier result: ");
+  return (
+    <p>
+      {label}
+      <time dateTime={runTime.at}>
+        {formatAnalysisRunTime(runTime.at, locale)}
+      </time>
+    </p>
+  );
+}
+
 function focusAnalysisStatus(button: HTMLButtonElement) {
   button
     .closest("[data-analysis-result]")
@@ -1149,6 +1186,7 @@ function BatchAnalysisResults({
   idleMessage,
   onAnalyze,
   analyzeAction,
+  analysisRunTimes,
 }: {
   repositories: GuidedRepository[];
   locale: Locale;
@@ -1161,6 +1199,7 @@ function BatchAnalysisResults({
     button: ReactNode;
     reason: ReactNode;
   };
+  analysisRunTimes?: ReadonlyMap<string, AnalysisRunTime>;
 }) {
   if (repositories.length === 0) return null;
   return (
@@ -1181,6 +1220,11 @@ function BatchAnalysisResults({
                 <AnalysisRepositoryHeading repository={repository} />
                 {action?.button}
               </div>
+              <AnalysisRunTimeLine
+                repository={repository}
+                runTime={analysisRunTimes?.get(repository.metadata.slug)}
+                locale={locale}
+              />
               <AnalysisStatusLine
                 repository={repository}
                 copy={copy}
@@ -2306,6 +2350,7 @@ function AnalysisStep({
   analysisSelectionPending,
   batchAnalysisView,
   analysisCleanup,
+  analysisRunTimes,
   batchAnalysisTerminal = false,
   batchAnalysisActive,
   batchCanCreate = false,
@@ -2326,6 +2371,7 @@ function AnalysisStep({
   analysisSelectionPending: boolean;
   batchAnalysisView?: ReactNode;
   analysisCleanup?: ReactNode;
+  analysisRunTimes?: ReadonlyMap<string, AnalysisRunTime>;
   batchAnalysisTerminal?: boolean;
   batchAnalysisActive?: boolean;
   batchCanCreate?: boolean;
@@ -2546,6 +2592,7 @@ function AnalysisStep({
             idleMessage={idleMessage}
             onAnalyze={onAnalyze}
             analyzeAction={hasActiveBatch ? undefined : analyzeAction}
+            analysisRunTimes={analysisRunTimes}
           />
         </>
       ) : (
@@ -2554,23 +2601,6 @@ function AnalysisStep({
             <details className="p4-w1-diagnostics">
               <summary>{singleAnalysisLabel}</summary>
               {singleAnalysisResult}
-            </details>
-          )}
-          {analysisCleanup && (
-            <details className="p4-w1-diagnostics">
-              <summary>
-                {copyFor(
-                  locale,
-                  "分析診斷與批次詳情",
-                  "Analysis diagnostics and batch details",
-                )}
-              </summary>
-              {analysisCleanup}
-              {batchActions?.error && !batchActions.error.slug && (
-                <p role="alert">
-                  {operationErrorMessage(batchActions.error, locale)}
-                </p>
-              )}
             </details>
           )}
           <AnalysisModelStatusPanel
@@ -2594,6 +2624,11 @@ function AnalysisStep({
                       <AnalysisRepositoryHeading repository={repository} />
                       {action.button}
                     </div>
+                    <AnalysisRunTimeLine
+                      repository={repository}
+                      runTime={analysisRunTimes?.get(repository.metadata.slug)}
+                      locale={locale}
+                    />
                     <AnalysisStatusLine
                       repository={repository}
                       copy={copy}
@@ -2618,6 +2653,25 @@ function AnalysisStep({
             <p>{copy.analysisRequired}</p>
           ) : null}
         </>
+      )}
+      {analysisCleanup && (
+        <div>
+          {analysisCleanup}
+          {!hasBatchAnalysis &&
+            batchActions?.error &&
+            !batchActions.error.slug && (
+              <p role="alert">
+                {operationErrorMessage(batchActions.error, locale)}
+              </p>
+            )}
+          <p>
+            {copyFor(
+              locale,
+              "只清除清單中已被取代的舊紀錄，不影響分析是否沿用舊結果。",
+              "Only removes replaced records from the list. It does not change whether earlier results are reused.",
+            )}
+          </p>
+        </div>
       )}
       <footer className="guided-analysis__actions">
         <p
@@ -3630,6 +3684,7 @@ export function GuidedOnboardingView({
   errorFields = [],
   batchAnalysisView,
   analysisCleanup,
+  analysisRunTimes,
   batchAnalysisTerminal,
   batchAnalysisActive,
   batchCanCreate,
@@ -3896,6 +3951,7 @@ export function GuidedOnboardingView({
               batchAnalysisTerminal={batchAnalysisTerminal}
               batchAnalysisView={batchAnalysisView}
               analysisCleanup={analysisCleanup}
+              analysisRunTimes={analysisRunTimes}
               batchCanCreate={batchCanCreate}
               batchCreatePending={batchCreatePending}
               batchPreflight={batchPreflight}

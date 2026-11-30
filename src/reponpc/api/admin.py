@@ -4116,6 +4116,7 @@ def _batch_item_payload(item: BatchItemSnapshot) -> dict[str, object]:
         "execution_budget_seconds": item.execution_budget_seconds,
         "recovery_execution_budget_seconds": (item.recovery_execution_budget_seconds),
         "generation_attempt_count": item.generation_attempt_count,
+        "finished_at": item.finished_at,
         "source_item_id": item.source_item_id,
         "result": item.result,
     }

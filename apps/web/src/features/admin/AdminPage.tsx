@@ -35,6 +35,11 @@ import {
 import { AdminAccessLayout } from "./AdminAccessLayout";
 import { useConfirmDialog } from "./ConfirmDialog";
 import {
+  analysisRunTimes,
+  noteActiveItemIds,
+  type AnalysisRunTime,
+} from "./analysisRunTimes";
+import {
   BatchAnalysisPanel,
   BatchCleanupAction,
   type BatchActionState,
@@ -248,6 +253,7 @@ interface BatchItemBody {
   execution_budget_seconds?: number;
   recovery_execution_budget_seconds?: number;
   generation_attempt_count?: number;
+  finished_at?: string | null;
   result?: Record<string, unknown> | null;
 }
 
@@ -588,14 +594,15 @@ function batchItem(item: BatchItemBody): BatchRepositoryItem {
     executionElapsedSeconds: item.execution_elapsed_seconds,
     executionBudgetSeconds: item.execution_budget_seconds,
     generationAttemptCount: item.generation_attempt_count,
-    error: item.error_code
-      ? {
-          scope: "repository",
-          code: item.error_code,
-          reason: item.error_reason ?? undefined,
-          retryAfterSeconds: retryAfterSeconds(item.retry_at),
-        }
-      : null,
+    error:
+      item.error_code && item.state !== "cancelled"
+        ? {
+            scope: "repository",
+            code: item.error_code,
+            reason: item.error_reason ?? undefined,
+            retryAfterSeconds: retryAfterSeconds(item.retry_at),
+          }
+        : null,
   };
 }
 
@@ -607,7 +614,7 @@ function batchJob(snapshot: BatchSnapshotBody): BatchJobSnapshot {
   };
 }
 
-function restoreBatchResults(
+export function restoreBatchResults(
   state: GuidedOnboardingState,
   items: readonly BatchItemBody[],
   active = false,
@@ -633,7 +640,10 @@ function restoreBatchResults(
       return guidedOnboardingReducer(next, {
         type: "ANALYSIS_UNAVAILABLE",
         slug: item.slug,
-        errorCode: item.error_reason ?? item.error_code ?? "PROVIDER_ERROR",
+        errorCode:
+          item.state === "cancelled"
+            ? "CANCELLED"
+            : (item.error_reason ?? item.error_code ?? "PROVIDER_ERROR"),
       });
     }
     if (active) {
@@ -1284,6 +1294,11 @@ export function AdminPage({
 }) {
   const [confirmDialog, confirm] = useConfirmDialog(locale);
   const [clearOldResult, setClearOldResult] = useState<number | null>(null);
+  // Per page session only: never written to the persisted guided state.
+  const [analysisRunTimeByRepo, setAnalysisRunTimeByRepo] = useState<
+    ReadonlyMap<string, AnalysisRunTime>
+  >(() => new Map());
+  const seenActiveItemIds = useRef<Set<string>>(new Set());
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [setupCode, setSetupCode] = useState("");
@@ -1695,68 +1710,98 @@ export function AdminPage({
     const timer = window.setTimeout(expire, remaining);
     return () => window.clearTimeout(timer);
   }, [batchPlan, batchPreflight.status, batchSnapshot, batchCreatePending]);
-  const applyBatchSnapshot = useCallback((snapshot: BatchSnapshotBody) => {
-    const job = batchJob(snapshot);
-    setCompletedSingleAnalysisSlug(null);
-    if (typeof snapshot.recovery === "boolean") {
-      setBatchRecovery(snapshot.recovery && isTerminalBatch(job.status));
-    } else if (
-      !isTerminalBatch(job.status) ||
-      (activeBatchId.current !== null &&
-        activeBatchId.current !== snapshot.batch_id)
-    ) {
-      setBatchRecovery(false);
-    }
-    const terminalItems = terminalCount(snapshot);
-    const now = Date.now();
-    const previousAnnouncement = batchAnnouncement.current;
-    const shouldAnnounce =
-      previousAnnouncement?.batchId !== snapshot.batch_id ||
-      (terminalItems > (previousAnnouncement?.terminalItems ?? 0) &&
-        now - (previousAnnouncement?.announcedAt ?? 0) >= 5_000) ||
-      isTerminalBatch(job.status);
-    const announcement = shouldAnnounce
-      ? { processedItems: terminalItems, totalItems: snapshot.progress.total }
-      : null;
-    if (shouldAnnounce) {
-      batchAnnouncement.current = {
-        batchId: snapshot.batch_id,
-        terminalItems,
-        announcedAt: now,
-      };
-    }
+  // Every batch item that reaches the page goes through here. Repositories
+  // named in these items get their run time re-derived; others keep theirs.
+  const recordAnalysisRunItems = useCallback(
+    (items: readonly BatchItemBody[]) => {
+      noteActiveItemIds(items, seenActiveItemIds.current);
+      const derived = analysisRunTimes(items, seenActiveItemIds.current);
+      setAnalysisRunTimeByRepo((current) => {
+        const next = new Map(current);
+        for (const item of items) next.delete(item.slug);
+        for (const [slug, entry] of derived) next.set(slug, entry);
+        return next;
+      });
+    },
+    [],
+  );
 
-    if (
-      activeBatchId.current !== null &&
-      activeBatchId.current !== snapshot.batch_id &&
-      snapshot.source_batch_id
-    ) {
-      batchPlanRef.current = null;
-      setBatchPlan(null);
-      setBatchPreflight({ status: "idle" });
-    }
-    activeBatchId.current = snapshot.batch_id;
-    batchSnapshotBody.current = snapshot;
-    setBatchSnapshot(job);
-    setBatchProgressState(
-      batchProgress(snapshot, batchPlanRef.current, announcement),
-    );
-    if (isTerminalBatch(job.status)) {
-      batchEventSource.current?.close();
-      batchEventSource.current = null;
-      setBatchStream((current) => ({
-        ...current,
-        connection: "complete",
-      }));
-    }
-    setGuidedState((current) =>
-      restoreBatchResults(
-        current,
-        snapshot.items,
-        !isTerminalBatch(job.status),
-      ),
-    );
-  }, []);
+  // A new analysis for these repositories makes their earlier time stale.
+  function clearAnalysisRunTimes(slugs: readonly string[]) {
+    setAnalysisRunTimeByRepo((current) => {
+      if (!slugs.some((slug) => current.has(slug))) return current;
+      const next = new Map(current);
+      for (const slug of slugs) next.delete(slug);
+      return next;
+    });
+  }
+
+  const applyBatchSnapshot = useCallback(
+    (snapshot: BatchSnapshotBody) => {
+      const job = batchJob(snapshot);
+      setCompletedSingleAnalysisSlug(null);
+      recordAnalysisRunItems(snapshot.items);
+      if (typeof snapshot.recovery === "boolean") {
+        setBatchRecovery(snapshot.recovery && isTerminalBatch(job.status));
+      } else if (
+        !isTerminalBatch(job.status) ||
+        (activeBatchId.current !== null &&
+          activeBatchId.current !== snapshot.batch_id)
+      ) {
+        setBatchRecovery(false);
+      }
+      const terminalItems = terminalCount(snapshot);
+      const now = Date.now();
+      const previousAnnouncement = batchAnnouncement.current;
+      const shouldAnnounce =
+        previousAnnouncement?.batchId !== snapshot.batch_id ||
+        (terminalItems > (previousAnnouncement?.terminalItems ?? 0) &&
+          now - (previousAnnouncement?.announcedAt ?? 0) >= 5_000) ||
+        isTerminalBatch(job.status);
+      const announcement = shouldAnnounce
+        ? { processedItems: terminalItems, totalItems: snapshot.progress.total }
+        : null;
+      if (shouldAnnounce) {
+        batchAnnouncement.current = {
+          batchId: snapshot.batch_id,
+          terminalItems,
+          announcedAt: now,
+        };
+      }
+
+      if (
+        activeBatchId.current !== null &&
+        activeBatchId.current !== snapshot.batch_id &&
+        snapshot.source_batch_id
+      ) {
+        batchPlanRef.current = null;
+        setBatchPlan(null);
+        setBatchPreflight({ status: "idle" });
+      }
+      activeBatchId.current = snapshot.batch_id;
+      batchSnapshotBody.current = snapshot;
+      setBatchSnapshot(job);
+      setBatchProgressState(
+        batchProgress(snapshot, batchPlanRef.current, announcement),
+      );
+      if (isTerminalBatch(job.status)) {
+        batchEventSource.current?.close();
+        batchEventSource.current = null;
+        setBatchStream((current) => ({
+          ...current,
+          connection: "complete",
+        }));
+      }
+      setGuidedState((current) =>
+        restoreBatchResults(
+          current,
+          snapshot.items,
+          !isTerminalBatch(job.status),
+        ),
+      );
+    },
+    [recordAnalysisRunItems],
+  );
 
   const refreshBatchSnapshot = useCallback(
     async (batchId: string, generation = batchSnapshotGeneration.current) => {
@@ -2166,6 +2211,8 @@ export function AdminPage({
           snapshot && (active || snapshot !== startingSnapshot)
             ? snapshot.items
             : [];
+        recordAnalysisRunItems(items);
+        recordAnalysisRunItems(currentItems);
         const currentSlugs = new Set(
           currentItems
             .filter((item) => !item.superseded_at)
@@ -2193,7 +2240,7 @@ export function AdminPage({
     return () => {
       cancelled = true;
     };
-  }, [authenticated, guidedState.step, request]);
+  }, [authenticated, guidedState.step, recordAnalysisRunItems, request]);
 
   useEffect(() => {
     if (!authenticated || !batchStreamBatchId || batchStreamTerminal) {
@@ -2416,6 +2463,7 @@ export function AdminPage({
       if (restoreFromServer) {
         const analysis =
           savedAnalysis.status === "fulfilled" ? savedAnalysis.value : null;
+        if (analysis) recordAnalysisRunItems(analysis.items);
         const model =
           modelResult.status === "fulfilled" ? modelResult.value : null;
         if (savedAnalysis.status === "rejected") {
@@ -2469,6 +2517,7 @@ export function AdminPage({
     })();
   }, [
     authenticated,
+    recordAnalysisRunItems,
     refreshAnalysisSelection,
     refreshChatProfiles,
     refreshEmbeddingProfiles,
@@ -2964,6 +3013,11 @@ export function AdminPage({
   }
 
   function markBatchAnalysisStarted() {
+    clearAnalysisRunTimes(
+      selectedRepositories(guidedState).map(
+        (repository) => repository.metadata.slug,
+      ),
+    );
     setGuidedState((current) => {
       if (current.step !== "analysis") return current;
       return selectedRepositories(current).reduce(
@@ -3438,6 +3492,7 @@ export function AdminPage({
     )
       return;
     dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
+    clearAnalysisRunTimes([slug]);
     if (snapshot && batchItem?.retryable) {
       await actOnBatch(snapshot.batch_id, "retry", batchItem);
       return;
@@ -3460,8 +3515,22 @@ export function AdminPage({
     setBatchActions({ pending: null, error: null });
     setCompletedSingleAnalysisSlug(null);
     applyGuidedAction({ type: "ANALYSIS_STARTED", slug });
+    // This route returns no batch item, so the run time comes from /latest.
+    // An item that was already there before the request is not this run's.
+    const latestItem = () =>
+      request<LatestAnalysisBody>(
+        "/api/admin/onboarding/analysis-batches/latest",
+      )
+        .then(
+          ({ items }) =>
+            items.find((item) => item.slug === slug && !item.superseded_at) ??
+            null,
+        )
+        .catch(() => undefined);
+    let previousItem: BatchItemBody | null | undefined;
     try {
       setBusy(true);
+      previousItem = await latestItem();
       const result = await request<Record<string, unknown>>(
         "/api/admin/onboarding/repositories/analyze",
         {
@@ -3496,6 +3565,13 @@ export function AdminPage({
       );
       setBatchActions({ pending: null, error: { ...error, slug } });
     } finally {
+      if (previousItem !== undefined) {
+        const item = await latestItem();
+        if (item && item.item_id !== previousItem?.item_id) {
+          seenActiveItemIds.current.add(item.item_id);
+          recordAnalysisRunItems([item]);
+        }
+      }
       batchMutationPending.current = false;
       setBusy(false);
     }
@@ -4409,8 +4485,6 @@ export function AdminPage({
                           void reanalyzeBatchItem(batchId, itemId, "current")
                       : undefined
                   }
-                  clearOldResult={clearOldResult}
-                  onClearOld={() => void clearOldAnalysisBatches()}
                   onDismissRecovery={(batchId) =>
                     void dismissAnalysisRecovery(batchId)
                   }
@@ -4425,15 +4499,14 @@ export function AdminPage({
               ) : undefined
             }
             analysisCleanup={
-              batchPreflight.status === "idle" && batchSnapshot === null ? (
-                <BatchCleanupAction
-                  actions={batchActions}
-                  locale={locale}
-                  onClearOld={() => void clearOldAnalysisBatches()}
-                  result={clearOldResult}
-                />
-              ) : undefined
+              <BatchCleanupAction
+                actions={batchActions}
+                locale={locale}
+                onClearOld={() => void clearOldAnalysisBatches()}
+                result={clearOldResult}
+              />
             }
+            analysisRunTimes={analysisRunTimeByRepo}
             batchCanCreate={
               batchPlan !== null &&
               isBatchPlanFresh(batchPlan) &&

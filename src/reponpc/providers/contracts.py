@@ -149,6 +149,17 @@ def request_context_cost(messages: tuple[ProviderMessage, ...], schema: Any) -> 
     )
 
 
+def text_context_raw_weight(value: str) -> int:
+    """Return the unrounded hundredths-of-token weight; it is additive over concatenation."""
+
+    total = 0
+    weights = _ASCII_TOKEN_WEIGHTS
+    for character in value:
+        point = ord(character)
+        total += weights[point] if point < 128 else 122 if point <= 0xFFFF else 344
+    return total
+
+
 def text_context_cost(value: str) -> int:
     """Estimate tokens in one pass using conservatively calibrated character weights.
 
@@ -156,12 +167,7 @@ def text_context_cost(value: str) -> int:
     This is an estimate, not a tokenizer or a universal model-specific upper bound.
     """
 
-    cost = 0
-    weights = _ASCII_TOKEN_WEIGHTS
-    for character in value:
-        point = ord(character)
-        cost += weights[point] if point < 128 else 122 if point <= 0xFFFF else 344
-    return (cost + 99) // 100
+    return (text_context_raw_weight(value) + 99) // 100
 
 
 _REQUEST_FRAMING_TOKENS = 128

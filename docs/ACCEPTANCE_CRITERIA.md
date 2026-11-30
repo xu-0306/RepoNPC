@@ -2338,3 +2338,21 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **And when** the page language has none, the page shows the project cards from the first one, each with its GitHub link, with no chat title, suggestions or text box, and the README link for that language says to see the work.
 - **And** a page with a gateway origin behaves as before, including while the gateway is offline.
 - **Verification:** `apps/web/src/app/VisitorApp.test.tsx`, `tests/security/test_profile_readme.py`, and a real-browser check of an export at desktop and phone widths.
+
+### AC-198 - Cancel is seen while evidence is being packed
+
+**Maps to:** FR-018, FR-022, ADR-123.
+
+- **Given** an analysis with many evidence records
+- **When** the evidence is packed for the model, and the owner cancels meanwhile
+- **Then** packing takes time in proportion to the records, selects the same records and text as before, and stops at the next candidate. A request already sent to the model finishes first.
+- **Verification:** `tests/unit/test_analysis_packing_linear.py`.
+
+### AC-199 - A result card says which run it is from
+
+**Maps to:** FR-022, NFR-009, ADR-123.
+
+- **Given** the analysis step with finished or failed result cards
+- **When** results are restored, reused from the cache, or produced by a batch or a single-project analysis
+- **Then** each card with a known time shows one of earlier, reused (original time) or this run, in the page language; a card being analyzed again shows no old line. The cleanup action is below the list, outside collapsed details, and says it does not change result reuse. A cancelled item's card says only 「已取消」, "Cancelled" or "Cancelado", never a model failure.
+- **Verification:** `apps/web/src/features/admin/analysisRunTimes.test.ts`, `GuidedOnboardingView.test.tsx`, `analysisQualityRequests.test.tsx`, `tests/unit/test_batch_runtime.py`, and a real-browser check of restored results at 1100 px and 375 px.

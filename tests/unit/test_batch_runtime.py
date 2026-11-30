@@ -208,6 +208,28 @@ def test_item_completion_transitions_to_durable_terminal_snapshot(tmp_path) -> N
     assert all("token" not in event.payload for event in events)
 
 
+def test_item_finished_at_is_set_only_for_terminal_items(tmp_path) -> None:
+    clock = Clock()
+    store = _store(tmp_path, clock)
+    batch, _ = store.create_batch(_request())
+
+    running = store.claim_next_item(batch.batch_id)
+    assert running is not None
+    store.advance_item(running, state="fetching_source")
+    running_snapshot = store.get_batch(batch.batch_id)
+    assert running_snapshot.items[0].state == "fetching_source"
+    assert running_snapshot.items[0].finished_at is None
+
+    clock.advance(minutes=5)
+    store.complete_item(
+        running,
+        result={"repository": {"slug": "octocat/demo", "commit_sha": "a" * 40}},
+    )
+    terminal = store.get_batch(batch.batch_id)
+    assert terminal.items[0].state == "complete"
+    assert terminal.items[0].finished_at == "2026-08-16T00:05:00Z"
+
+
 @pytest.mark.parametrize(
     "reason", ["PROVIDER_OUTPUT_SCHEMA_INVALID", "PROVIDER_OUTPUT_LIMIT_REACHED"]
 )
