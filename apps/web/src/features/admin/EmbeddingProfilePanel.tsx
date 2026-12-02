@@ -36,11 +36,16 @@ export interface EmbeddingProfileView {
   compute_device?: "cpu" | "gpu";
 }
 
+/** Built-in model ids end in a 40-character digest; people only need the name. */
+export function withoutModelDigest(modelId: string): string {
+  return modelId.replace(/:[\da-f]{40}$/i, "");
+}
+
 export function embeddingModelName(
   profile: Pick<EmbeddingProfileView, "provider" | "model_id">,
 ): string {
   return profile.provider === "builtin_onnx"
-    ? profile.model_id.replace(/:[\da-f]{40}$/i, "")
+    ? withoutModelDigest(profile.model_id)
     : profile.model_id;
 }
 

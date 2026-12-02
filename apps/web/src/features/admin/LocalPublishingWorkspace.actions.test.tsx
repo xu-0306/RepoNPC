@@ -554,6 +554,12 @@ describe("local publication operation feedback", () => {
               : "README could not be retrieved",
           ),
         );
+        expect(guide().props.notice).toContain(
+          locale === "zh-TW" ? "準備 NPC" : "Prepare NPC",
+        );
+        expect(guide().props.notice).not.toContain(
+          locale === "zh-TW" ? "重新上傳" : "upload the current site",
+        );
         expect(link.click).toHaveBeenCalledOnce();
         expect(requestCalls).not.toHaveBeenCalled();
         expect(input.onStored).not.toHaveBeenCalled();

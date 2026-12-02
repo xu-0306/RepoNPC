@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -30,6 +31,9 @@ from reponpc.retrieval.rrf import fuse_rankings, rrf_scores
 from reponpc.retrieval.vector import ValidatedVectorMatrix, rank_vectors, validate_vector_matrix
 
 MAX_FINAL_CONTEXT_RECORDS = 20
+# Request-local project summaries (ADR-124); never stored as index evidence rows.
+PROJECT_SUMMARY_CLASS = "REPOSITORY_METADATA"
+PROJECT_SUMMARY_PATH = ".reponpc/project-summary"
 
 
 class IndexReadError(RuntimeError):
@@ -70,6 +74,10 @@ class IndexedEvidence:
                 return f"https://github.com/{self.repository_slug}/commit/{commit}"
             if not COMMIT_RE.fullmatch(self.commit_sha):
                 raise IndexReadError("participation_citation_invalid")
+            return f"https://github.com/{self.repository_slug}/tree/{self.commit_sha}"
+        if self.evidence_class == PROJECT_SUMMARY_CLASS:
+            if not COMMIT_RE.fullmatch(self.commit_sha):
+                raise IndexReadError("project_summary_citation_invalid")
             return f"https://github.com/{self.repository_slug}/tree/{self.commit_sha}"
         if (
             self.evidence_class == "OWNER_ASSERTION"
@@ -210,6 +218,31 @@ class ReadOnlyIndex:
             )
         return {str(row[0]): str(row[1]) for row in rows}
 
+    def project_summary_evidence(self, locale: str) -> tuple[IndexedEvidence, ...]:
+        """Each published project's stored summary as a citable, request-local record."""
+
+        summaries = self.repository_summaries(locale)
+        commits = dict(self._connection.execute("SELECT slug, commit_sha FROM repositories"))
+        return tuple(
+            IndexedEvidence(
+                evidence_id=_project_summary_id(slug, locale),
+                evidence_class=PROJECT_SUMMARY_CLASS,
+                repository_slug=slug,
+                commit_sha=str(commits[slug]),
+                path=PROJECT_SUMMARY_PATH,
+                start_line=1,
+                end_line=1,
+                title=slug.rsplit("/", 1)[-1],
+                symbol=None,
+                # The name leads so an answer that copies the summary still names the project.
+                content=f"{slug.rsplit('/', 1)[-1]}: {summary}",
+                language=locale,
+                metadata={"source_type": "project_summary"},
+            )
+            for slug, summary in summaries.items()
+            if summary.strip() and slug in commits
+        )
+
     def validate_repository_summaries(self, expected: dict[str, dict[str, str]]) -> None:
         if self.index_schema_version >= 2:
             columns = self._connection.execute("PRAGMA table_info(repository_summaries)").fetchall()
@@ -273,6 +306,16 @@ class ReadOnlyIndex:
     def evidence(self, evidence_id: str) -> IndexedEvidence | None:
         """Load one evidence record without accepting caller-controlled SQL."""
 
+        if evidence_id.startswith("P_"):
+            return next(
+                (
+                    item
+                    for locale in self.locales.supported
+                    for item in self.project_summary_evidence(locale)
+                    if item.evidence_id == evidence_id
+                ),
+                None,
+            )
         row = self._connection.execute(
             """
             SELECT e.evidence_id, e.evidence_class, r.slug, r.commit_sha, s.path,
@@ -700,6 +743,7 @@ class ReadOnlyIndex:
         required_repository_slugs: Sequence[str] = (),
         representative_repository_slugs: Sequence[str] = (),
         max_records: int | None = None,
+        leading_evidence_ids: Sequence[str] = (),
     ) -> PackedContext:
         if (
             isinstance(max_context_tokens, bool)
@@ -725,6 +769,24 @@ class ReadOnlyIndex:
                 raise ValueError("token_counter returned invalid count")
             return count
 
+        # Leading records (the project list, ADR-124) come first, outside max_records, and
+        # only all together within half the budget: a partial list would read as complete.
+        leading: list[IndexedEvidence] = []
+        for evidence_id in dict.fromkeys(leading_evidence_ids):
+            evidence = self.evidence(evidence_id)
+            if evidence is None:
+                raise IndexReadError("evidence_not_found")
+            leading.append(evidence)
+        lead_blocks = [_context_block(item, n) for n, item in enumerate(leading, start=1)]
+        if lead_blocks and count_text("\n\n".join(lead_blocks)) > max_context_tokens // 2:
+            leading, lead_blocks = [], []
+        if leading:
+            blocks = list(lead_blocks)
+            included = [item.evidence_id for item in leading]
+            accepted_count = count_text("\n\n".join(blocks))
+            records = [item for item in records if item.evidence_id not in included]
+        offset = len(leading)
+
         # Reserve complete sources jointly, even when projects need unequal space.
         pending = list(records)
         required = tuple(
@@ -747,13 +809,19 @@ class ReadOnlyIndex:
         ]
         priority = [
             min(group, key=lambda item: count_text(_context_block(item, ordinal)))
-            for ordinal, group in enumerate(groups, start=1)
+            for ordinal, group in enumerate(groups, start=offset + 1)
         ]
         for position, group in enumerate(groups):
             for evidence in group:
                 proposed = [*priority[:position], evidence, *priority[position + 1 :]]
                 text = "\n\n".join(
-                    _context_block(item, ordinal) for ordinal, item in enumerate(proposed, start=1)
+                    (
+                        *lead_blocks,
+                        *(
+                            _context_block(item, ordinal)
+                            for ordinal, item in enumerate(proposed, start=offset + 1)
+                        ),
+                    )
                 )
                 if count_text(text) <= max_context_tokens:
                     priority[position] = evidence
@@ -771,7 +839,7 @@ class ReadOnlyIndex:
                 and repository_counts[evidence.repository_slug] >= repository_cap
             ):
                 continue
-            if max_records is not None and len(included) >= max_records:
+            if max_records is not None and len(included) - offset >= max_records:
                 break
             ordinal = len(included) + 1
             block = _context_block(evidence, ordinal)
@@ -967,6 +1035,7 @@ def _context_block(evidence: IndexedEvidence, ordinal: int) -> str:
         "source_code",
         "documentation",
         "repository_metadata",
+        "project_summary",
     }:
         source_type = "unclassified"
     symbol = (
@@ -1065,6 +1134,10 @@ def _overlaps(left: IndexedEvidence, right: IndexedEvidence) -> bool:
         and left.start_line <= right.end_line
         and right.start_line <= left.end_line
     )
+
+
+def _project_summary_id(slug: str, locale: str) -> str:
+    return "P_" + hashlib.sha256(f"{slug}|{locale}".encode()).hexdigest()[:24]
 
 
 def _evidence_from_row(row: sqlite3.Row) -> IndexedEvidence:

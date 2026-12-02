@@ -125,6 +125,18 @@ def test_build_verify_activate_and_serve_stored_summaries(
                 repository.slug: repository.summary
                 for repository in document.locales[tag].repositories
             }
+            # ADR-124: each stored summary is a citable request-local project record.
+            listing = index.project_summary_evidence(tag)
+            assert {item.repository_slug: item.content for item in listing} == {
+                slug: f"{slug.rsplit('/', 1)[-1]}: {summary}"
+                for slug, summary in index.repository_summaries(tag).items()
+            }
+            for item in listing:
+                assert index.evidence(item.evidence_id) == item
+                assert item.evidence_class == "REPOSITORY_METADATA"
+                assert item.github_permalink == (
+                    f"https://github.com/{item.repository_slug}/tree/{item.commit_sha}"
+                )
             assert json.loads(localized_public_profile_bytes(document, tag))["locale"] == tag
         for tag in set(TAGS) - set(tags):
             with pytest.raises(LocaleNotEnabledError):

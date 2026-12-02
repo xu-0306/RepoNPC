@@ -18,6 +18,8 @@ interface Base64PngCanvasProps {
   height: number;
   label: string;
   failureText: string;
+  /** When set, a failed draw shows a button that tries again. */
+  retryLabel?: string;
   className?: string;
   state?: CharacterState;
   frame?: number | null;
@@ -32,6 +34,7 @@ export function Base64PngCanvas({
   height,
   label,
   failureText,
+  retryLabel,
   className,
   state,
   frame,
@@ -39,6 +42,7 @@ export function Base64PngCanvas({
 }: Base64PngCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [failedSource, setFailedSource] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const sourceKey = pngUrl ?? pngBase64;
   const failed = failedSource === sourceKey;
 
@@ -156,7 +160,17 @@ export function Base64PngCanvas({
       motion.removeEventListener("change", updateMotion);
       bitmap?.close();
     };
-  }, [pngBase64, pngUrl, sourceKey, width, height, state, frame, frameOffsets]);
+  }, [
+    pngBase64,
+    pngUrl,
+    sourceKey,
+    width,
+    height,
+    state,
+    frame,
+    frameOffsets,
+    attempt,
+  ]);
 
   return (
     <>
@@ -170,7 +184,41 @@ export function Base64PngCanvas({
         role="img"
         width={width}
       />
-      {failed && <p role="alert">{failureText}</p>}
+      {failed && (
+        <PngFailure
+          retryLabel={retryLabel}
+          text={failureText}
+          onRetry={() => {
+            setFailedSource(null);
+            setAttempt((value) => value + 1);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+export function PngFailure({
+  text,
+  retryLabel,
+  onRetry,
+}: {
+  text: string;
+  retryLabel?: string;
+  onRetry: () => void;
+}) {
+  return (
+    <>
+      <p role="alert">{text}</p>
+      {retryLabel && (
+        <button
+          className="px-button px-button--secondary"
+          onClick={onRetry}
+          type="button"
+        >
+          {retryLabel}
+        </button>
+      )}
     </>
   );
 }

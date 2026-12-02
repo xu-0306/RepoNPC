@@ -3,7 +3,7 @@ import { chromeLocale } from "../../i18n/languages";
 import { useEffect, useMemo, useState } from "react";
 
 import type { LanguageTag as Locale } from "../../i18n/languages";
-import type { ChatProfileView } from "./ChatProfilePanel";
+import { chatConnectionName, type ChatProfileView } from "./ChatProfilePanel";
 import {
   connectionLabel as embeddingConnectionLabel,
   embeddingModelName,
@@ -159,8 +159,12 @@ export function AnalysisSelectionPanel({
         : embeddingModelName(profile);
     const service =
       "connection_id" in profile
-        ? connections?.find((c) => c.connection_id === connectionId)
-            ?.display_name
+        ? (() => {
+            const found = connections?.find(
+              (c) => c.connection_id === connectionId,
+            );
+            return found && chatConnectionName(found, locale);
+          })()
         : connectionId &&
           embeddingConnectionLabel(connections ?? [], connectionId, locale);
     const peers = [...chatProfiles, ...embeddingProfiles].filter(

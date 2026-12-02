@@ -414,6 +414,13 @@ describe("visitor content languages", () => {
       expect(unavailable).toContain(messages[tag].profileUnavailable);
       expect(unavailable).toContain(messages[tag].noProjects);
       expect(unavailable).not.toContain("visitor-language-switcher");
+      // Nothing can be asked without a portfolio: one message, no contradictions.
+      expect(unavailable).not.toContain(messages[tag].dialogueFaq);
+      expect(unavailable).not.toContain(messages[tag].statusUnavailable);
+      expect(unavailable).not.toContain(messages[tag].visitorWelcomeText);
+      expect(unavailable).not.toContain("visitor-suggestions");
+      expect(unavailable).not.toContain("<textarea");
+      expect(unavailable).not.toContain("visitor-stage__character");
     },
   );
 

@@ -42,6 +42,30 @@ function props(
   };
 }
 
+describe("README preview before the NPC is prepared", () => {
+  it.each(["zh-TW", "en"] as const)(
+    "disables the preview and says what to finish first in %s",
+    (locale) => {
+      const input = props(locale, null);
+      const html = renderToStaticMarkup(
+        <GitHubShareGuide {...input} npcPrepared={false} />,
+      );
+      const preview = html.match(
+        /<button[^>]*>[^<]*(?:預覽 README 內容|Preview README content)<\/button>/,
+      )![0];
+      expect(preview).toContain('disabled=""');
+      expect(preview).toContain(
+        'aria-describedby="github-share-readme-preview-needs-npc"',
+      );
+      expect(html).toContain(
+        locale === "zh-TW"
+          ? "先完成「準備 NPC」，才能預覽 README。"
+          : "Finish Prepare NPC first to preview the README.",
+      );
+    },
+  );
+});
+
 describe("Verified Pages README route", () => {
   it.each(["zh-TW", "en"] as const)(
     "keeps local preview available and sharing downloads locked before verification in %s",

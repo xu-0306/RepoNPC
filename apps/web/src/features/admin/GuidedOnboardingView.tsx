@@ -62,6 +62,7 @@ import {
   type AnalysisRunTime,
 } from "./analysisRunTimes";
 import { ContributionTranslate } from "./ContributionTranslate";
+import { withoutModelDigest } from "./EmbeddingProfilePanel";
 import { ProfileTranslationFields } from "./ProfileTranslationFields";
 import {
   operationErrorMessage,
@@ -117,6 +118,7 @@ type Copy = {
   accountHelp: string;
   invalidAccount: string;
   discover: string;
+  sourcesSummary: string;
   discoverAgain: string;
   searchLabel: string;
   noMatches: string;
@@ -328,6 +330,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     accountHelp: "只會讀取公開專案資訊；勾選並確認前不會下載程式碼或呼叫模型。",
     invalidAccount: "請填 GitHub 帳號或 github.com 的個人頁網址。",
     discover: "探索專案",
+    sourcesSummary: "找專案或手動加入",
     discoverAgain: "載入下一頁",
     searchLabel: "篩選已載入的專案",
     noMatches: "沒有符合篩選條件的專案。",
@@ -574,6 +577,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     accountHelp:
       "RepoNPC reads only public project information. It downloads no code and makes no model calls before you confirm the checkboxes.",
     discover: "Discover projects",
+    sourcesSummary: "Find or add projects",
     discoverAgain: "Load next page",
     searchLabel: "Filter loaded projects",
     noMatches: "No loaded project matches this filter.",
@@ -1544,6 +1548,7 @@ function ContributionEditor({
   function translateButton(
     current: ContributionProposal,
     field: ContributionField,
+    reasonShownIn?: string,
   ) {
     return (
       <ContributionTranslate
@@ -1555,6 +1560,7 @@ function ContributionEditor({
         lastEdited={lastEdited[field]}
         locale={locale}
         modelReason={modelReason}
+        reasonShownIn={reasonShownIn}
         onApply={(changes) => applyTranslation(field, changes)}
         sourceInputId={(tag) => `guided-${field}-${slugId}-${tag}`}
         supported={supported}
@@ -1765,7 +1771,12 @@ function ContributionEditor({
                     />
                   </label>
                 ))}
-                {!proposalLocked && translateButton(proposal, "summary")}
+                {!proposalLocked &&
+                  translateButton(
+                    proposal,
+                    "summary",
+                    `guided-translate-role-${slugId}`,
+                  )}
                 <label htmlFor={`guided-tags-${slugId}`}>
                   {copy.tagsLabel}
                   <textarea
@@ -2145,6 +2156,14 @@ function RepositoriesStep({
     if (repository) onResolve(repository, refValue || null);
   }
 
+  function discover() {
+    const account = normalizeGithubAccount(accountInput);
+    if (account === null) return;
+    onAction({ type: "SET_ACCOUNT", account });
+    setAccountInput(account);
+    onDiscover(account, state.discoveryPage + 1);
+  }
+
   return (
     <section
       aria-labelledby="guided-repositories-heading"
@@ -2152,59 +2171,56 @@ function RepositoriesStep({
     >
       <h2 id="guided-repositories-heading">{copy.accountHeading}</h2>
       <details className="p4-w1-sources" open={state.repositories.length === 0}>
-        <summary>{copy.discover}</summary>
-        <details
-          className="p4-w1-discovery"
-          open={state.repositories.length === 0}
-        >
-          <summary>{copy.accountLabel}</summary>
-          <label htmlFor="guided-github-account">{copy.accountLabel}</label>
-          <input
-            aria-describedby="guided-account-help guided-account-error"
-            aria-invalid={accountInvalid || undefined}
-            disabled={state.selectionConfirmed || busy}
-            id="guided-github-account"
-            onChange={(event) => setAccountInput(event.target.value)}
-            onBlur={() => {
-              if (!accountInput.trim())
-                onAction({ type: "SET_ACCOUNT", account: "" });
-              if (normalizedAccount !== null) {
-                setAccountInput(normalizedAccount);
-                onAction({ type: "SET_ACCOUNT", account: normalizedAccount });
+        <summary>{copy.sourcesSummary}</summary>
+        <div className="p4-w1-discovery">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              discover();
+            }}
+          >
+            <label htmlFor="guided-github-account">{copy.accountLabel}</label>
+            <input
+              aria-describedby="guided-account-help guided-account-error"
+              aria-invalid={accountInvalid || undefined}
+              disabled={state.selectionConfirmed || busy}
+              id="guided-github-account"
+              onChange={(event) => setAccountInput(event.target.value)}
+              onBlur={() => {
+                if (!accountInput.trim())
+                  onAction({ type: "SET_ACCOUNT", account: "" });
+                if (normalizedAccount !== null) {
+                  setAccountInput(normalizedAccount);
+                  onAction({ type: "SET_ACCOUNT", account: normalizedAccount });
+                }
+              }}
+              value={accountInput}
+            />
+            <p id="guided-account-help">{copy.accountHelp}</p>
+            <p
+              id="guided-account-error"
+              role={accountInvalid ? "alert" : undefined}
+            >
+              {accountInvalid ? copy.invalidAccount : ""}
+            </p>
+            <button
+              aria-describedby={
+                discoverReason ? "guided-discover-reason" : undefined
               }
-            }}
-            value={accountInput}
-          />
-          <p id="guided-account-help">{copy.accountHelp}</p>
-          <p
-            id="guided-account-error"
-            role={accountInvalid ? "alert" : undefined}
-          >
-            {accountInvalid ? copy.invalidAccount : ""}
-          </p>
-          <button
-            aria-describedby={
-              discoverReason ? "guided-discover-reason" : undefined
-            }
-            disabled={Boolean(discoverReason)}
-            onClick={() => {
-              const account = normalizeGithubAccount(accountInput);
-              if (account === null) return;
-              onAction({ type: "SET_ACCOUNT", account });
-              setAccountInput(account);
-              const page = state.discoveryPage + 1;
-              onDiscover(account, page);
-            }}
-            type="button"
-          >
-            {state.discoveryPage > 0 ? copy.discoverAgain : copy.discover}
-          </button>
-          {disabledReason(discoverReason, "guided-discover-reason")}
-        </details>
+              disabled={Boolean(discoverReason)}
+              type="submit"
+            >
+              {state.discoveryPage > 0 ? copy.discoverAgain : copy.discover}
+            </button>
+            {disabledReason(discoverReason, "guided-discover-reason")}
+          </form>
+        </div>
         <details className="p4-w1-manual">
           <summary>{copy.manualHeading}</summary>
           <form aria-labelledby="guided-manual-heading" onSubmit={resolve}>
-            <h3 id="guided-manual-heading">{copy.manualHeading}</h3>
+            <h3 className="visually-hidden" id="guided-manual-heading">
+              {copy.manualHeading}
+            </h3>
             <label htmlFor="guided-manual-repository">
               {copy.repositoryLabel}
             </label>
@@ -2324,12 +2340,12 @@ function AnalysisModelStatusPanel({
           <dl>
             <dt>{copy.chatModel}</dt>
             <dd>
-              <span>{status.chat.model_id}</span>
+              <span>{withoutModelDigest(status.chat.model_id ?? "")}</span>
               <span className="px-badge">{copy.modelTested}</span>
             </dd>
             <dt>{copy.searchModel}</dt>
             <dd>
-              <span>{status.embedding.model_id}</span>
+              <span>{withoutModelDigest(status.embedding.model_id ?? "")}</span>
               <span className="px-badge">{copy.modelTested}</span>
             </dd>
           </dl>
@@ -2740,9 +2756,11 @@ function SharedContributionTools({
   text,
   locales,
   roles,
+  modelReason,
   onAction,
   onSuggestAll,
 }: {
+  modelReason: string | null;
   copy: Copy;
   busy: boolean;
   emptyCount: number;
@@ -2763,9 +2781,7 @@ function SharedContributionTools({
         : null;
   const suggestReason = busy
     ? copy.disabledBusy
-    : suggestCount === 0
-      ? copy.generateAllNone
-      : null;
+    : (modelReason ?? (suggestCount === 0 ? copy.generateAllNone : null));
   return (
     <section className="p5-contributions__default px-panel px-panel--inset">
       <label htmlFor="guided-default-statement">
@@ -2956,6 +2972,7 @@ function ContributionsStep({
               (repository) => !repository.ownerStatement.trim(),
             ).length
           }
+          modelReason={modelReason}
           onAction={onAction}
           onSuggestAll={onSuggestAllContributions}
           suggestCount={contributionSuggestionTargets(state).length}
@@ -3552,6 +3569,7 @@ function DraftStep({
             pngUrl={card.png_url}
             label={localPreviewLabel(locale)}
             failureText={copyFor(locale, "名片預覽失敗", "Card preview failed")}
+            retryLabel={copyFor(locale, "重試預覽", "Retry preview")}
           />
         ) : (
           <p>

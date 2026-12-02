@@ -367,7 +367,7 @@ export function PagesSharePanel({
           <div className="publication-actions">
             {canContinue ? (
               <a
-                className="px-button px-button--secondary"
+                className="px-button px-button--primary"
                 data-testid="pages-site-download"
                 download="reponpc-site.zip"
                 href="/api/admin/sharing/export"
@@ -405,7 +405,7 @@ export function PagesSharePanel({
               </button>
             )}
             <button
-              className="px-button px-button--primary"
+              className="px-button px-button--secondary"
               disabled={!canContinue || pending}
               onClick={() => setSetupStep(2)}
               type="button"

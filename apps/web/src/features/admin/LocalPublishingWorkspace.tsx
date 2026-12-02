@@ -218,8 +218,8 @@ function publicationErrorMessage(
       return zh
         ? adminTemplate(
             locale,
-          )`README 尚未取得。請先確認本機 NPC 已準備完成。正式下載前，請到${sectionRef("zh-TW", "pages")}確認 Pages 網址，重新上傳目前網站並核對。原有 README 不會被改動。`
-        : `README could not be retrieved. Check that the local NPC is prepared. Before downloading, check the Pages URL in ${sectionRef("en", "pages")}, upload the current site and verify it again. Your existing README is unchanged.`;
+          )`README 尚未取得。請先按「準備 NPC」。要下載時，再到${sectionRef("zh-TW", "pages")}確認 Pages 網址並核對網站。原有 README 不會被改動。`
+        : `README could not be retrieved. Select Prepare NPC first. To download it, check the Pages URL in ${sectionRef("en", "pages")} and verify the site. Your existing README is unchanged.`;
     case "SHARING_EXPORT_TOO_LARGE":
       return copyFor(
         locale,
@@ -1303,6 +1303,7 @@ export function LocalPublishingWorkspace({
         onCheckImage={() => void run("share", checkProfile)}
         onDownload={() => void run("share", download)}
         onDownloadReadme={() => void run("share", () => loadReadme(false))}
+        npcPrepared={Boolean(status?.active_bundle_id)}
         onPreviewReadme={() => void run("share", () => loadReadme(true))}
         readmePreview={
           readmePreview?.key === readmeKey ? readmePreview.text : null

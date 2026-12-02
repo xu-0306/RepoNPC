@@ -135,6 +135,8 @@ function citationLabel(
       return copy.citationParticipation;
     case "REPOSITORY_FACT":
       return copy.citationProject;
+    case "REPOSITORY_METADATA":
+      return copy.citationProjectSummary;
     case "MODEL_INFERENCE":
       return copy.citationInference;
     default:
@@ -281,7 +283,10 @@ export function VisitorConversation({
                     >
                       {citation.id}: {citation.title}
                     </a>
-                    <p lang={turn.locale ?? locale}>
+                    <p
+                      className="citation-excerpt"
+                      lang={turn.locale ?? locale}
+                    >
                       {citationExcerpt(citation)}
                     </p>
                     <dl>
@@ -295,9 +300,10 @@ export function VisitorConversation({
                       </dd>
                       <dt>{copy.citationLocation}</dt>
                       <dd>
-                        {citation.repository} / {citation.path}:
-                        {citation.start_line}-{citation.end_line} @{" "}
-                        {citation.commit_sha.slice(0, 12)}
+                        {citation.evidence_class === "REPOSITORY_METADATA"
+                          ? citation.repository
+                          : `${citation.repository} / ${citation.path}:${citation.start_line}-${citation.end_line}`}{" "}
+                        @ {citation.commit_sha.slice(0, 12)}
                       </dd>
                     </dl>
                   </li>

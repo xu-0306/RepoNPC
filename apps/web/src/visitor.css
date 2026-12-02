@@ -720,6 +720,11 @@ html[data-visitor-mode="dark"]
   margin: 4px 0 0;
 }
 
+.visitor-page .citations .citation-excerpt {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .visitor-page .citations dl {
   display: grid;
   gap: 2px 8px;

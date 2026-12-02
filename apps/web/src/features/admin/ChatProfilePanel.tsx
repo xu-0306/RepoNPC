@@ -106,15 +106,11 @@ const COPY = {
   },
 } as const;
 
-function connectionLabel(
-  connections: ModelConnectionView[],
-  connectionId: string,
+// The environment connection's stored name is English; show the localized one.
+export function chatConnectionName(
+  connection: ModelConnectionView,
   locale: Locale,
 ): string {
-  const connection = connections.find(
-    (candidate) => candidate.connection_id === connectionId,
-  );
-  if (!connection) return connectionId;
   if (connection.source === "host-managed") {
     return copyFor(
       locale,
@@ -123,6 +119,17 @@ function connectionLabel(
     );
   }
   return connection.display_name;
+}
+
+function connectionLabel(
+  connections: ModelConnectionView[],
+  connectionId: string,
+  locale: Locale,
+): string {
+  const connection = connections.find(
+    (candidate) => candidate.connection_id === connectionId,
+  );
+  return connection ? chatConnectionName(connection, locale) : connectionId;
 }
 
 export function ChatProfilePanel({

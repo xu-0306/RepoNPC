@@ -157,7 +157,10 @@ describe("PagesSharePanel", () => {
     );
 
     expect(markup).toContain(
-      '<a class="px-button px-button--secondary" data-testid="pages-site-download" download="reponpc-site.zip" href="/api/admin/sharing/export">Download website ZIP file</a>',
+      '<a class="px-button px-button--primary" data-testid="pages-site-download" download="reponpc-site.zip" href="/api/admin/sharing/export">Download website ZIP file</a>',
+    );
+    expect(markup).toMatch(
+      /class="px-button px-button--secondary"[^>]*>Uploaded, next step</,
     );
     expect(markup).not.toMatch(/試用|trial|正式模式|production mode/i);
     expect(markup).not.toContain("pages-share-local-note");

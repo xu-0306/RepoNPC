@@ -35,6 +35,13 @@ describe("visitor catalogs", () => {
     },
   );
 
+  it("keeps the GitHub terms Stars and Forks untranslated in Chinese", () => {
+    expect(messages["zh-TW"].forksMetadata).toBe("Forks");
+    expect(messages["zh-CN"].forksMetadata).toBe("Forks");
+    expect(messages["zh-TW"].starsMetadata).toBe("Stars");
+    expect(messages["zh-CN"].starsMetadata).toBe("Stars");
+  });
+
   it("serves the generated Simplified Chinese chrome and the English Spanish chrome", () => {
     expect(messageLocale("zh-CN")).toBe("zh-CN");
     expect(messages["zh-CN"].profileLoading).toBe("正在加载作品集…");

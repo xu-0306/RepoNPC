@@ -157,6 +157,23 @@ function status(tree: ReactNode) {
   return text(elements(tree).find((element) => element.type === "p")!);
 }
 
+describe("ContributionTranslate disabled reason", () => {
+  it("shows the model reason in its own group and points a sibling group to it", () => {
+    const first = setup({ modelReason: "Chat model not selected" });
+    expect(status(first.render())).toBe("Chat model not selected");
+    const sibling = setup({
+      modelReason: "Chat model not selected",
+      id: "translate-role",
+      reasonShownIn: "translate-summary",
+    });
+    const tree = sibling.render();
+    expect(status(tree)).toBe("");
+    expect(action(tree).props["aria-describedby"]).toBe(
+      "translate-role-status translate-summary-status",
+    );
+  });
+});
+
 describe("planContributionTranslation", () => {
   const texts = { "zh-TW": "中文", en: "", es: "" };
   it.each([

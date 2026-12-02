@@ -1224,6 +1224,20 @@ it.each(["guided", "advanced"] as const)(
 );
 
 describe("GuidedOnboardingView", () => {
+  it("starts the account search when Enter submits the account form", () => {
+    const markup = renderToStaticMarkup(
+      <GuidedOnboardingView
+        {...props({
+          locale: "en",
+          state: state({ step: "repositories", githubAccount: "octocat" }),
+        })}
+      />,
+    );
+    expect(markup).toMatch(
+      /<form>(?:(?!<\/form>)[\s\S])*id="guided-github-account"(?:(?!<\/form>)[\s\S])*<button[^>]*type="submit"/,
+    );
+  });
+
   it.each(["zh-TW", "en"] as const)(
     "shows invalid account guidance at the repository step in %s",
     (locale) => {
@@ -1741,6 +1755,27 @@ describe("GuidedOnboardingView", () => {
       expect(refreshed).not.toContain("confirmed-chat-model");
     },
   );
+
+  it("shows the model name without its digest on the analysis step", () => {
+    const digest = "0123456789abcdef0123456789abcdef01234567";
+    const markup = renderToStaticMarkup(
+      <GuidedOnboardingView
+        {...props({
+          locale: "en",
+          state: state({ step: "analysis" }),
+          analysisSelection: {
+            ...confirmedModels,
+            embedding: {
+              ...confirmedModels.embedding,
+              model_id: `built-in-search:${digest}`,
+            },
+          },
+        })}
+      />,
+    );
+    expect(markup).toContain("<span>built-in-search</span>");
+    expect(markup).not.toContain(digest);
+  });
 
   it.each(["zh-TW", "en"] as const)(
     "shows not selected for generation zero or an empty selection in %s",
@@ -3038,6 +3073,8 @@ describe("GuidedOnboardingView", () => {
               locale,
               state: state({ step: "contributions", repositories }),
               onSuggestAllContributions: vi.fn(),
+              analysisSelection: confirmedModels,
+              onTranslateProfile: vi.fn(),
               ...extra,
             })}
           />,
@@ -3098,6 +3135,17 @@ describe("GuidedOnboardingView", () => {
           onSuggestAllContributions: undefined,
         }),
       ).not.toContain(label);
+      // No usable model: the button is disabled with the model reason.
+      const noModel = render(
+        [repository(), second({ proposal: null, proposalSource: undefined })],
+        { analysisSelection: null },
+      );
+      expect(noModel).toMatch(
+        /<button[^>]*disabled=""[^>]*>[^<]*(?:一次產生全部建議|Generate all suggestions)</,
+      );
+      expect(noModel).toContain(
+        locale === "zh-TW" ? "尚未選擇回答模型" : "Chat model not selected",
+      );
     },
   );
 

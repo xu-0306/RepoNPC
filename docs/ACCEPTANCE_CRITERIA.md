@@ -2356,3 +2356,15 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **When** results are restored, reused from the cache, or produced by a batch or a single-project analysis
 - **Then** each card with a known time shows one of earlier, reused (original time) or this run, in the page language; a card being analyzed again shows no old line. The cleanup action is below the list, outside collapsed details, and says it does not change result reuse. A cancelled item's card says only 「已取消」, "Cancelled" or "Cancelado", never a model failure.
 - **Verification:** `apps/web/src/features/admin/analysisRunTimes.test.ts`, `GuidedOnboardingView.test.tsx`, `analysisQualityRequests.test.tsx`, `tests/unit/test_batch_runtime.py`, and a real-browser check of restored results at 1100 px and 375 px.
+
+### AC-200 - A question that names no project can list every project
+
+**Maps to:** FR-005, FR-006, ADR-124.
+
+- **Given** a published portfolio with more projects than the four reserved representatives
+- **When** a visitor asks a question that names no project
+- **Then** the model receives every project's summary first, each citable and linking to that project on GitHub at the published commit, without using any of the ordinary record slots; if the summaries do not all fit in half the evidence budget, none are sent
+- **And** a question that names a project receives no summaries.
+- **And** the visitor page labels these citations as a project summary and shows no file path.
+- **Verification:** `tests/integration/test_chat_portfolio_retrieval.py`, `tests/integration/test_site_language_bundles.py`, `apps/web/src/app/VisitorConversation.test.tsx`, and a real-browser question asking what the developer has built.
+

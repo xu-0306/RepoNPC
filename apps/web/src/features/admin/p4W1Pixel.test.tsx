@@ -82,7 +82,17 @@ it.each(["en", "zh-TW"] as const)(
     expect(repositories).toContain(
       'aria-labelledby="guided-repositories-heading"',
     );
-    expect(repositories).toContain('<details class="p4-w1-discovery" open="">');
+    expect(repositories).toContain('<details class="p4-w1-sources" open="">');
+    expect(repositories).toContain('<div class="p4-w1-discovery">');
+    // Each heading or label is shown once: no collapsible repeats the text right below it.
+    const accountLabel =
+      locale === "en"
+        ? "GitHub username or profile URL"
+        : "GitHub 使用者名稱或個人檔案 URL";
+    expect(repositories.split(accountLabel)).toHaveLength(2);
+    expect(repositories).toContain(
+      '<h3 class="visually-hidden" id="guided-manual-heading">',
+    );
     expect(repositories).toContain('<footer class="p4-w1-confirm">');
     const analysis = renderToStaticMarkup(
       <GuidedOnboardingView

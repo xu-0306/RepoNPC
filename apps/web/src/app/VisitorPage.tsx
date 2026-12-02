@@ -142,13 +142,17 @@ export function VisitorPage(props: ExtendedProps) {
         ? copy.dialogueResting
         : (profile?.profile.greeting ??
           (sampleContent ? sampleGreeting(locale) : copy.dialogueAvailable));
-  const dialogueBody = hasRestingState
-    ? copy.dialogueFaq
-    : askMode === "answers"
-      ? copy.dialogueAnswers
-      : askMode === "showcase"
-        ? copy.dialogueShowcase
-        : (profile?.profile.headline ?? copy.dialoguePrompt);
+  // Without a loaded portfolio there is nothing to ask: no FAQ, chips or input.
+  const nothingToAsk = Boolean(profileError);
+  const dialogueBody = nothingToAsk
+    ? ""
+    : hasRestingState
+      ? copy.dialogueFaq
+      : askMode === "answers"
+        ? copy.dialogueAnswers
+        : askMode === "showcase"
+          ? copy.dialogueShowcase
+          : (profile?.profile.headline ?? copy.dialoguePrompt);
 
   useEffect(() => {
     const dialog = projectsDialogRef.current;
@@ -547,19 +551,21 @@ export function VisitorPage(props: ExtendedProps) {
             <div aria-hidden="true" className="px-scene__ground" />
             <div aria-hidden="true" className="px-scene__sign" />
             <div className="visitor-stage__npc">
-              <CharacterRenderer
-                assetUrl={characterAssetUrl(profile)}
-                className="visitor-stage__character"
-                frameDurationMs={profile?.character.frame_duration_ms}
-                movement={profile?.character.movement}
-                reducedMotion={reducedMotion}
-                state={characterState}
-                stateLabel={
-                  copy[
-                    `character${capitalize(characterState)}` as keyof typeof copy
-                  ] as string
-                }
-              />
+              {!profileError && (
+                <CharacterRenderer
+                  assetUrl={characterAssetUrl(profile)}
+                  className="visitor-stage__character"
+                  frameDurationMs={profile?.character.frame_duration_ms}
+                  movement={profile?.character.movement}
+                  reducedMotion={reducedMotion}
+                  state={characterState}
+                  stateLabel={
+                    copy[
+                      `character${capitalize(characterState)}` as keyof typeof copy
+                    ] as string
+                  }
+                />
+              )}
             </div>
             {mode === "preview" && showFocusFrame && (
               <div aria-hidden="true" className="visitor-focus-frame">
@@ -595,34 +601,38 @@ export function VisitorPage(props: ExtendedProps) {
             >
               {dialogueTitle}
             </DialogueHeading>
-            <p
-              lang={
-                askMode === "live" && !hasRestingState && profile
-                  ? profile.locale
-                  : messageLocale(locale)
-              }
-            >
-              {dialogueBody}
-            </p>
-            {hasRestingState && restingSuggestions.length > 0 && (
-              <div className="visitor-resting-faq">
-                <span className="px-label">{copy.dialogueFaqLabel}</span>
-                <div>
-                  {restingSuggestions.map((suggestion) => (
-                    <button
-                      className="px-chip"
-                      disabled={pending || !canAskSuggestion(suggestion)}
-                      key={suggestion}
-                      lang={locale}
-                      onClick={() => onSelectSuggestion(suggestion)}
-                      type="button"
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {dialogueBody && (
+              <p
+                lang={
+                  askMode === "live" && !hasRestingState && profile
+                    ? profile.locale
+                    : messageLocale(locale)
+                }
+              >
+                {dialogueBody}
+              </p>
             )}
+            {!nothingToAsk &&
+              hasRestingState &&
+              restingSuggestions.length > 0 && (
+                <div className="visitor-resting-faq">
+                  <span className="px-label">{copy.dialogueFaqLabel}</span>
+                  <div>
+                    {restingSuggestions.map((suggestion) => (
+                      <button
+                        className="px-chip"
+                        disabled={pending || !canAskSuggestion(suggestion)}
+                        key={suggestion}
+                        lang={locale}
+                        onClick={() => onSelectSuggestion(suggestion)}
+                        type="button"
+                      >
+                        {suggestion}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
           </section>
         </section>
 
@@ -639,7 +649,7 @@ export function VisitorPage(props: ExtendedProps) {
                 <p role="status">{copy.statusNoLiveChat}</p>
               </div>
             )}
-            {askMode === "live" && (
+            {askMode === "live" && !profileError && (
               <div className="visitor-chat-status">
                 <p
                   ref={chatStatusRef}
@@ -685,25 +695,30 @@ export function VisitorPage(props: ExtendedProps) {
               </p>
             )}
             {askMode === "showcase" && projectCards()}
-            {askMode !== "showcase" && suggestionsList.length > 0 && (
-              <div className="visitor-suggestions" aria-label={copy.suggested}>
-                <h3 className="px-label">{copy.suggested}</h3>
-                <div className="visitor-suggestion-list">
-                  {suggestionsList.map((suggestion) => (
-                    <button
-                      className="px-chip"
-                      disabled={pending || !canAskSuggestion(suggestion)}
-                      key={suggestion}
-                      lang={locale}
-                      onClick={() => onSelectSuggestion(suggestion)}
-                      type="button"
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
+            {!nothingToAsk &&
+              askMode !== "showcase" &&
+              suggestionsList.length > 0 && (
+                <div
+                  className="visitor-suggestions"
+                  aria-label={copy.suggested}
+                >
+                  <h3 className="px-label">{copy.suggested}</h3>
+                  <div className="visitor-suggestion-list">
+                    {suggestionsList.map((suggestion) => (
+                      <button
+                        className="px-chip"
+                        disabled={pending || !canAskSuggestion(suggestion)}
+                        key={suggestion}
+                        lang={locale}
+                        onClick={() => onSelectSuggestion(suggestion)}
+                        type="button"
+                      >
+                        {suggestion}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
             <VisitorConversation
               chatAvailable={chatAvailable}
               locale={locale}
@@ -718,23 +733,25 @@ export function VisitorPage(props: ExtendedProps) {
               characterState={characterState}
               reducedMotion={reducedMotion}
             />
-            {askMode !== "showcase" && visibleTurns.length === 0 && (
-              <div className="visitor-welcome-card px-panel--inset">
-                <h3 className="px-label">{copy.visitorWelcome}</h3>
-                <p>
-                  {askMode === "answers"
-                    ? copy.answersWelcomeText
-                    : copy.visitorWelcomeText}
-                </p>
-              </div>
-            )}
+            {!nothingToAsk &&
+              askMode !== "showcase" &&
+              visibleTurns.length === 0 && (
+                <div className="visitor-welcome-card px-panel--inset">
+                  <h3 className="px-label">{copy.visitorWelcome}</h3>
+                  <p>
+                    {askMode === "answers"
+                      ? copy.answersWelcomeText
+                      : copy.visitorWelcomeText}
+                  </p>
+                </div>
+              )}
           </div>
-          {askMode === "answers" && (
+          {!nothingToAsk && askMode === "answers" && (
             <div className="visitor-question-form">
               <p className="px-meta">{copy.clickOnlyNote}</p>
             </div>
           )}
-          {askMode === "live" && (
+          {!nothingToAsk && askMode === "live" && (
             <form
               className="visitor-question-form"
               onSubmit={(event) => {

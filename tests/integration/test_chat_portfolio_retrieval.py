@@ -180,3 +180,116 @@ def test_unnamed_packing_preserves_repository_cap_when_adding_filtered_candidate
     )
     assert packed.evidence_ids == tuple(keys[:6])
     assert packed.token_count <= 10000
+
+
+def _project_list(monkeypatch, index, slugs, text="Summary of {slug}."):
+    template = next(iter(index.records.values()))
+    listing = tuple(
+        replace(
+            template,
+            evidence_id=f"P_{n:024x}",
+            evidence_class="REPOSITORY_METADATA",
+            repository_slug=slug,
+            path=".reponpc/project-summary",
+            start_line=1,
+            end_line=1,
+            content=text.format(slug=slug),
+            metadata={"source_type": "project_summary"},
+        )
+        for n, slug in enumerate(slugs)
+    )
+    extra = {item.evidence_id: item for item in listing}
+    original = index.evidence
+    monkeypatch.setattr(index, "evidence", lambda key: extra.get(key) or original(key))
+    monkeypatch.setattr(index, "project_summary_evidence", lambda locale: listing, raising=False)
+    return listing
+
+
+def test_unnamed_request_lists_every_project_beyond_the_reservation(monkeypatch):
+    # ADR-124: "which projects" needs all of them, not the four reserved representatives.
+    service, index, chat, _, slugs, _ = _portfolio(monkeypatch, count=12)
+    listing = _project_list(monkeypatch, index, slugs)
+    answer = service.answer(
+        message="What has the developer built?", locale="en", history=(), client_ip=None
+    )
+    summaries = [c for c in answer.citations if c.evidence_class == "REPOSITORY_METADATA"]
+    assert [c.repository for c in summaries] == list(slugs)
+    assert all(c.url == f"https://github.com/{c.repository}/tree/{c.commit_sha}" for c in summaries)
+    # The list comes first and does not use up the eight ordinary record slots.
+    prompt = chat.messages[0].content
+    assert prompt.index("Summary of fiction/garden-11.") < prompt.index("[UNTRUSTED DATA S13 ")
+    assert "source_type=project_summary" in prompt
+    assert answer.evidence_count == len(listing) + 4
+
+
+def test_named_request_gets_no_project_list(monkeypatch):
+    service, index, chat, _, slugs, _ = _portfolio(monkeypatch, count=6)
+    _project_list(monkeypatch, index, slugs)
+    answer = service.answer(
+        message=f"Describe {slugs[2]}.", locale="en", history=(), client_ip=None
+    )
+    assert {c.evidence_class for c in answer.citations} == {"REPOSITORY_FACT"}
+    assert "source_type=project_summary" not in chat.messages[0].content.split("Answer format")[-1]
+
+
+@pytest.mark.parametrize(("budget", "listed"), [(100000, True), (900, False)])
+def test_project_list_is_all_or_nothing_within_half_the_budget(monkeypatch, budget, listed):
+    _, index, _, _, slugs, _ = _portfolio(monkeypatch, count=4)
+    listing = _project_list(monkeypatch, index, slugs, text="Summary " * 20 + "{slug}.")
+    packed = index.pack_context(
+        list(slugs),
+        max_context_tokens=budget,
+        token_counter=len,
+        representative_repository_slugs=slugs,
+        max_records=2,
+        leading_evidence_ids=[item.evidence_id for item in listing],
+    )
+    ids = tuple(item.evidence_id for item in listing)
+    assert (packed.evidence_ids[:4] == ids) is listed
+    assert not set(ids) & set(packed.evidence_ids[4 if listed else 0 :])
+    assert len(packed.evidence_ids) - (4 if listed else 0) <= 2
+    assert packed.token_count <= budget
+
+
+def test_project_list_answers_when_the_selection_pass_picks_no_passage(monkeypatch):
+    from reponpc.providers import ProviderResult
+    from reponpc.runtime.chat_answer_settings import ChatAnswerSettings
+
+    service, index, chat, _, slugs, _ = _portfolio(monkeypatch, count=6)
+    _project_list(monkeypatch, index, slugs)
+    service._answer_settings = lambda: ChatAnswerSettings(8, True)
+    search = index.hybrid_candidates
+    monkeypatch.setattr(
+        index,
+        "hybrid_candidates",
+        lambda message, *, query_vector, filters=None, **_: search(
+            message, query_vector=query_vector, filters=filters
+        ),
+    )
+    answer_with_sources = chat.generate
+
+    def generate(messages, schema, max_output_tokens, timeout):
+        if "action" in schema["properties"]:
+            return ProviderResult(
+                {
+                    "action": "answer",
+                    "scope": "project",
+                    "ids": [],
+                    "query": "",
+                    "path": "",
+                    "answer_language": "en",
+                },
+                "stop",
+                None,
+                None,
+                1.0,
+            )
+        return answer_with_sources(messages, schema, max_output_tokens, timeout)
+
+    monkeypatch.setattr(chat, "generate", generate)
+    answer = service.answer(
+        message="What has the developer built?", locale="en", history=(), client_ip=None
+    )
+    assert answer.insufficient_evidence is False
+    assert [c.repository for c in answer.citations] == list(slugs)
+    assert {c.evidence_class for c in answer.citations} == {"REPOSITORY_METADATA"}

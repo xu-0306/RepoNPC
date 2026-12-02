@@ -95,7 +95,11 @@ def test_request_totals_and_final_eight_are_observational(overview_index, monkey
     delivery = service.answer(message=question, locale="en", history=history, client_ip=None)
     diagnostics = delivery.retrieval_diagnostics
     assert diagnostics is not None
-    assert packed[0] == packed[1] and len(packed[1]) == 8
+    # ADR-124: an unnamed question also carries every project's summary ahead of the eight.
+    listed = len(slugs) if scope == "unnamed" else 0
+    assert packed[0] == packed[1] and len(packed[1]) == 8 + listed
+    assert all(key.startswith("P_") for key in packed[1][:listed])
+    assert not any(key.startswith("P_") for key in packed[1][listed:])
     assert channels == baseline_channels
     expected_calls = {"named": 1, "unnamed": 3, "inherited": 2, "comparison": 2}[scope]
     assert len(channels["lexical"]) == len(channels["vector"]) == expected_calls
@@ -112,7 +116,7 @@ def test_request_totals_and_final_eight_are_observational(overview_index, monkey
         item.metadata["source_type"] == "documentation" for item in selected
     )
     assert diagnostics.retrieval_test_count == sum(item.source_role == "test" for item in selected)
-    assert delivery.evidence_count == 8
+    assert delivery.evidence_count == 8 + listed
     assert chat.calls == 2
     print(f"W1 {scope} searches={expected_calls} final=8 totals={json.dumps(asdict(diagnostics))}")
     # No count survives outside the request, including on a shared reader.

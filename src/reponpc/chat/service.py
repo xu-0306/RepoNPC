@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from reponpc.bundles.index_reader import (
     MAX_FINAL_CONTEXT_RECORDS,
+    IndexedEvidence,
     RetrievalDiagnostics,
     RetrievalFilters,
     capture_retrieval_diagnostics,
@@ -49,7 +50,7 @@ from reponpc.runtime.chat_answer_settings import ChatAnswerSettings
 from reponpc.runtime.database import RuntimeDatabaseError
 
 _LOGGER = get_safe_logger(__name__)
-CHAT_POLICY_VERSION = "2026-11-22.3"
+CHAT_POLICY_VERSION = "2026-12-02.1"
 _PROJECTS_KEY = "repository_slugs"
 
 
@@ -221,6 +222,7 @@ class GroundedChatService:
                 )[0]
             _raise_if_cancelled(cancel_requested)
             portfolio_projects: tuple[str, ...] = ()
+            project_list: tuple[IndexedEvidence, ...] = ()
             if projects:
                 rankings = [
                     index.hybrid_candidates(
@@ -274,6 +276,10 @@ class GroundedChatService:
                             )
                         )
                     evidence_ids = list(dict.fromkeys(evidence_ids))
+                listing = getattr(index, "project_summary_evidence", None)
+                if callable(listing):
+                    # Every published project's summary, so "which projects" is answerable.
+                    project_list = tuple(listing(locale))
 
             def refuse(
                 answer_language: Locale = locale,
@@ -355,17 +361,24 @@ class GroundedChatService:
                             if scope == QuestionScope.IMPLEMENTATION
                             else (),
                         )
-                    if not ids:
+                    # The selection pass never sees the project list (ADR-124); with no
+                    # passages chosen the list alone can still answer.
+                    if not ids and not project_list:
                         return refuse(answer_language, language_diagnostics)
                     evidence_ids = ids
             # Reserve the full request (messages, worst-case schema, framing) the adapter
             # will count, so packed evidence cannot overflow it.
             candidate_projects = tuple(
                 dict.fromkeys(
-                    item.repository_slug
-                    for key in evidence_ids
-                    if (item := index.evidence(key)) is not None
-                    and item.evidence_class != "OWNER_ASSERTION"
+                    (
+                        *(
+                            item.repository_slug
+                            for key in evidence_ids
+                            if (item := index.evidence(key)) is not None
+                            and item.evidence_class != "OWNER_ASSERTION"
+                        ),
+                        *(item.repository_slug for item in project_list),
+                    )
                 )
             )
             schema = _answer_schema(
@@ -414,6 +427,10 @@ class GroundedChatService:
                     "max_records": top_k
                     or int(index.retrieval_policy["fusion"]["final_context_records"]),
                 }
+            if project_list:
+                packing_options["leading_evidence_ids"] = tuple(
+                    item.evidence_id for item in project_list
+                )
             packed = index.pack_context(
                 evidence_ids,
                 max_context_tokens=evidence_budget,
@@ -940,6 +957,10 @@ def _provider_messages(
         "A claim about the current implementation needs supporting code or an owner statement. "
         "Passage headers identify repository, commit, path, lines and optional symbol "
         "(percent-encoded when needed). The symbol names the original code declaration. "
+        "source_type=project_summary passages are the published one-line summaries of every "
+        "project in the portfolio; use them to say which projects exist or to give an overview "
+        "of all projects, naming each project by its short repository name and citing its "
+        "own summary. "
         "source_type is provenance, not truth: documentation, repository_metadata or "
         "unclassified sources alone do not establish implementation. Code does not prove "
         "deployment; imports do not prove enabled features. "

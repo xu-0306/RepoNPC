@@ -1,7 +1,29 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { Base64PngCanvas } from "./Base64PngCanvas";
+import { Base64PngCanvas, PngFailure } from "./Base64PngCanvas";
+
+describe("PngFailure", () => {
+  it("shows the localized message and a retry button when a retry label is given", () => {
+    const markup = renderToStaticMarkup(
+      <PngFailure
+        onRetry={() => undefined}
+        retryLabel="Retry preview"
+        text="Card preview failed"
+      />,
+    );
+    expect(markup).toContain(">Card preview failed</p>");
+    expect(markup).toContain(">Retry preview</button>");
+  });
+
+  it("stays a plain message without a retry label", () => {
+    const markup = renderToStaticMarkup(
+      <PngFailure onRetry={() => undefined} text="Failed" />,
+    );
+    expect(markup).toContain(">Failed</p>");
+    expect(markup).not.toContain("<button");
+  });
+});
 
 describe("Base64PngCanvas", () => {
   it("exposes an accessible CSP-safe canvas instead of a blocked data URL", () => {

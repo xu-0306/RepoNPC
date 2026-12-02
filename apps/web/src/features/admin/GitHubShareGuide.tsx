@@ -41,6 +41,7 @@ export type GitHubShareGuideProps = {
   onCheckImage: () => void;
   onDownload: () => void;
   onDownloadReadme: () => void;
+  npcPrepared?: boolean;
   onPreviewReadme: () => void;
   readmePreview: string | null;
   localPreviewCard?: string;
@@ -387,6 +388,7 @@ export function GitHubShareGuide({
   onCheckImage,
   onDownload,
   onDownloadReadme,
+  npcPrepared = true,
   onPreviewReadme,
   readmePreview,
   localPreviewCard,
@@ -511,8 +513,12 @@ export function GitHubShareGuide({
             className="px-button px-button--secondary px-button--body"
             type="button"
             aria-disabled={busy}
-            disabled={false}
-            aria-describedby="github-share-readme-download-status"
+            disabled={!npcPrepared}
+            aria-describedby={
+              npcPrepared
+                ? "github-share-readme-download-status"
+                : "github-share-readme-preview-needs-npc"
+            }
             onClick={() => {
               if (!busy) onPreviewReadme();
             }}
@@ -520,6 +526,15 @@ export function GitHubShareGuide({
             {copy.previewReadme}
           </button>
         </div>
+        {!npcPrepared && (
+          <p id="github-share-readme-preview-needs-npc" role="status">
+            {copyFor(
+              locale,
+              "先完成「準備 NPC」，才能預覽 README。",
+              "Finish Prepare NPC first to preview the README.",
+            )}
+          </p>
+        )}
         {!pagesReady && (
           <p className="publication-preview-label" role="status">
             {localPreviewLabel ?? previewLabel(locale)}
@@ -556,6 +571,7 @@ export function GitHubShareGuide({
                   "名片預覽失敗",
                   "Card preview failed",
                 )}
+                retryLabel={copyFor(locale, "重試預覽", "Retry preview")}
               />
             )}
             <label htmlFor="github-share-readme-preview">

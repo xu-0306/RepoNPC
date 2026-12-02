@@ -265,6 +265,47 @@ describe("contribution project failure copy", () => {
     ).toBeUndefined();
   });
 
+  it("points model fixes to the visible 'Set up AI models' step", () => {
+    const failure = {
+      slug,
+      code: "MODEL_UNAVAILABLE",
+      stage: "project",
+      failure_kind: "provider_unavailable",
+    };
+    expect(contributionFailureMessage("zh-TW", failure)).toContain(
+      "請到「設定 AI 模型」測試連線",
+    );
+    expect(contributionFailureMessage("zh-CN", failure)).not.toContain(
+      "「模型」",
+    );
+    expect(contributionFailureMessage("en", failure)).toContain(
+      "the “Set up AI models” step",
+    );
+  });
+
+  it("shows the environment connection under its localized name", () => {
+    const profiles = [
+      {
+        profile_id: "chat-one",
+        connection_id: "environment-chat",
+        model_id: "m",
+      },
+    ] as ChatProfileView[];
+    const connections = [
+      {
+        connection_id: "environment-chat",
+        display_name: "Environment chat",
+        source: "host-managed",
+      },
+    ] as ModelConnectionView[];
+    expect(
+      contributionModelLabel("zh-TW", "chat-one", profiles, connections),
+    ).toBe("分析與回答服務：環境預設連線（回答） · m");
+    expect(
+      contributionModelLabel("en", "chat-one", profiles, connections),
+    ).not.toContain("Environment chat");
+  });
+
   it("keeps the Spanish admin chrome fallback", () => {
     const failure = {
       slug,

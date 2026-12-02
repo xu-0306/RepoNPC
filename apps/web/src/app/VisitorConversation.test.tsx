@@ -71,6 +71,26 @@ describe("VisitorConversation", () => {
     expect(markup).not.toContain('title="1 > 0"');
   });
 
+  it("keeps line breaks and indentation in a quoted code excerpt", () => {
+    const excerpt = "def run():\n    return 1 < 2";
+    const markup = renderToStaticMarkup(
+      <VisitorConversation
+        chatAvailable
+        locale="en"
+        pending={false}
+        onRetry={vi.fn()}
+        turns={[
+          {
+            ...failedTurn,
+            citations: [{ ...failedTurn.citations![0], path: "a.py", excerpt }],
+          },
+        ]}
+      />,
+    );
+    expect(markup).toContain('class="citation-excerpt"');
+    expect(markup).toContain("def run():\n    return 1 &lt; 2");
+  });
+
   it("keeps inline code and identifiers while cleaning prose markup", () => {
     const excerpt = [
       '<div align="center">**bold** and _emphasis_</div>',
@@ -315,6 +335,31 @@ describe("VisitorConversation", () => {
     expect(markup).toContain("owner/repo / src/search.py:10-12 @ 0123456789ab");
     expect(markup).toContain("Retry this question");
     expect(markup).not.toMatch(/<button[^>]*disabled/);
+  });
+
+  it("shows a project summary citation as the project, not a file path", () => {
+    const summary = {
+      ...citationWithClass("ev-summary", "REPOSITORY_METADATA"),
+      path: ".reponpc/project-summary",
+    };
+    for (const [locale, label] of [
+      ["en", "Project summary"],
+      ["zh-TW", "專案簡介"],
+    ] as const) {
+      const markup = renderToStaticMarkup(
+        <VisitorConversation
+          chatAvailable
+          locale={locale}
+          onRetry={vi.fn()}
+          pending={false}
+          turns={[{ ...failedTurn, citations: [summary] }]}
+        />,
+      );
+      expect(markup).toContain(label);
+      expect(markup).toContain("owner/repo @ 0123456789ab");
+      expect(markup).not.toContain(".reponpc/project-summary");
+      expect(markup).not.toContain("REPOSITORY_METADATA");
+    }
   });
 
   it("localizes citation labels and disables retry during another request", () => {

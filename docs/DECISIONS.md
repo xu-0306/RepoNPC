@@ -1437,3 +1437,16 @@ ADR-114 supersedes the rule for native tool output. Any tool-call item now fails
   5. A cancelled item says only that it was cancelled, in zh-TW, zh-CN, English or Spanish, not a model failure (owner-directed 2026-11-30).
 - **Not included:** A request already sent to the model is not interrupted; cancel takes effect after it returns. There is no action that forces a fresh result.
 - **Requirements:** FR-018, FR-022, NFR-009, AC-198, AC-199.
+
+## ADR-124: A question that names no project gets every project's summary as a source
+
+- **Status:** Accepted (owner-approved 2026-12-02).
+- **Context:** A visitor asking "what has the developer built?" got an answer that named only the projects whose passages happened to be picked. The unnamed-question reservation (2026-11-14) guarantees at most four projects, and the model had no complete project list, so a portfolio with more projects was described as smaller than it is.
+- **Decision:**
+  1. When a question names no project (from the message or history), every published project's stored summary for the page language, prefixed with the project's short name, is added as a source, before the ordinary passages. Each one is class `REPOSITORY_METADATA`, `source_type=project_summary`, cites `https://github.com/{repository}/tree/{commit}`, and is built from the active index at request time. Nothing is stored and no reindex is needed.
+  2. These sources do not use the record limit. They are packed all together or not at all, and only if they fit in half of the evidence token budget, because a partial list would read as complete.
+  3. The answer prompt says these are the summaries of every project and to cite each project's own summary. Chat policy version `2026-12-02.1`.
+  4. The visitor page labels such a citation "Project summary" (zh-TW 「專案簡介」, zh-CN generated) and shows only the repository and commit, not a file path.
+- **Not included:** The four-project passage reservation is unchanged. A question that names a project gets no list.
+- **Requirements:** FR-005, FR-006, AC-200.
+

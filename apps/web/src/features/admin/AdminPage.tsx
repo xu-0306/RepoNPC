@@ -64,6 +64,7 @@ import {
 } from "./batchMutationRecovery";
 import {
   ChatProfilePanel,
+  chatConnectionName,
   type ChatProfileDraft,
   type ChatProfileView,
 } from "./ChatProfilePanel";
@@ -4200,10 +4201,12 @@ export function AdminPage({
     if (profile.last_probed_at) return "tested";
     return "unconfigured";
   };
-  const connectionName = (connectionId: string | null | undefined) =>
-    modelConnections.find(
+  const connectionName = (connectionId: string | null | undefined) => {
+    const found = modelConnections.find(
       (connection) => connection.connection_id === connectionId,
-    )?.display_name ?? null;
+    );
+    return found ? chatConnectionName(found, locale) : null;
+  };
   const connectionProvider = (connectionId: string | null | undefined) =>
     modelConnections.find(
       (connection) => connection.connection_id === connectionId,

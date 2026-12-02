@@ -434,6 +434,8 @@ def test_readme_offers_the_work_instead_of_a_chat_when_nothing_can_be_asked(loca
     showing = render_profile_readme(document, pages_url=url, locale=locale, askable=False).decode()
     assert chat in asking and browse not in asking
     assert browse in showing and chat not in showing
+    # The closing line speaks to visitors and never explains how GitHub works.
+    assert "GitHub" not in asking.split("\n")[-2] + showing.split("\n")[-2]
 
 
 def test_readme_rejects_an_oversized_escaped_document():

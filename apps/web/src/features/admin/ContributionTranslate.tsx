@@ -66,6 +66,7 @@ export function ContributionTranslate({
   modelReason,
   translate,
   id,
+  reasonShownIn,
   sourceInputId,
   onApply,
 }: {
@@ -80,6 +81,8 @@ export function ContributionTranslate({
   modelReason: string | null;
   translate: TranslateProfile | undefined;
   id: string;
+  /** Id of a sibling group that already shows the disabled reason. */
+  reasonShownIn?: string;
   sourceInputId: (locale: Locale) => string;
   onApply: (changes: { locale: Locale; text: string }[]) => void;
 }) {
@@ -200,7 +203,9 @@ export function ContributionTranslate({
             .join(", ")}`
       : message;
   const actionProps = {
-    "aria-describedby": `${id}-status`,
+    "aria-describedby": reasonShownIn
+      ? `${id}-status ${reasonShownIn}-status`
+      : `${id}-status`,
     "aria-disabled": Boolean(reason) || pending,
     className: "px-button px-button--body px-button--secondary",
   };
@@ -259,7 +264,7 @@ export function ContributionTranslate({
         id={`${id}-status`}
         role="status"
       >
-        {status || reason}
+        {status || (reasonShownIn ? "" : reason)}
       </p>
     </div>
   );
