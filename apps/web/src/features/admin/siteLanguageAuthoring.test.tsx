@@ -222,9 +222,12 @@ it.each(SITE_SETS.map((supported) => ({ supported })))(
       for (const field of PROFILE_FIELDS) {
         const partial = structuredClone(state);
         partial.profile[field][tag] = " ";
-        expect(() =>
-          guidedOnboardingReducer(partial, { type: "CONFIRM_PROFILE" }),
-        ).toThrow("ONBOARDING_PROFILE_REQUIRED");
+        partial.step = "profile";
+        const confirm = () =>
+          guidedOnboardingReducer(partial, { type: "CONFIRM_PROFILE" });
+        // The bio is the one optional profile value (ADR-126).
+        if (field === "bio") expect(confirm().profileConfirmed).toBe(true);
+        else expect(confirm).toThrow("ONBOARDING_PROFILE_REQUIRED");
       }
       for (const field of ["role", "summary", "claim"] as const) {
         const partial = structuredClone(state);

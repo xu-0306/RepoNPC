@@ -42,6 +42,7 @@ export function ProfileTranslationFields({
   copy: {
     headlineLabel: string;
     bioLabel: string;
+    optionalMark: string;
     greetingLabel: string;
     p4Required: string;
     disabledBusy: string;
@@ -62,11 +63,16 @@ export function ProfileTranslationFields({
       disabled={busy}
       key={field}
     >
-      <legend>{copy[`${field}Label`]}</legend>
+      <legend>
+        {field === "bio"
+          ? `${copy.bioLabel}${copy.optionalMark}`
+          : copy[`${field}Label`]}
+      </legend>
       {profileLanguages(supported).map(({ tag, direction }) => {
         const id = `guided-profile-${field}-${tag}`;
         const value = profile[field][tag];
-        const invalid = touched.has(id) && !value.trim();
+        const required = field !== "bio";
+        const invalid = required && touched.has(id) && !value.trim();
         const source = profileTranslationSource(profile, field, tag, supported);
         const review = translation.review(field, tag);
         const unreviewed =
@@ -119,7 +125,7 @@ export function ProfileTranslationFields({
                   .filter(Boolean)
                   .join(" ") || undefined
               }
-              required
+              required={required}
               onChange={(event) =>
                 translation.edit(field, tag, event.target.value)
               }

@@ -477,7 +477,7 @@ describe("profile editing and confirmation", () => {
     },
   );
   it.each(LANGUAGES)(
-    "allows a blank $tag while editing and requires every localized value before confirmation",
+    "allows a blank $tag while editing and requires every value except the bio before confirmation",
     ({ tag }) => {
       const profile = {
         ...initialGuidedOnboardingState(false, tag).profile,
@@ -488,7 +488,7 @@ describe("profile editing and confirmation", () => {
         for (const key of Object.keys(profile[field]))
           profile[field][key as typeof tag] = `Owner ${field}`;
       expect(profileIsComplete(profile)).toBe(true);
-      for (const field of PROFILE_FIELDS) {
+      for (const field of PROFILE_FIELDS.filter((name) => name !== "bio")) {
         for (const blank of ["", " \n "]) {
           const partial = {
             ...profile,
@@ -523,6 +523,18 @@ describe("profile editing and confirmation", () => {
       expect(confirmed.profileConfirmed).toBe(true);
       for (const field of ["displayName", "githubLogin"] as const)
         expect(profileIsComplete({ ...profile, [field]: "" })).toBe(false);
+      const noBio = { ...profile, bio: { ...profile.bio, [tag]: " " } };
+      expect(profileIsComplete(noBio)).toBe(true);
+      expect(
+        guidedOnboardingReducer(
+          {
+            ...initialGuidedOnboardingState(false, tag),
+            step: "profile",
+            profile: noBio,
+          },
+          { type: "CONFIRM_PROFILE" },
+        ).profileConfirmed,
+      ).toBe(true);
     },
   );
 });

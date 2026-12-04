@@ -256,6 +256,20 @@ describe.each(siteSets.map((supported) => ({ supported })))(
   },
 );
 
+describe("optional profile bio", () => {
+  it("accepts a published profile whose bio is blank", async () => {
+    const value = profileValue();
+    value.profile.bio = "";
+    const send = vi.fn(async () => Response.json(value));
+    const loaded = await fetchPublicProfile(
+      value.locale,
+      new AbortController().signal,
+      send,
+    );
+    expect(loaded.profile.bio).toBe("");
+  });
+});
+
 describe("available visitor languages validation", () => {
   it.each(
     [

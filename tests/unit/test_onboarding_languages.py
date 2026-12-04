@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from datetime import UTC, datetime
 from itertools import combinations
 from pathlib import Path
 from typing import Any
@@ -37,7 +38,9 @@ from reponpc.i18n.languages import (
     title_max,
 )
 from reponpc.i18n.plan import ANALYSIS_LOCALES, LocaleNotEnabledError, plan_languages
+from reponpc.indexing.public_profile import build_public_profile_bytes, parse_public_profile_bytes
 from reponpc.providers.contracts import ProviderResult
+from reponpc.sharing.readme import render_profile_readme
 from tests.unit.test_guided_onboarding import FakeChat, _service
 from tests.unit.test_profile_translate import _script_word
 
@@ -435,3 +438,40 @@ def test_analysis_wire_order_stays_legacy_when_provider_keys_are_rotated(tmp_pat
     assert chat.calls == 1
     for field in ("title", "statement"):
         assert tuple(result["inferences"][0][field]) == ANALYSIS_LOCALES
+
+
+@pytest.mark.parametrize("english_bio", ["", "Owner bio en"])
+def test_a_blank_bio_survives_draft_public_profile_and_readme(
+    tmp_path: Path, english_bio: str
+) -> None:
+    payload = draft_payload(("zh-TW", "en"))
+    payload["profile"]["bio"] = {"zh-TW": "   ", "en": english_bio}
+    request = OnboardingDraftRequest.model_validate(payload)
+    service, _, _, _ = _service(tmp_path)
+    draft = service.create_draft(
+        profile=request.profile,
+        repositories=request.repositories,
+        base_config=None,
+        confirmed_assertions=True,
+        locales=request.locales,
+    )
+    config = validate_public_config(yaml.safe_load(draft["content"]))
+    assert config.profile.bio == {"zh-TW": "", "en": english_bio}
+
+    document = parse_public_profile_bytes(
+        build_public_profile_bytes(
+            config=config,
+            index_version="blank-bio",
+            built_at=datetime(2026, 12, 4, tzinfo=UTC),
+            repository_count=1,
+        )
+    )
+    for locale in ("zh-TW", "en"):
+        localized = document.locales[locale]
+        assert localized.profile.bio == config.profile.bio[locale]
+        readme = render_profile_readme(
+            localized, pages_url="https://owner.github.io/", locale=locale
+        ).decode()
+        assert "\n\n\n" not in readme
+        assert "Owner headline" in readme
+        assert ("Owner bio" in readme) == bool(localized.profile.bio)

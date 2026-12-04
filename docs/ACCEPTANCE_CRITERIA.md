@@ -2378,3 +2378,14 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **And** in `production` it keeps 30 minutes idle and 12 hours absolute
 - **And** a value set in either variable overrides the default.
 - **Verification:** `tests/contract/test_environment.py`, `tests/contract/test_ci_deployment.py`.
+
+### AC-202 - The profile bio can be left blank
+
+**Maps to:** FR-017, ADR-126.
+
+- **Given** a profile with every required value and an empty bio in one or all site languages
+- **When** the owner confirms the profile, creates the draft and publishes
+- **Then** each step succeeds, the field is labelled optional and shows no required error
+- **And** the visitor page and the profile README show no empty bio paragraph, and the index holds no evidence for an all-empty bio
+- **And** a missing or extra language key, or an empty headline or greeting, is still rejected.
+- **Verification:** `tests/unit/test_onboarding_languages.py`, `tests/integration/test_index_build.py`, the admin profile tests and `visitorData.test.ts`, and a real-browser check of the profile step.

@@ -244,6 +244,7 @@ type Copy = {
   aliasesLabel: string;
   headlineLabel: string;
   bioLabel: string;
+  optionalMark: string;
   greetingLabel: string;
   profileRequired: string;
   translateEmpty: string;
@@ -475,7 +476,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       "每個已選專案都需要確認貢獻後才能繼續。拒絕建議後，請重新填寫並確認。",
     profileHeading: "填寫基本資料",
     profileDescription:
-      "這些公開文字會成為完整設定草稿的一部分。可以先填寫任一語言，再翻譯或轉換並檢視其他欄位；請勿讓模型猜測個人資料。確認前仍需填妥所有欄位。",
+      "這些公開文字會成為完整設定草稿的一部分。可以先填寫任一語言，再翻譯或轉換並檢視其他欄位；請勿讓模型猜測個人資料。確認前仍需填妥必填欄位。",
     displayNameLabel: "顯示名稱",
     githubLoginLabel: "你的 GitHub 帳號",
     githubLoginHelp:
@@ -483,8 +484,9 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     aliasesLabel: "其他稱呼（選填，每行一個）",
     headlineLabel: "一句話介紹自己",
     bioLabel: "簡介",
+    optionalMark: "（選填）",
     greetingLabel: "問候語",
-    profileRequired: "完成所有網站語言的基本資料欄位後才能繼續。",
+    profileRequired: "完成所有網站語言的必填基本資料後才能繼續。",
     translateEmpty: "補齊空白欄位",
     translatingProfile: "正在翻譯；你仍可編輯欄位。",
     translatingField: "翻譯中，請稍候…",
@@ -740,7 +742,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       "Confirm a contribution for every selected project. After rejecting a suggestion, rewrite and confirm it before continuing.",
     profileHeading: "Add your basic profile",
     profileDescription:
-      "These public fields become part of the complete YAML draft. Start in any site language, then translate or convert and review the other columns. Do not ask the model to guess personal details. Complete every field before confirming.",
+      "These public fields become part of the complete YAML draft. Start in any site language, then translate or convert and review the other columns. Do not ask the model to guess personal details. Complete every required field before confirming.",
     displayNameLabel: "Display name",
     githubLoginLabel: "Your GitHub login",
     githubLoginHelp:
@@ -748,9 +750,10 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     aliasesLabel: "Other names (optional, one per line)",
     headlineLabel: "One-line introduction",
     bioLabel: "Bio",
+    optionalMark: " (optional)",
     greetingLabel: "Greeting",
     profileRequired:
-      "Complete every profile field in every site language before continuing.",
+      "Complete every required profile field in every site language before continuing.",
     translateEmpty: "Fill empty fields",
     translatingProfile: "Translating; you can still edit the fields.",
     translatingField: "Translating, please wait…",
@@ -3109,7 +3112,7 @@ function ProfileStep({
       label: copy.githubLoginLabel,
       value: profile.githubLogin,
     },
-    ...PROFILE_FIELDS.flatMap((field) =>
+    ...PROFILE_FIELDS.filter((field) => field !== "bio").flatMap((field) =>
       profileLanguages(state.locales.supported).map(({ tag }) => ({
         id: `guided-profile-${field}-${tag}`,
         label: `${copy[`${field}Label`]} (${endonym(tag)})`,
@@ -3413,10 +3416,14 @@ function ReviewStep({
                   {copy.headlineLabel} ({endonym(profileLocale)})
                 </dt>
                 <dd>{localized(state.profile.headline, profileLocale)}</dd>
-                <dt>
-                  {copy.bioLabel} ({endonym(profileLocale)})
-                </dt>
-                <dd>{localized(state.profile.bio, profileLocale)}</dd>
+                {localized(state.profile.bio, profileLocale).trim() && (
+                  <>
+                    <dt>
+                      {copy.bioLabel} ({endonym(profileLocale)})
+                    </dt>
+                    <dd>{localized(state.profile.bio, profileLocale)}</dd>
+                  </>
+                )}
                 <dt>
                   {copy.greetingLabel} ({endonym(profileLocale)})
                 </dt>

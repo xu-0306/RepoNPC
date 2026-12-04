@@ -121,14 +121,16 @@ class ConfigValidationError(ValueError):
         super().__init__("public configuration is invalid")
 
 
-def _localized(value: LocalizedText, supported: tuple[Locale, ...], path: str) -> None:
+def _localized(
+    value: LocalizedText, supported: tuple[Locale, ...], path: str, *, optional: bool = False
+) -> None:
     expected = set(supported)
     actual = set(value)
     if actual != expected:
         missing = sorted(expected - actual)
         extra = sorted(actual - expected)
         raise ValueError(f"{path} locale keys mismatch; missing={missing}, extra={extra}")
-    if any(not text for text in value.values()):
+    if not optional and any(not text for text in value.values()):
         raise ValueError(f"{path} localized values must be non-empty")
 
 
@@ -530,7 +532,7 @@ class PublicConfig(StrictModel):
     def validate_cross_field_contracts(self) -> PublicConfig:
         supported = self.locales.supported
         _localized(self.profile.headline, supported, "profile.headline")
-        _localized(self.profile.bio, supported, "profile.bio")
+        _localized(self.profile.bio, supported, "profile.bio", optional=True)
         _localized(self.profile.greeting, supported, "profile.greeting")
         if set(self.profile.suggested_questions) != set(supported):
             raise ValueError("profile.suggested_questions locale keys mismatch")

@@ -448,7 +448,10 @@ describe("ADR-078 profile UI", () => {
   it.each(initialLanguages)(
     "offers the fill-empty action once, without repeating it as a hint, and blocks incomplete confirmation in $tag",
     ({ tag }) => {
-      const partial = { ...profile, bio: { ...profile.bio, [tag]: "" } };
+      const partial = {
+        ...profile,
+        greeting: { ...profile.greeting, [tag]: "" },
+      };
       const markup = renderToStaticMarkup(
         <GuidedOnboardingView
           {...props({
@@ -465,16 +468,46 @@ describe("ADR-078 profile UI", () => {
         /disabled=""[^>]*>[^<]*(?:Confirm profile|確認基本資料)/,
       );
       const field = markup.match(
-        new RegExp(`<textarea[^>]*id="guided-profile-bio-${tag}"[^>]*>`),
+        new RegExp(`<textarea[^>]*id="guided-profile-greeting-${tag}"[^>]*>`),
       )?.[0];
       expect(field).toContain('required=""');
       expect(field).not.toContain("aria-invalid");
-      expect(markup).not.toContain(`id="guided-profile-bio-${tag}-required"`);
+      expect(markup).not.toContain(
+        `id="guided-profile-greeting-${tag}-required"`,
+      );
       const reason = markup.match(
         /id="guided-profile-confirm-reason"[^>]*>([^<]+)/,
       )?.[1];
       expect(reason).toBeTruthy();
       expect(reason).not.toContain(action);
+    },
+  );
+
+  it.each(initialLanguages)(
+    "does not require the bio and lets the profile be confirmed without it in $tag",
+    ({ tag }) => {
+      const markup = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale: tag,
+            state: state({
+              step: "profile",
+              profile: { ...profile, bio: { ...profile.bio, [tag]: "" } },
+            }),
+            analysisSelection: confirmedModels,
+            onTranslateProfile: vi.fn(),
+          })}
+        />,
+      );
+      const field = markup.match(
+        new RegExp(`<textarea[^>]*id="guided-profile-bio-${tag}"[^>]*>`),
+      )?.[0];
+      expect(field).toBeTruthy();
+      expect(field).not.toContain("required");
+      expect(markup).not.toContain('id="guided-profile-confirm-reason"');
+      expect(markup).toContain(
+        tag === "en" ? "Bio (optional)" : "簡介（選填）",
+      );
     },
   );
 
@@ -3216,7 +3249,7 @@ describe("GuidedOnboardingView", () => {
     expect(empty).toContain('href="#guided-profile-headline-en"');
     expect(empty).toContain('class="ux-missing-fields"');
     expect(empty).toContain(
-      "Complete every profile field in every site language before continuing.",
+      "Complete every required profile field in every site language before continuing.",
     );
 
     const complete = renderToStaticMarkup(

@@ -498,6 +498,15 @@ class LocalizedSuggestion(
         return {locale: self.root[locale] for locale in (locales or self.root)}
 
 
+class OptionalLocalizedSuggestion(LocalizedSuggestion):
+    """Same language keys, but any value may be left blank (ADR-126)."""
+
+    root: dict[
+        Annotated[Locale, _rule_failure("locale_language_set", "value_error")],
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)],
+    ]
+
+
 class LocalizedTitle(LocalizedSuggestion):
     @model_validator(mode="after")
     def title_lengths(self) -> LocalizedTitle:
@@ -542,7 +551,7 @@ class GuidedProfileDraft(_StrictModel):
     github_login: str = Field(min_length=1, max_length=39)
     aliases: tuple[str, ...] = Field(default=(), max_length=12)
     headline: LocalizedSuggestion
-    bio: LocalizedSuggestion
+    bio: OptionalLocalizedSuggestion
     greeting: LocalizedSuggestion
 
 

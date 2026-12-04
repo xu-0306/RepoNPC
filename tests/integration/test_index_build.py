@@ -447,3 +447,23 @@ def test_default_source_policy_admits_text_and_preserves_exclusion_boundaries() 
 
     assert {source.path for source in result.sources} == set(included)
     assert {source.path: source.reason_code for source in result.skipped_sources} == excluded
+
+
+def test_a_blank_optional_bio_adds_no_owner_assertion(tmp_path: Path) -> None:
+    config = load_public_config(FIXTURE_CONFIG)
+    blank = config.profile.model_copy(update={"bio": dict.fromkeys(config.profile.bio, "")})
+    result = IndexDatabaseBuilder(DeterministicEmbeddingProvider()).build(
+        config=config.model_copy(update={"profile": blank}),
+        configuration_source=_configuration_source(),
+        repositories=(_fixture_snapshot(),),
+        output_path=tmp_path / "index.sqlite",
+    )
+    with sqlite3.connect(result.database_path) as connection:
+        claims = {
+            row[0]
+            for row in connection.execute(
+                "SELECT owner_claim_id FROM evidence WHERE owner_claim_id LIKE 'profile!_%' "
+                "ESCAPE '!'"
+            )
+        }
+    assert claims == {"profile_headline"}

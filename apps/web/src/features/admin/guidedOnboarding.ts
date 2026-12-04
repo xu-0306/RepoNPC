@@ -1538,7 +1538,8 @@ export function profileIsComplete(
     [
       profile.displayName,
       profile.githubLogin,
-      ...[profile.headline, profile.bio, profile.greeting].flatMap((text) =>
+      // The bio is optional (ADR-126): its keys are required above, not its text.
+      ...[profile.headline, profile.greeting].flatMap((text) =>
         supported.map((tag) => text[tag] ?? ""),
       ),
     ].every((value) => value.trim().length > 0)

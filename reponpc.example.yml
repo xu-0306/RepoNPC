@@ -27,6 +27,7 @@ profile:
   headline:
     zh-TW: 用程式與 AI 解決實際問題的軟體工程師
     en: Software engineer building practical systems with code and AI
+  # Optional: keep both language keys; "" hides the bio in that language.
   bio:
     zh-TW: 我專注於後端系統、開發者工具與可驗證的 AI 應用。
     en: I focus on backend systems, developer tooling, and verifiable AI applications.

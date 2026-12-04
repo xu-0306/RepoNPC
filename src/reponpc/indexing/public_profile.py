@@ -54,7 +54,7 @@ class PublicLink(_StrictProfileModel):
 class PublicProfile(_StrictProfileModel):
     display_name: Annotated[str, Field(min_length=1, max_length=80)]
     headline: Annotated[str, Field(min_length=1, max_length=10_000)]
-    bio: Annotated[str, Field(min_length=1, max_length=100_000)]
+    bio: Annotated[str, Field(max_length=100_000)]
     greeting: Annotated[str, Field(min_length=1, max_length=10_000)]
     location: Annotated[str | None, Field(max_length=120)] = None
     avatar_url: Annotated[str | None, Field(max_length=2048)] = None

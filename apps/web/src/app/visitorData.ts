@@ -389,7 +389,7 @@ function validProfile(
   if (
     !boundedText(profile.display_name, 80, 1) ||
     !boundedText(profile.headline, 10000, 1) ||
-    !boundedText(profile.bio, 100000, 1) ||
+    !boundedText(profile.bio, 100000) ||
     !boundedText(profile.greeting, 10000, 1) ||
     !(profile.location == null || boundedText(profile.location, 120)) ||
     !(profile.avatar_url == null || publicUrl(profile.avatar_url)) ||

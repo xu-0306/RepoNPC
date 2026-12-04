@@ -51,8 +51,9 @@ def render_profile_readme(
     paragraphs = [
         f"# {_text(profile.display_name, single_line=True)}",
         _text(profile.headline),
-        _text(profile.bio),
     ]
+    if profile.bio:
+        paragraphs.append(_text(profile.bio))
     if profile.location:
         paragraphs.append(_text(profile.location))
     if profile.links:

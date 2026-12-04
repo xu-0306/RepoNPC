@@ -1458,3 +1458,11 @@ ADR-114 supersedes the rule for native tool output. Any tool-call item now fails
 - **Why this is acceptable:** The admin surface is loopback only and is not served by the visitor listener. Anyone who can use the owner's computer account can already run the launcher and get a new grant. Logout, logout-all, the one-use grant, CSRF and origin checks are unchanged.
 - **Not included:** The cookie is still a browser-session cookie, so closing the browser completely can still require the launcher. An `.env` that already sets either variable keeps its value.
 - **Requirements:** FR-017, NFR-001, AC-201.
+
+## ADR-126: The profile bio is optional
+
+- **Status:** Accepted (owner-requested 2026-12-04).
+- **Context:** The profile step required a bio in every site language before it could be confirmed. An owner with nothing to add beyond the one-line introduction could not continue.
+- **Decision:** `profile.bio` keeps exactly the site language keys, and any value may be empty. This amends ADR-078 item 4 for `bio` only; display name, GitHub login, headline and greeting are still required. The field is labelled optional. An empty value is left out of the visitor page, the review list and the profile README, and creates no `OWNER_ASSERTION` evidence. No other language is substituted for it.
+- **Compatibility:** Existing configurations and bundles are unchanged. A configuration or bundle with an empty bio is rejected by earlier RepoNPC versions, including their visitor page.
+- **Requirements:** FR-017, AC-202.

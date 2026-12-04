@@ -69,8 +69,6 @@ it.each(["zh-TW", "en"] as const)(
       "github-login",
       "headline-zh-TW",
       "headline-en",
-      "bio-zh-TW",
-      "bio-en",
       "greeting-zh-TW",
       "greeting-en",
     ];
@@ -83,6 +81,15 @@ it.each(["zh-TW", "en"] as const)(
       expect(input).toContain('required=""');
       expect(input).not.toContain("aria-invalid");
       expect(html).not.toContain(`id="${id}-required"`);
+    }
+    for (const tag of ["zh-TW", "en"]) {
+      const id = `guided-profile-bio-${tag}`;
+      expect(html).not.toContain(`href="#${id}"`);
+      const input = html.match(
+        new RegExp(`<textarea[^>]*id="${id}"[^>]*>`),
+      )?.[0];
+      expect(input).toBeTruthy();
+      expect(input).not.toContain("required");
     }
     expect(html).toMatch(
       /<footer class="p4-w2__confirm"><button aria-describedby="guided-profile-confirm-reason" disabled="" class="ux-primary px-button px-button--primary"/,

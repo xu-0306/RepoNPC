@@ -476,8 +476,10 @@ class IndexDatabaseBuilder:
         )
         assertions: list[EvidenceRecord] = []
         for field in ("headline", "bio"):
+            localized = {tag: text for tag, text in getattr(config.profile, field).items() if text}
+            if not localized:  # a blank optional bio is not evidence (ADR-126)
+                continue
             start_line, end_line = _yaml_key_range(configuration_source.content, field)
-            localized = getattr(config.profile, field)
             evidence = EvidenceRecord(
                 evidence_class=EvidenceClass.OWNER_ASSERTION,
                 repository_slug=configuration_source.repository_slug,

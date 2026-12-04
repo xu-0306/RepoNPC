@@ -881,14 +881,16 @@ export function VisitorPage(props: ExtendedProps) {
             <p className="visitor-profile-card__headline">
               {profile?.profile.headline ?? copy.subtitle}
             </p>
-            <p
-              lang={
-                !profile && sampleContent ? chromeLocale(locale) : undefined
-              }
-            >
-              {profile?.profile.bio ??
-                (sampleContent ? sampleAbout(locale) : copy.profileLoading)}
-            </p>
+            {profile?.profile.bio !== "" && (
+              <p
+                lang={
+                  !profile && sampleContent ? chromeLocale(locale) : undefined
+                }
+              >
+                {profile?.profile.bio ??
+                  (sampleContent ? sampleAbout(locale) : copy.profileLoading)}
+              </p>
+            )}
             {profile?.profile.location && <p>{profile.profile.location}</p>}
             {profile?.profile.links.length ? (
               <nav
