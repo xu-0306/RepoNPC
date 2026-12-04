@@ -948,3 +948,37 @@ def test_windows_evaluation_starts_with_a_data_directory_other_accounts_can_read
     application = main.prepare_application(settings)
 
     assert application.state.deployment_profile == "loopback_evaluation"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, (30, 12)),
+        (
+            {
+                "REPONPC_DEPLOYMENT_PROFILE": "loopback_evaluation",
+                "REPONPC_PUBLIC_BASE_URL": "http://localhost:8000",
+                "REPONPC_HOST": "127.0.0.1",
+                "REPONPC_ADMIN_IDLE_MINUTES": "",
+                "REPONPC_ADMIN_ABSOLUTE_HOURS": "",
+            },
+            (43_200, 720),
+        ),
+        (
+            {
+                "REPONPC_DEPLOYMENT_PROFILE": "loopback_evaluation",
+                "REPONPC_PUBLIC_BASE_URL": "http://localhost:8000",
+                "REPONPC_HOST": "127.0.0.1",
+                "REPONPC_ADMIN_IDLE_MINUTES": "15",
+                "REPONPC_ADMIN_ABSOLUTE_HOURS": "2",
+            },
+            (15, 2),
+        ),
+    ],
+)
+def test_admin_session_defaults_follow_the_deployment_profile(
+    tmp_path: Path, overrides: dict[str, str], expected: tuple[int, int]
+) -> None:
+    settings = load_environment(deployment_environment(**overrides), secret_roots=(tmp_path,))
+
+    assert (settings.admin_idle_minutes, settings.admin_absolute_hours) == expected

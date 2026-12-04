@@ -2368,3 +2368,13 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **And** the visitor page labels these citations as a project summary and shows no file path.
 - **Verification:** `tests/integration/test_chat_portfolio_retrieval.py`, `tests/integration/test_site_language_bundles.py`, `apps/web/src/app/VisitorConversation.test.tsx`, and a real-browser question asking what the developer has built.
 
+### AC-201 - A local sign-in does not expire while the owner is away
+
+**Maps to:** ADR-125.
+
+- **Given** a deployment with the two admin lifetime variables unset or blank
+- **When** the profile is `loopback_evaluation`
+- **Then** a new admin session has a 30-day idle and absolute lifetime
+- **And** in `production` it keeps 30 minutes idle and 12 hours absolute
+- **And** a value set in either variable overrides the default.
+- **Verification:** `tests/contract/test_environment.py`, `tests/contract/test_ci_deployment.py`.

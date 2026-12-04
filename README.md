@@ -31,7 +31,7 @@ Set-Location RepoNPC
 .\start-reponpc.cmd
 ```
 
-啟動器會準備依賴與前端，開啟只供本機使用的管理頁。不必先設定模型、GitHub token、帳號或密碼。重新整理可延續有效登入；若工作階段過期，重新開啟 RepoNPC。既有 `.env` 設定會保留。
+啟動器會準備依賴與前端，開啟只供本機使用的管理頁。不必先設定模型、GitHub token、帳號或密碼。登入可維持 30 天，閒置不會登出，重新整理可延續登入；若工作階段過期（或完全關閉瀏覽器後無法進入），重新開啟 RepoNPC。既有 `.env` 設定會保留。
 
 第 4–6 步的分享不需要切換模式，也不必編輯 `.env`：Windows 上直接使用預設啟動器即可。第 4、5 步只需要 GitHub，不需要 Tailscale。第 6 步的即時聊天是選填：先在這台電腦安裝並登入 Tailscale（只需一次），之後在管理頁按一個按鈕即可開啟，見 [Windows 本機分享](docs/OPERATIONS.md#windows-local-sharing)。`.env.example` 供 Linux／Docker 部署使用；Windows 使用者不必複製它。想使用密碼登入的 `production` 模式仍可手動設定，見 [Windows 正式模式](docs/OPERATIONS.md#windows-production-mode)。
 

@@ -1450,3 +1450,11 @@ ADR-114 supersedes the rule for native tool output. Any tool-call item now fails
 - **Not included:** The four-project passage reservation is unchanged. A question that names a project gets no list.
 - **Requirements:** FR-005, FR-006, AC-200.
 
+## ADR-125: A local-launch admin sign-in lasts 30 days
+
+- **Status:** Accepted (owner-approved 2026-12-04).
+- **Context:** The admin session expired after 30 idle minutes or 12 hours. In `loopback_evaluation` the only way back in is a new launcher grant, so an owner who left an analysis running had to run the launcher again.
+- **Decision:** In `loopback_evaluation` the idle and absolute defaults are both 30 days. `production` keeps 30 minutes and 12 hours, where signing in again needs only the password. The two environment variables still override, and blank values mean the profile default (`.env.example` and `compose.yml` ship them blank).
+- **Why this is acceptable:** The admin surface is loopback only and is not served by the visitor listener. Anyone who can use the owner's computer account can already run the launcher and get a new grant. Logout, logout-all, the one-use grant, CSRF and origin checks are unchanged.
+- **Not included:** The cookie is still a browser-session cookie, so closing the browser completely can still require the launcher. An `.env` that already sets either variable keeps its value.
+- **Requirements:** FR-017, NFR-001, AC-201.

@@ -939,8 +939,19 @@ def load_environment(
             allow_empty=admin_hash is None,
         ),
         admin_password_hash=SecretValue(admin_hash) if admin_hash is not None else None,
-        admin_idle_minutes=_integer(source, "REPONPC_ADMIN_IDLE_MINUTES", 30, issues),
-        admin_absolute_hours=_integer(source, "REPONPC_ADMIN_ABSOLUTE_HOURS", 12, issues),
+        # A local sign-in is renewed only by relaunching, so it lasts 30 days (ADR-125).
+        admin_idle_minutes=_integer(
+            source,
+            "REPONPC_ADMIN_IDLE_MINUTES",
+            43_200 if deployment_profile == "loopback_evaluation" else 30,
+            issues,
+        ),
+        admin_absolute_hours=_integer(
+            source,
+            "REPONPC_ADMIN_ABSOLUTE_HOURS",
+            720 if deployment_profile == "loopback_evaluation" else 12,
+            issues,
+        ),
         rate_limit_requests_per_minute=_integer(
             source, "REPONPC_RATE_LIMIT_REQUESTS_PER_MINUTE", 10, issues
         ),
