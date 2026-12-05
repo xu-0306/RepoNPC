@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   githubAccount,
-  githubPagesRepository,
+  pagesSite,
   pagesUrlOrigin,
   safeShareFields,
   verifiedPagesMarkdown,
@@ -75,25 +75,17 @@ describe("GitHub sharing values", () => {
 });
 
 it.each([
-  [
-    "another-owner",
-    "https://another-owner.github.io/project/",
-    "https://github.com/another-owner/project",
-  ],
-  [
-    "OctoCat",
-    "https://octocat.github.io/",
-    "https://github.com/OctoCat/OctoCat.github.io",
-  ],
-  ["", "https://owner.github.io/project/", null],
-  ["owner", "https://other.github.io/project/", null],
-  ["owner", "https://owner.github.io/path/nested/", null],
-  ["owner", "https://owner.github.io/project/?token=secret", null],
-  ["owner", "https://example.test/project/", null],
-  ["owner/private", "https://owner.github.io/", null],
+  ["https://another-owner.github.io/project/", "another-owner/project"],
+  ["https://octocat.github.io/", "octocat/octocat.github.io"],
+  ["https://owner.github.io/path/nested/", null],
+  ["https://owner.github.io/project/?token=secret", null],
+  ["https://example.test/project/", null],
+  ["https://github.com/owner/owner", null],
+  ["https://-owner.github.io/", null],
 ])(
-  "maps only the public account's usable Pages repository: %s %s",
-  (account, url, expected) => {
-    expect(githubPagesRepository(account!, url!)).toBe(expected);
+  "takes the website repository only from a usable Pages URL: %s",
+  (url, expected) => {
+    const site = pagesSite(url!);
+    expect(site && `${site.login}/${site.repository}`).toBe(expected);
   },
 );

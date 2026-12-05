@@ -1,0 +1,94 @@
+.share-guide {
+  margin: 0 auto;
+  max-width: 760px;
+  padding: 20px 16px 64px;
+}
+
+.share-guide ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.share-guide li {
+  margin-bottom: 20px;
+}
+
+.share-guide summary {
+  cursor: pointer;
+  font-size: 18px;
+  font-weight: 700;
+  min-height: 44px;
+}
+
+.share-guide__num {
+  border: 2px solid var(--px-line);
+  display: inline-block;
+  margin-inline-end: 12px;
+  min-width: 32px;
+  text-align: center;
+}
+
+.share-guide__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block: 16px;
+}
+
+.share-guide__actions > :is(a, button) {
+  align-items: center;
+  display: inline-flex;
+  min-height: 44px;
+}
+
+.share-guide__site {
+  overflow-wrap: anywhere;
+}
+
+/* Drawings imitate GitHub's own white screens, so they keep fixed colours. */
+.share-guide__picture {
+  background: #fff;
+  border: 1px solid #b9c0c8;
+  border-radius: 6px;
+  color: #1f2328;
+  font:
+    14px/2 system-ui,
+    sans-serif;
+  margin: 12px 0 0;
+  overflow-wrap: anywhere;
+  padding: 12px;
+}
+
+.share-guide__picture figcaption {
+  color: #59636e;
+  font-size: 11px;
+  text-align: end;
+}
+
+.share-guide__box,
+.share-guide__go {
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  display: inline-block;
+  padding: 2px 8px;
+}
+
+.share-guide__go {
+  background: #1f7a35;
+  border-color: #1f7a35;
+  color: #fff;
+  margin-top: 8px;
+}
+
+.share-guide__drop {
+  border: 2px dashed #59636e;
+  border-radius: 6px;
+  padding: 12px;
+  text-align: center;
+}
+
+.share-guide__hit {
+  outline: 3px solid #cf222e;
+  outline-offset: 2px;
+}

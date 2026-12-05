@@ -62,6 +62,7 @@ it("saves the target, walks one publishing panel at a time, and verifies explici
     observedState: { ...saved, pages_url: null, configured: false },
     onStateChange: vi.fn(),
     onOperationPendingChange: vi.fn(),
+    npcPrepared: true,
   };
   const render = () => {
     hooks.cursor = 0;
@@ -74,9 +75,12 @@ it("saves the target, walks one publishing panel at a time, and verifies explici
     expect(button.props.disabled).toBeFalsy();
     (button.props.onClick as () => void)();
   };
-  const current = () =>
-    render().find((node) => node.props["aria-current"] === "step")!;
-  expect(current().props.children).toEqual([1, ". ", "Create website"]);
+  const verifyButton = () =>
+    render().find(
+      (node) =>
+        node.type === "button" && node.props.children === "Check Pages site",
+    )!;
+  expect(verifyButton().props.disabled).toBe(true);
   const url = render().find((node) => node.props.id === "pages-share-url")!;
   (url.props.onChange as (event: unknown) => void)({
     target: { value: saved.pages_url },
@@ -85,11 +89,6 @@ it("saves the target, walks one publishing panel at a time, and verifies explici
   await vi.waitFor(() =>
     expect(input.onStateChange).toHaveBeenCalledWith(saved),
   );
-  expect(current().props.children).toEqual([2, ". ", "Upload"]);
-  click("Uploaded, next step");
-  expect(current().props.children).toEqual([3, ". ", "Enable Pages"]);
-  click("Pages enabled, next step");
-  expect(current().props.children).toEqual([4, ". ", "Verify"]);
   expect(request).toHaveBeenCalledTimes(1);
   click("Check Pages site");
   await vi.waitFor(() =>
@@ -102,17 +101,4 @@ it("saves the target, walks one publishing panel at a time, and verifies explici
     "/api/admin/sharing/verify",
     expect.objectContaining({ method: "POST" }),
   );
-  expect(
-    render().filter(
-      (node) => node.type === "div" && node.props.hidden === false,
-    ),
-  ).toHaveLength(1);
-  const first = render().find(
-    (node) =>
-      node.type === "button" &&
-      Array.isArray(node.props.children) &&
-      node.props.children[0] === 1,
-  )!;
-  (first.props.onClick as () => void)();
-  expect(current().props.children).toEqual([1, ". ", "Create website"]);
 });

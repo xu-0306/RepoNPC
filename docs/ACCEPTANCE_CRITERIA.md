@@ -2389,3 +2389,15 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **And** the visitor page and the profile README show no empty bio paragraph, and the index holds no evidence for an all-empty bio
 - **And** a missing or extra language key, or an empty headline or greeting, is still rejected.
 - **Verification:** `tests/unit/test_onboarding_languages.py`, `tests/integration/test_index_build.py`, the admin profile tests and `visitorData.test.ts`, and a real-browser check of the profile step.
+
+### AC-203 - Publishing the site follows one picture guide
+
+**Maps to:** FR-024, NFR-009, ADR-127.
+
+- **Given** the preview-and-share page
+- **When** no NPC is prepared, or the Pages URL is not saved
+- **Then** Download website ZIP file and Check Pages site are disabled and the page says what to do first
+- **And** with a known account and no saved URL, the field holds `https://<account>.github.io/` without saving it
+- **And** See the picture guide opens six steps whose GitHub links use only the account and repository named by that URL, with controls that open all and close all steps
+- **And** an unusable guide address shows an instruction and no link, and the guide never appears in the exported visitor site.
+- **Verification:** `PagesSharePanel.test.tsx`, `PagesSharePanel.actions.test.tsx`, `ShareGuidePage.test.tsx`, `sharing.test.ts`, and a real-browser check at desktop and 375 px.

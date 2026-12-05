@@ -39,6 +39,7 @@ import {
 import {
   CARD_FILENAME,
   githubAccount,
+  pagesSite,
   pagesUrlOrigin,
   previewInputsMatch,
   safeShareFields,
@@ -384,6 +385,11 @@ export function LocalPublishingWorkspace({
   spriteRef.current = spriteBase64;
   const accountRef = useRef(account);
   accountRef.current = account;
+  // A saved Pages URL names its account, so the README links need no retyping.
+  const pagesLogin = pagesSite(pagesSharingState?.pages_url ?? "")?.login;
+  useEffect(() => {
+    if (pagesLogin) setAccount((current) => current || pagesLogin);
+  }, [pagesLogin]);
   const onActiveSceneChangeRef = useRef(onActiveSceneChange);
   onActiveSceneChangeRef.current = onActiveSceneChange;
   useEffect(() => {
@@ -1263,6 +1269,7 @@ export function LocalPublishingWorkspace({
       />
       <PagesSharePanel
         account={account}
+        npcPrepared={Boolean(status?.active_bundle_id)}
         locale={locale}
         request={request}
         observedState={pagesSharingState}

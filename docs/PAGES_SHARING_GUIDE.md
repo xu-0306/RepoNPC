@@ -19,14 +19,17 @@ Simplified Chinese uses **本机预览・尚未上线**; Spanish uses
 **Vista previa local · sin publicar**. Download and formal sharing stay locked
 until verification passes.
 
-管理頁只展開目前這一步：**建立網站 → 上傳 → 開啟 Pages → 核對**。
-已做過的步驟可以再打開檢查。沒有專案網址時，先建立並填入網址；後面的
-上傳與 Pages 設定不會猜測你的帳號或專案。
+管理頁的 Pages 區塊填網站網址後，按**看圖解步驟**，另一個分頁會列出六個步驟與
+GitHub 連結，可全部展開或收合。網址通常是 `https://帳號.github.io/`，repository
+名稱就是 `帳號.github.io`。已經有同名網站時，改用另一個 repository，不要覆蓋。
+要先**準備 NPC** 並儲存網址，才能下載與核對網站。
 
-The admin page expands one current step: **Create website → Upload → Enable
-Pages → Verify**. Reopen earlier steps when needed. Without a target URL,
-create the website repository and enter its URL first; later controls never
-guess an account or repository.
+Enter the website URL in the Pages section, then select **See the picture
+guide**. A second tab lists six steps with GitHub links and can open or close
+them all. The URL is usually `https://<account>.github.io/`, so the repository is
+named `<account>.github.io`. If that site already exists, use another repository
+instead of overwriting it. Download and verification need a prepared NPC and a
+saved URL.
 
 1. 在私人管理頁填入一個 HTTPS Pages 完整網址，例如
    `https://example.github.io/` 或 `https://example.github.io/portfolio/`。

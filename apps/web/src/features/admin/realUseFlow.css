@@ -5,30 +5,12 @@
   max-width: 100%;
 }
 
-.pages-share__steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  list-style: none;
-  margin: 0 0 12px;
-  padding: 0;
-}
-
-.pages-share__steps button {
-  min-height: 44px;
-  min-width: 44px;
-}
-
-.pages-share .publication-actions > a,
+.pages-share .publication-actions > :is(a, button),
 .github-share .publication-actions > a {
   align-items: center;
   display: inline-flex;
   min-height: 44px;
   min-width: 44px;
-}
-
-.pages-share__steps button[aria-current="step"] {
-  font-weight: 700;
 }
 
 .publication-preview-label {

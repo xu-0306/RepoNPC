@@ -1466,3 +1466,17 @@ ADR-114 supersedes the rule for native tool output. Any tool-call item now fails
 - **Decision:** `profile.bio` keeps exactly the site language keys, and any value may be empty. This amends ADR-078 item 4 for `bio` only; display name, GitHub login, headline and greeting are still required. The field is labelled optional. An empty value is left out of the visitor page, the review list and the profile README, and creates no `OWNER_ASSERTION` evidence. No other language is substituted for it.
 - **Compatibility:** Existing configurations and bundles are unchanged. A configuration or bundle with an empty bio is rejected by earlier RepoNPC versions, including their visitor page.
 - **Requirements:** FR-017, AC-202.
+
+## ADR-127: One picture guide replaces the four Pages tabs
+
+- **Status:** Accepted (owner chose mockup C on 2026-12-05 and asked that its cards open and close together).
+- **Context:** The create link opened GitHub's new-repository page without saying what to name the repository, and the owner entered a `github.com` address as the Pages URL. The download link was offered before any NPC existed; the export answered 409 and the browser only reported a failed download.
+- **Decision:**
+  1. The Pages section holds the URL field, Save, and three actions: See the picture guide, Download website ZIP file, Check Pages site. It no longer has the Create website → Upload → Enable Pages → Verify tabs. This replaces ADR-086 item 5 for the progress and current panel only.
+  2. `/admin/share-guide` is a static page in a new tab with six drawn steps, ending with the README on the profile repository. Every step is a disclosure; one control opens all and one closes all. It makes no API call and stores nothing.
+  3. The guide takes the account and repository only from the Pages URL in its URL fragment, validated as a `github.io` address; the fragment is not sent to a server. An unusable fragment produces no link.
+  4. With no saved URL and a known account, the field is filled with `https://<account>.github.io/` and stays unsaved until the owner selects Save. The guide warns not to upload over an existing website and names the project-site alternative.
+  5. Download and Check stay disabled, with the reason shown, until an applied NPC exists and the URL is saved. A saved Pages URL also fills an empty account field for the README links.
+- **Contract changes:** UI only. No API, error code, database, bundle or export change.
+- **Rejected:** keeping the tabs beside the guide; saving the suggested URL without the owner's action; a downloadable error file from the export endpoint.
+- **Requirements:** FR-024, NFR-009; AC-203. Amends AC-104's one-current-panel sentence. A real upload to GitHub Pages has not been verified.

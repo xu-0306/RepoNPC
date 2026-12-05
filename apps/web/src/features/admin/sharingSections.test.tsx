@@ -72,6 +72,7 @@ function pagesMarkup(
       observedState={state}
       onStateChange={vi.fn()}
       onOperationPendingChange={vi.fn()}
+      npcPrepared
     />,
   );
 }

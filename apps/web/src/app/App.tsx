@@ -17,6 +17,12 @@ const ADMIN_LOADING_COPY: Record<ReturnType<typeof chromeLocale>, string> = {
   en: "Loading admin…",
 };
 
+const ShareGuidePage = lazy(() =>
+  import("../features/admin/ShareGuidePage").then((module) => ({
+    default: module.ShareGuidePage,
+  })),
+);
+
 const AdminPage = lazy(() =>
   import("../features/admin/AdminPage").then((module) => ({
     default: module.AdminPage,
@@ -39,6 +45,13 @@ function AdminRouter() {
     ),
   );
   useEffect(() => syncDocumentLanguage(locale), [locale]);
+  // Static instructions: no sign-in, no API call, nothing stored.
+  if (window.location.pathname === "/admin/share-guide")
+    return (
+      <Suspense fallback={null}>
+        <ShareGuidePage locale={locale} hash={window.location.hash} />
+      </Suspense>
+    );
   return (
     <Suspense
       fallback={

@@ -97,17 +97,22 @@ export function pagesUrlOrigin(
   }
 }
 
-export function githubPagesRepository(
-  account: string,
-  pagesUrl: string,
-): string | null {
-  const login = githubAccount(account);
-  if (!login || !verifiedPagesMarkdown(pagesUrl, "en")) return null;
+/**
+ * The account, repository and address that a usable GitHub Pages URL names.
+ * Everything comes from the URL itself, so nothing about the owner is guessed.
+ */
+export function pagesSite(pagesUrl: string) {
+  if (!verifiedPagesMarkdown(pagesUrl, "en")) return null;
   const url = new URL(pagesUrl);
-  if (url.hostname.toLowerCase() !== `${login.toLowerCase()}.github.io`)
-    return null;
+  const login = githubAccount(
+    url.hostname.toLowerCase().slice(0, -".github.io".length),
+  );
   const parts = url.pathname.split("/").filter(Boolean);
-  if (parts.length > 1) return null;
-  const repository = parts[0] ?? `${login}.github.io`;
-  return `https://github.com/${login}/${repository}`;
+  if (!login || parts.length > 1) return null;
+  return { login, repository: parts[0] ?? `${login}.github.io`, url: pagesUrl };
+}
+
+/** The picture guide reads the site from the fragment, which is never sent. */
+export function shareGuideHref(pagesUrl: string) {
+  return `/admin/share-guide#${encodeURIComponent(pagesUrl)}`;
 }

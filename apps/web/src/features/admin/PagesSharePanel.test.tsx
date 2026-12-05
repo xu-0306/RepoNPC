@@ -24,40 +24,37 @@ describe("PagesSharePanel", () => {
     unconfiguredState,
     { ...configuredState, verified: false },
     configuredState,
-  ])(
-    "shows one current publishing step with known state %j",
-    (observedState) => {
-      const html = renderToStaticMarkup(
+  ])("shows the three site actions with known state %j", (observedState) => {
+    const html = renderToStaticMarkup(
+      <PagesSharePanel
+        locale="en"
+        account="fixture"
+        request={vi.fn()}
+        observedState={observedState}
+        onStateChange={vi.fn()}
+        onOperationPendingChange={vi.fn()}
+        npcPrepared
+      />,
+    );
+    expectAdminChrome((chromeLocale) =>
+      renderToStaticMarkup(
         <PagesSharePanel
-          locale="en"
+          locale={chromeLocale}
           account="fixture"
           request={vi.fn()}
           observedState={observedState}
           onStateChange={vi.fn()}
           onOperationPendingChange={vi.fn()}
+          npcPrepared
         />,
-      );
-      expectAdminChrome((chromeLocale) =>
-        renderToStaticMarkup(
-          <PagesSharePanel
-            locale={chromeLocale}
-            account="fixture"
-            request={vi.fn()}
-            observedState={observedState}
-            onStateChange={vi.fn()}
-            onOperationPendingChange={vi.fn()}
-          />,
-        ),
-      );
-      expect(html.match(/aria-current="step"/g)).toHaveLength(1);
-      expect(html.match(/<div hidden="">/g)).toHaveLength(3);
-      expect(html).toContain("1. Create website");
-      expect(html).toContain("2. Upload");
-      expect(html).toContain("3. Enable Pages");
-      expect(html).toContain("4. Verify");
-    },
-  );
-  it("has one create link and two explained disabled steps before a repository is known", () => {
+      ),
+    );
+    expect(html).not.toContain('aria-current="step"');
+    expect(html).toContain("See the picture guide");
+    expect(html).toContain("Download website ZIP file");
+    expect(html).toContain("Check Pages site");
+  });
+  it("before a site is known, guesses nothing and disables guide and download", () => {
     const html = renderToStaticMarkup(
       <PagesSharePanel
         locale="en"
@@ -65,16 +62,64 @@ describe("PagesSharePanel", () => {
         observedState={unconfiguredState}
         onStateChange={vi.fn()}
         onOperationPendingChange={vi.fn()}
+        npcPrepared
       />,
     );
-    expect(html.match(/href="https:\/\/github.com\/new"/g)).toHaveLength(1);
-    expect(
-      html.match(/disabled=""[^>]*aria-describedby="pages-create-first"/g),
-    ).toHaveLength(2);
-    expect(html).toContain("Create a website repository first");
-    expect(html).not.toContain('/settings/pages"');
-    expect(html).not.toContain('/upload"');
+    expect(html).not.toContain('href="https://github.com');
+    expect(html).not.toContain("/admin/share-guide");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>See the picture guide</);
+    expect(html).toMatch(
+      /<button[^>]*aria-describedby="pages-share-blocked"[^>]*disabled=""[^>]*>Download website ZIP file</,
+    );
+    expect(html).toContain("Select Save first.");
   });
+
+  // The export is built from the applied NPC; without one the browser only
+  // reported a failed download.
+  it.each([unconfiguredState, configuredState])(
+    "offers no download or check until the NPC is prepared, and says why: %j",
+    (observedState) => {
+      const html = renderToStaticMarkup(
+        <PagesSharePanel
+          locale="en"
+          request={vi.fn()}
+          observedState={observedState}
+          onStateChange={vi.fn()}
+          onOperationPendingChange={vi.fn()}
+          npcPrepared={false}
+        />,
+      );
+      expect(html).not.toContain("/api/admin/sharing/export");
+      for (const label of ["Download website ZIP file", "Check Pages site"])
+        expect(html).toMatch(
+          new RegExp(`<button[^>]*disabled=""[^>]*>${label}<`),
+        );
+      expect(html).toContain(
+        "First select Prepare and apply NPC in section 1.",
+      );
+      expect(html).toContain('href="#local-publication-heading"');
+    },
+  );
+
+  it("fills the account's website URL, still unsaved, when none is saved", () => {
+    const html = renderToStaticMarkup(
+      <PagesSharePanel
+        locale="en"
+        account="Fixture"
+        request={vi.fn()}
+        observedState={unconfiguredState}
+        onStateChange={vi.fn()}
+        onOperationPendingChange={vi.fn()}
+        npcPrepared
+      />,
+    );
+    expect(html).toContain('value="https://fixture.github.io/"');
+    const save = html.match(/<button\b[^>]*>Save<\/button>/)?.[0];
+    expect(save).toBeDefined();
+    expect(save).not.toContain("disabled");
+    expect(html).not.toContain("/api/admin/sharing/export");
+  });
+
   it.each(["zh-TW", "en"] as const)(
     "%s allows Pages editing and keeps the empty URL save guard",
     (locale) => {
@@ -89,6 +134,7 @@ describe("PagesSharePanel", () => {
             observedState={observedState}
             onStateChange={vi.fn()}
             onOperationPendingChange={vi.fn()}
+            npcPrepared
           />,
         );
         const input = markup.match(
@@ -121,6 +167,7 @@ describe("PagesSharePanel", () => {
         observedState: unconfiguredState,
         onStateChange: vi.fn(),
         onOperationPendingChange: vi.fn(),
+        npcPrepared: true,
       };
       const defaultMarkup = renderToStaticMarkup(
         <PagesSharePanel {...props} />,
@@ -153,14 +200,15 @@ describe("PagesSharePanel", () => {
         observedState={configuredState}
         onStateChange={vi.fn()}
         onOperationPendingChange={vi.fn()}
+        npcPrepared
       />,
     );
 
     expect(markup).toContain(
-      '<a class="px-button px-button--primary" data-testid="pages-site-download" download="reponpc-site.zip" href="/api/admin/sharing/export">Download website ZIP file</a>',
+      '<a class="px-button px-button--secondary" data-testid="pages-site-download" download="reponpc-site.zip" href="/api/admin/sharing/export">Download website ZIP file</a>',
     );
-    expect(markup).toMatch(
-      /class="px-button px-button--secondary"[^>]*>Uploaded, next step</,
+    expect(markup).toContain(
+      'class="px-button px-button--primary" data-testid="pages-share-guide-link" href="/admin/share-guide#https%3A%2F%2Ffixture.github.io%2Fproject%2F" rel="noopener noreferrer" target="_blank"',
     );
     expect(markup).not.toMatch(/試用|trial|正式模式|production mode/i);
     expect(markup).not.toContain("pages-share-local-note");
@@ -179,6 +227,7 @@ describe("PagesSharePanel", () => {
           observedState={configuredState}
           onStateChange={vi.fn()}
           onOperationPendingChange={vi.fn()}
+          npcPrepared
         />,
       );
 
@@ -190,8 +239,6 @@ describe("PagesSharePanel", () => {
         /<a\b(?=[^>]*href="\/api\/admin\/sharing\/export")(?=[^>]*download="reponpc-site\.zip")[^>]*>/,
       );
       expect(markup).toContain(`value="${configuredState.pages_url}"`);
-      expect(markup).toContain("export-manifest.json");
-      expect(markup).not.toContain("reponpc-manifest.json");
       expect(markup).not.toContain("createObjectURL");
       expect(request).not.toHaveBeenCalled();
     },
@@ -216,61 +263,10 @@ describe("PagesSharePanel", () => {
         }}
         onStateChange={vi.fn()}
         onOperationPendingChange={vi.fn()}
+        npcPrepared
       />,
     );
 
     expect(markup).not.toContain('href="/api/admin/sharing/export"');
   });
 });
-
-it.each(["zh-TW", "en"] as const)(
-  "links to the website repository controls in %s",
-  (locale) => {
-    for (const [account, pagesUrl, repository] of [
-      [
-        "fixture",
-        "https://fixture.github.io/project/",
-        "https://github.com/fixture/project",
-      ],
-      [
-        "another-owner",
-        "https://another-owner.github.io/",
-        "https://github.com/another-owner/another-owner.github.io",
-      ],
-      ["", "https://fixture.github.io/project/", null],
-      ["fixture", "https://other.github.io/project/", null],
-    ] as const) {
-      const markup = renderToStaticMarkup(
-        <PagesSharePanel
-          locale={locale}
-          account={account}
-          observedState={{ ...configuredState, pages_url: pagesUrl }}
-          request={async <T,>() => null as T}
-          onStateChange={vi.fn()}
-          onOperationPendingChange={vi.fn()}
-        />,
-      );
-      const links = markup.match(/<a[^>]*target="_blank"[^>]*>/g) ?? [];
-      expect(links).toHaveLength(repository ? 3 : 1);
-      if (!repository) {
-        expect(
-          markup.match(/aria-describedby="pages-create-first"/g),
-        ).toHaveLength(2);
-        expect(markup).not.toContain(
-          'href="https://github.com/new" target="_blank" rel="noopener noreferrer">Open GitHub Pages settings',
-        );
-      }
-      for (const [index, suffix] of [
-        "",
-        "/upload",
-        "/settings/pages",
-      ].entries()) {
-        if (index && !repository) continue;
-        expect(links[index]).toContain(
-          `href="${index && repository ? repository + suffix : "https://github.com/new"}"`,
-        );
-        expect(links[index]).toContain('rel="noopener noreferrer"');
-      }
-    }
-  },
-);
