@@ -11,8 +11,8 @@ RepoNPC 是自託管的 GitHub 作品集。你選擇公開專案、確認自己�
 
 | 你現在的情況 | 從這裡開始 | 可以完成什麼 |
 | --- | --- | --- |
-| 還沒有模型，想先整理作品 | 開啟管理頁 →「先手動建立作品集」 | 選專案、撰寫雙語貢獻、預覽、儲存本機草稿、下載設定備份 |
-| 已有 Ollama 或相容 API 服務，想讓 AI 協助 | 「設定 AI 並開始」 | 新增並測試兩種模型、確認選用，再選專案與分析 |
+| 還沒有模型，想先整理作品 | 開啟管理頁 →「先不用 AI，自己寫草稿」 | 選專案、撰寫多語言貢獻、預覽、儲存本機草稿、下載設定備份（要把名片放上網站時仍需模型） |
+| 已有 Ollama 或相容 API 服務，想讓 AI 協助 | 「製作 GitHub 名片」 | 新增並測試兩種模型、確認選用，再選專案與分析 |
 | 內容已完成，想試聊或分享 | 「預覽與分享」 | 準備 NPC → 本機試聊 → 訪客連線 → Pages 上傳與核對 → GitHub 卡片 |
 
 **手動建立內容不需要模型。準備 NPC、AI 分析與實際聊天需要已測試並選用的回答模型及資料查找模型。** 目前推薦回答模型清單為空；你需要自行準備回答模型服務。裝置容量檢查不會安裝模型，也不代表模型品質已通過驗證。資料查找可明確選擇下載內建 bge-m3（約 2.29 GB，CPU 執行），或設定自己的服務。
@@ -43,7 +43,7 @@ Linux／自行管理 HTTPS 的部署與備份操作，請讀 [操作手冊](docs
 2. **本機預覽：**進入「預覽與分享」，預覽作品集與卡片、儲存草稿。角色可使用內建素材；自訂角色與外觀都是選填。
 3. **準備並試聊：**兩種模型都已測試且選用後，按「準備 NPC 並套用」。缺少模型時按「前往設定模型」，草稿會保留；完成後返回準備。成功後開啟目前版本試聊。
 4. **上傳網站：**填 Pages 完整網址（例如 `https://account.github.io/project/`），下載、解壓縮靜態網站，依 [雙語分享指南](docs/PAGES_SHARING_GUIDE.md)手動上傳。發布後返回「核對已上傳網站」。不需要 Funnel：沒有即時聊天時，訪客看到的是常見問答與「休息中」訊息。
-5. **下載 README.md：**核對完整 README 內容預覽，再下載包含已確認公開介紹、作品、NPC 名片與對話連結的檔案。README.md 必須放在「與 GitHub 帳號同名的公開 repository」根目錄，才能顯示在個人首頁。卡片使用已核對 Pages 的公開圖片，不必另上傳；已有 README 時先保留原文，也可用原有圖片上傳與複製區塊追加名片。再從 GitHub 點開網站確認。外觀、涵蓋檢查及 FAQ 可在選填區調整。
+5. **放到 GitHub 個人頁：**核對 Pages 後，直接選擇「已經有個人頁 README」（按「複製名片」貼入既有 README，保留原文，名片直接使用已核對 Pages 的公開圖片，不必另上傳）或「還沒有個人頁 README」（先預覽再「下載 README.md」，上傳到「與 GitHub 帳號同名的公開 repository」根目錄）。再從 GitHub 點名片確認網站能正常開啟。外觀、涵蓋檢查及 FAQ 可在選填區調整。
 6. **（選填）開啟即時聊天：**先在這台電腦安裝並登入 Tailscale，並依官方說明開啟 HTTPS 憑證與 Funnel（只需一次）。之後在「即時聊天」區按「開啟即時聊天」，RepoNPC 會自動完成 Funnel 設定並啟動訪客連線，不必填網址或輸入指令；每個狀態都會顯示下一步該做什麼。再重新下載網站、重新上傳並再核對一次，頁面才會連到即時聊天。管理頁及模型服務保持私人連線。若你有自己的網域，也可在同一區改選 Cloudflare Tunnel：RepoNPC 會顯示設定步驟，並讓每位訪客各有每日上限，但不會保管任何 Cloudflare 密鑰。
 
 沒有自己的網域也可改選 **Cloudflare Workers**：使用免費 Cloudflare 帳號和 Node.js，照畫面建立連線並部署一次，取得免費的 `workers.dev` 網址。Workers VPC 目前是公開測試版，測試期間免費的條件可能改變。RepoNPC 不會登入 Cloudflare、保存其權杖或代你啟動工具。請讓 Worker 成為此訪客連接埠唯一的公開入口；停止本機聊天不會刪除 Worker。
@@ -70,9 +70,9 @@ Set-Location RepoNPC
 
 The launcher prepares dependencies and the frontend, then opens local administration. No model, GitHub token, account or password is needed to enter; existing `.env` settings are preserved. Refresh resumes a valid session; reopen RepoNPC after it expires. Pages sharing and the README with a public card (steps 4–5 above) work with the default launcher: no mode switch, no `.env` edit and no Tailscale. Live chat (step 6, optional) needs Tailscale Funnel; follow [Windows local sharing](docs/OPERATIONS.md#windows-local-sharing). `.env.example` is for Linux and Docker; Windows users do not need to copy it. The password-based `production` mode remains available by manual setting: see [Windows production mode](docs/OPERATIONS.md#windows-production-mode).
 
-Open RepoNPC and choose **Build manually first** to write, preview, save and back up content without a model. For AI analysis or live chat, bring your own Ollama or compatible API service, test both the answer and content finder models, then confirm the selection. The verified answer-model catalog is currently empty; the optional built-in bge-m3 content finder requires an explicit download.
+Open RepoNPC and choose **Draft without AI first** to write, preview, save and back up content without a model. For AI analysis, preparing the website/NPC, or live chat, bring your own Ollama or compatible API service, test both the answer and content finder models, then confirm the selection. The verified answer-model catalog is currently empty; the optional built-in bge-m3 content finder requires an explicit download.
 
-In **Preview & share**, prepare and try locally, enter one Pages URL, download and manually upload the Pages site, verify it, then preview and **Download README.md**. Live chat is the last, optional step. The complete file uses the verified site's public card image. Upload README.md to the root of a public repository with the same name as your GitHub account to display it on your profile. Preserve existing README text or append the copied card block with the manual image-upload path. Enter the full Pages URL, including any project path; RepoNPC takes the domain from it. Follow the [bilingual sharing guide](docs/PAGES_SHARING_GUIDE.md). This is an evaluation candidate, not an accepted v1 release; no public connection or GitHub upload happens automatically.
+In **Preview & share**, prepare and try locally, enter one Pages URL, download and manually upload the Pages site, verify it, then either **Copy card** into an existing profile README (using the verified site's hosted card image with no separate image upload) or preview and **Download README.md** to upload to the root of a public repository with the same name as your GitHub account. Live chat is the last, optional step. Preserve existing README text when updating your profile; the manual image-upload path remains available under the optional disclosure. Enter the full Pages URL, including any project path; RepoNPC takes the domain from it. Follow the [bilingual sharing guide](docs/PAGES_SHARING_GUIDE.md). This is an evaluation candidate, not an accepted v1 release; no public connection or GitHub upload happens automatically.
 
 To move public content to production, download `reponpc.yml`, keep custom character PNGs, paste and validate the YAML in the production admin's advanced editor, then upload/apply the PNGs in Character & animation. Set up model connections and keys again on the new host. Maintenance restore is for the same version and original data directory only; see [backup instructions](docs/OPERATIONS.md#11-backup-and-recovery) for full-data moves.
 
@@ -297,7 +297,7 @@ pnpm run web:check
 
 ## 新手模型設定修復（2026-09-12）
 
-模型設定的操作順序為「新增服務 → 新增模型 → 測試模型 → 確認並前往選擇專案」。已有服務可直接新增模型；資料查找模型的維度留空即可，測試成功時才自動取得。測試不會自動啟用公開網站。失敗卡片顯示 HTTP 狀態或明確的逾時／連線說明，並保留設定供編輯或重試。
+第 1 步「準備 AI」改為兩項清單（ADR-128）：第 1 項選回答與分析 AI（本機 Ollama 一鍵「連接 Ollama，列出我的模型」→ 選模型並測試，或雲端 API key「儲存並測試」，或先手動寫草稿）；第 2 項勾選同意後「下載並測試」專案內容查找模型；兩項完成後按底部的「使用這兩項，去選專案」。既有進階管理（管理／刪除服務、vLLM、外部資料查找服務、GPU／CPU 切換與裝置建議）保留在各列「進階」折疊區；維護模式仍維持「新增服務 → 新增模型 → 測試模型」。資料查找模型的維度留空即可，測試成功時才自動取得。測試不會自動啟用公開網站。失敗卡片顯示 HTTP 狀態或明確的逾時／連線說明，並保留設定供編輯或重試。
 
 Repository AI 分析會同時使用兩個已選角色：Embedding 模型負責將來源與問題轉成向量並找出證據，Chat 模型再根據證據產生雙語分析。空白 include 會套用目錄、manifest 與常見程式碼副檔名的預設規則，因此只有根目錄檔案的平坦 repository 也能進入分析；秘密、二進位、產物與大小限制仍會先行排除。
 

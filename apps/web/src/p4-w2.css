@@ -1,11 +1,6 @@
 /* Set F guided contribution, character card, review and draft interiors. */
 .guided-onboarding:has(.px-info[open])
-  :is(
-    .p4-w1-confirm,
-    .guided-analysis__actions,
-    .p4-w2__confirm,
-    .model-setup-workspace__confirm
-  ),
+  :is(.p4-w1-confirm, .guided-analysis__actions, .p4-w2__confirm),
 .scene-appearance:has(.px-info[open]) .scene-appearance__actions {
   position: static;
 }

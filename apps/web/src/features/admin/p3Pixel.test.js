@@ -71,27 +71,30 @@ it("keeps the P3 rules token-only, light-only, responsive and free of retired se
   );
   expect(rules).toContain("max-width: 760px");
   expect(rules).toContain("min-width: 1024px");
-  expect(rules.match(/position: sticky/g)).toHaveLength(2);
+  expect(rules.match(/position: sticky/g)).toHaveLength(1);
   for (const old of [
     ".admin-workspace__guide",
     ".admin-workspace__speech",
     ".admin-workspace__npc",
     ".admin-workspace__mode-switch",
     ".model-role-switch",
+    ".model-setup-workspace",
+    ".model-role-setup",
     ".character-converter__result",
     ".character-converter__steps",
   ])
     expect(css).not.toContain(old);
 });
 
-it("lets the equipment and converter content scroll with the page around sticky bottom actions", () => {
+it("lets checklist and converter content scroll freely, with only the converter action bar sticky", () => {
   const css = readFileSync(
     new URL("../../styles.css", import.meta.url),
     "utf8",
   );
   for (const selector of [
-    "model-setup-workspace__slots",
-    "model-setup-workspace__equipment",
+    "model-checklist",
+    "model-checklist__row",
+    "model-checklist__confirm",
     "character-converter__editor",
     "character-converter__workbench",
   ]) {
@@ -104,25 +107,19 @@ it("lets the equipment and converter content scroll with the page around sticky 
         /(?:overflow(?:-y)?\s*:\s*(?:auto|scroll)|(?:^|;)\s*(?:max-)?height\s*:)/,
       );
   }
-  for (const selector of [
-    "model-setup-workspace__confirm",
-    "character-converter__confirm",
-  ]) {
-    const blocks = [
-      ...css.matchAll(new RegExp(`\\.${selector}\\s*\\{([^}]+)\\}`, "g")),
-    ];
-    expect(blocks[0][1]).toContain("position: sticky");
-    expect(blocks[0][1]).toContain("bottom: 0");
-    for (const [, declarations] of blocks)
-      expect(declarations).not.toMatch(/position\s*:\s*static/);
-  }
-  // The dock is the last child of a flex column, so it needs no reserved space.
-  expect(css).toMatch(
-    /\.model-setup-workspace\s*\{[^}]*container: model-equipment \/ inline-size;[^}]*display: flex;[^}]*flex-direction: column/s,
-  );
-  expect(css).not.toMatch(
-    /\.model-setup-workspace__slots\s*\{[^}]*padding-bottom/s,
-  );
+  const checklistConfirm = [
+    ...css.matchAll(/\.model-checklist__confirm\s*\{([^}]+)\}/g),
+  ];
+  expect(checklistConfirm.length).toBeGreaterThan(0);
+  for (const [, declarations] of checklistConfirm)
+    expect(declarations).not.toMatch(/position\s*:\s*(?:sticky|fixed)/);
+  const converterConfirm = [
+    ...css.matchAll(/\.character-converter__confirm\s*\{([^}]+)\}/g),
+  ];
+  expect(converterConfirm[0][1]).toContain("position: sticky");
+  expect(converterConfirm[0][1]).toContain("bottom: 0");
+  for (const [, declarations] of converterConfirm)
+    expect(declarations).not.toMatch(/position\s*:\s*static/);
   expect(css).toMatch(
     /:has\(> \.character-converter__confirm\)[^{]*\{[^}]*padding-bottom: var\(--character-confirm-height, 84px\)/s,
   );
@@ -167,52 +164,30 @@ it("composes a compact phone header and two-row navigation without squeezing des
   expect(phone).toMatch(
     /\.character-converter__confirm\s*\{[^}]*grid-template-columns: repeat\(2,/s,
   );
-  // The dock follows its container, never the viewport.
-  expect(phone).not.toContain(
-    ".model-setup-workspace__confirm .model-selection",
-  );
-  expect(css).toMatch(
-    /@container model-equipment \(max-width: 639px\)\s*\{[^@]*\.model-setup-workspace__confirm \.model-selection\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/s,
+  expect(phone).toMatch(
+    /\.model-checklist__confirm > button\s*\{\s*width: 100%/s,
   );
 });
 
-it("stacks the pinned selections and wraps confirmation feedback by container width", () => {
+it("keeps the step-1 checklist responsive, wrapping long names and errors without clipping", () => {
   const css = readFileSync(
     new URL("../../styles.css", import.meta.url),
     "utf8",
   );
-  const container = (query) => {
-    const at = css.indexOf(`@container model-equipment (${query})`);
-    expect(at).toBeGreaterThan(-1);
-    return css.slice(at, css.indexOf("\n}\n", at));
-  };
-  const medium = container("max-width: 639px");
-  expect(medium).toMatch(
-    /\.model-selection\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/s,
+  expect(css).toMatch(
+    /\.model-checklist__choices\s*\{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(min\(170px, 100%\), 1fr\)\)/s,
   );
-  expect(medium).toMatch(
-    /\.model-selection button\s*\{[^}]*grid-column: 1 \/ -1;[^}]*grid-row: 2/s,
+  expect(css).toMatch(
+    /\.model-checklist__probe-error\s*\{[^}]*overflow-wrap: anywhere;[^}]*white-space: pre-wrap/s,
   );
-  expect(medium).toMatch(
-    /\.model-selection > p,\s*\.model-setup-workspace__confirm \.model-selection__info\s*\{[^}]*grid-row: 3/s,
+  const checklistBlock = css.slice(
+    css.indexOf(".model-checklist {"),
+    css.indexOf(".admin-workspace .px-info[open] {"),
   );
-  const narrow = container("max-width: 419px");
-  expect(narrow).toMatch(
-    /\.model-selection\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\)/s,
+  expect(checklistBlock).not.toMatch(
+    /ellipsis|line-clamp|overflow:\s*hidden|white-space:\s*nowrap|position:\s*(?:sticky|fixed)/,
   );
-  expect(narrow).toMatch(/label \+ label\s*\{[^}]*grid-row: 2/s);
-  expect(narrow).toMatch(/\.model-selection button\s*\{[^}]*grid-row: 3/s);
-  expect(narrow).toMatch(
-    /\.model-selection > p,\s*\.model-setup-workspace__confirm \.model-selection__info\s*\{[^}]*grid-row: 4/s,
-  );
-  const confirmation = css.slice(
-    css.indexOf(".model-setup-workspace__confirm {"),
-    css.indexOf(".model-setup-workspace__guidance {"),
-  );
-  expect(confirmation).not.toMatch(
-    /ellipsis|line-clamp|overflow:\s*hidden|white-space:\s*nowrap/,
-  );
-  expect(confirmation).toContain("overflow-wrap: anywhere");
+  expect(checklistBlock).toContain("overflow-wrap: anywhere");
 });
 
 it("uses pixel base rules without legacy tokens or a model-step remap", () => {
@@ -230,7 +205,7 @@ it("uses pixel base rules without legacy tokens or a model-step remap", () => {
     /(?:^|\n)button:hover:not\(:disabled\)\s*\{\s*box-shadow: 4px 4px 0 var\(--px-shadow\);\s*\}/s,
   );
   expect(css).not.toMatch(/--(?:ui|admin)-(?!progress\b)[a-z-]+/);
-  expect(css).not.toMatch(/\.model-setup-workspace\s*\{[^}]*--/s);
+  expect(css).not.toMatch(/\.model-checklist\s*\{[^}]*--/s);
 });
 
 it("keeps phone utility and progress names readable to assistive technology without wrapping chrome", () => {

@@ -1142,9 +1142,9 @@ Version 0.2.5 extends AC-055/056/057/060 with ADR-032's connection-rebinding cor
 
 **Maps to:** FR-028, FR-054, FR-055, NFR-009 (ADR-079)
 
-- **Given** the admin profile step and the later steps in both admin locales, at desktop and phone widths,
-- **When** the owner opens Site languages, selects, orders, picks a default, removes a language that holds text, fills and confirms,
-- **Then** there is one checkbox per registry language labelled by its endonym; at least one stays selected and the default is always selected; move up and move down change the column and review order; removing a language that holds text asks the existing confirm dialog and drops that text only after yes; the profile, contribution, claim editor, FAQ and review steps show exactly the set; model output is requested only for languages that cannot be derived; confirmation requires every value in every selected language; every control has a label and keyboard access.
+- **Given** the admin project-selection and profile steps and the later steps in both admin locales, at desktop and phone widths (amended by ADR-129 / AC-205),
+- **When** the owner uses Site languages (the closed line naming the current languages, above the list in project selection and in the profile step), selects, orders, picks a default, adds or removes a language, fills and confirms,
+- **Then** there is one checkbox per registry language labelled by its endonym; at least one stays selected and the default is always selected; move up and move down change the column and review order; adding or removing a language while a contribution is confirmed asks through the existing confirm dialog (and removing a language that holds text keeps its destructive warning and drops that text only after yes, never two dialogs); the profile, contribution, claim editor, FAQ and review steps show exactly the set; model output is requested only for languages that cannot be derived; confirmation requires every value in every selected language; every control has a label and keyboard access.
 - **Verification:** component tests in both admin locales, a fake provider that records the requested languages, layout measurements at 1280 and 375 px, and keyboard tests.
 
 ### AC-094 - The visitor sees only the site's languages
@@ -2401,3 +2401,34 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **And** See the picture guide opens six steps whose GitHub links use only the account and repository named by that URL, with controls that open all and close all steps
 - **And** an unusable guide address shows an instruction and no link, and the guide never appears in the exported visitor site.
 - **Verification:** `PagesSharePanel.test.tsx`, `PagesSharePanel.actions.test.tsx`, `ShareGuidePage.test.tsx`, `sharing.test.ts`, and a real-browser check at desktop and 375 px.
+
+### AC-204 - Step 1 "Prepare AI" completes as a two-item checklist
+
+**Maps to:** FR-038, FR-039, FR-040, FR-041, FR-049, NFR-009, ADR-128.
+
+- **Given** a first visit with Ollama running and the local content-finder model not yet downloaded, plus returning visits, cloud API key setups, failed/empty listings, cancelled downloads, and multiple ready models
+- **When** the owner opens step 1 ("準備 AI / Prepare AI") and completes both rows
+- **Then**:
+  1. First visit with Ollama running and search model not downloaded takes 7 clicks: pick Ollama, Connect to Ollama and list my models, pick a model, Use this model and test, tick consent, Download and test, Use these two and choose projects.
+  2. Opening the page sends no request to any AI service, starts no download, and preselects nothing the owner did not choose or confirm earlier.
+  3. Both rows show one-line status when collapsed (including download percentage); only one row is expanded at a time (the first unfinished row opens by default); either row can be opened at any time without losing typed text or stopping a download.
+  4. A finished row shows `✓`, what it is for, the model name, and a Change control.
+  5. Every capability of the previous step-1 screen (managed/host-managed service edit/delete, vLLM, external content-finder services, GPU/CPU device choice and GPU install, model guidance) stays reachable under one Advanced disclosure per row, while Maintenance mode is unchanged.
+  6. The step works by keyboard, announces status changes, has no horizontal scroll and no pinned bar covering content at 375 px, and places the confirm button as a normal block at the end of the step.
+  7. The wording "內建搜尋 / built-in search" is absent; download size, license, and source come from server metadata; download+test auto-probes once only after a download started or resumed on this screen (never after a page reload); cloud keys clear on submit, choice switch, and leave; saved services are kept on failure and retries never create duplicate profiles.
+- **Verification:** `ModelSetupWorkspace.test.tsx`, `ModelSetupWorkspace.interactions.test.tsx`, `P3OwnerInteractions.test.tsx`, `p3Pixel.test.js`, `analysisQualityRequests.test.tsx`, and a real-browser check at 1280 px and 375 px.
+
+### AC-205 - Site languages at project selection, verified hosted card snippet, and honest welcome copy
+
+**Maps to:** FR-022, FR-024, FR-028, FR-055, NFR-009, ADR-129.
+
+- **Given** the guided onboarding workflow (welcome, project selection, and profile steps), the Local Publishing GitHub profile section (before and after Pages verification), and the picture guide page in supported admin and content locales
+- **When** the owner starts setup, picks projects and site languages, optionally changes languages after confirming contributions, and copies or downloads the profile card after Pages verification
+- **Then**:
+  1. The project-selection step shows one closed line above the repository list that names the current site languages and opens `SiteLanguages`, visible without scrolling past the list, with the same disabled rule (`state.selectionConfirmed || busy`) and a short hint to tick only languages the owner can check and fill in; `SET_LOCALES` is accepted in `repositories` and `profile` and rejected elsewhere.
+  2. The profile step keeps the same `SiteLanguages` component inside a closed disclosure whose summary lists the current site languages by endonym.
+  3. Adding or removing a language while any contribution is confirmed asks first via `useConfirmDialog` (adding states no text is lost; removing a language holding text keeps its destructive warning; one dialog at a time; cancel keeps state unchanged). Adding/removing an empty language with no confirmed contribution and reordering or changing the default ask nothing.
+  4. `verifiedPagesMarkdown` emits `[![<browse-alt>](<{pages_url}card-light-{contentLocale}.gif>)](<{pages_url}>)` using the content language (not the admin chrome language) and retains every URL rejection rule.
+  5. Before Pages verification passes, neither the snippet nor `README.md` download is available. After verification passes, both choices (existing profile README with snippet, Copy card / 複製名片, and profile repository link; no profile README yet with Download README.md, a link that creates the matching repository, and upload link) appear directly without opening a disclosure, while the manual image-upload section is labeled optional and has no duplicate copy box.
+  6. Welcome copy, buttons (`製作 GitHub 名片` / `Make my GitHub card`, `先不用 AI，自己寫草稿` / `Draft without AI first`), post-copy guidance, and picture guide step 6 accurately describe the portfolio and approved Q&A without promising live chat by default.
+- **Verification:** `siteLanguages.test.tsx`, `GuidedOnboardingView.test.tsx`, `sharing.test.ts`, `GitHubShareGuide.test.tsx`, `ShareGuidePage.test.tsx`, `adminChromeViews.test.tsx`, and real-browser screenshots at 1280 px and 375 px (verified-Pages UI verified by unit/component tests because no real GitHub upload is performed).

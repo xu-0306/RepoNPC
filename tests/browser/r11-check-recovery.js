@@ -21,12 +21,12 @@ export async function checkR11Recovery(tab) {
     waitFor(async () => (await snapshot()).includes(text), name);
 
   await waitFor(
-    async () => (await button("設定 AI 並開始").count()) === 1,
+    async () => (await button("製作 GitHub 名片").count()) === 1,
     "intro",
   );
-  await button("設定 AI 並開始").click();
-  await waitForText("確認並前往選擇專案", "model setup");
-  await button("確認並前往選擇專案").click();
+  await button("製作 GitHub 名片").click();
+  await waitForText("使用這兩項，去選專案", "model setup");
+  await button("使用這兩項，去選專案").click();
 
   const account = tab.playwright.getByRole("textbox", {
     name: "GitHub 使用者名稱或個人檔案 URL",

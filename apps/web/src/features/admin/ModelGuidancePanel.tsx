@@ -74,7 +74,7 @@ const COPY = {
     beforeCheck:
       "「檢查這台主機」只讀取容量資訊；若有已驗證的模型項目，才會顯示估算。你仍需自行準備回答模型服務。",
     manual:
-      "還沒有模型服務？可選「先手動建立作品集」，完成內容、預覽、儲存與備份設定。準備 NPC 和實際試聊仍需要已測試並選用的回答模型及資料查找模型。",
+      "還沒有模型服務？可選「先不用 AI，自己寫草稿」，完成內容、預覽、儲存與備份設定。準備 NPC 和實際試聊仍需要已測試並選用的回答模型及資料查找模型。",
     catalog: "可參考的模型項目數",
     suitable: "適合（容量估算）",
     marginal: "勉強可用（餘裕有限）",
@@ -127,7 +127,7 @@ const COPY = {
     beforeCheck:
       "Check this host reads only capacity information. It displays estimates only when verified entries exist. You still need your own answer model service.",
     manual:
-      "No model service yet? Choose the manual portfolio route to write content, preview, save and back up configuration. Preparing the NPC and live chat still require tested, selected answer and content finder models.",
+      "No model service yet? Choose Draft without AI first to write content, preview, save and back up configuration. Preparing the NPC and live chat still require tested, selected answer and content finder models.",
     catalog: "Model entries available for reference",
     suitable: "Suitable (capacity estimate)",
     marginal: "Marginal (limited headroom)",

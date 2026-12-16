@@ -257,10 +257,7 @@ it.each(["zh-TW", "en"] as const)(
     const copies = tree.filter(
       (node) =>
         node.type === "button" &&
-        node.props.children ===
-          (locale === "zh-TW"
-            ? "複製要貼進 README 的文字"
-            : "Copy text for README"),
+        node.props.children === (locale === "zh-TW" ? "複製名片" : "Copy card"),
     );
     expect(copies).toHaveLength(1);
     copies.forEach((button, index) => {
@@ -330,3 +327,82 @@ it.each(["zh-TW", "en"] as const)(
     }
   },
 );
+
+describe("Stage B card snippet and direct README choices", () => {
+  it.each([
+    ["zh-TW", "en", "card-light-en.gif", "See my work", "複製名片"],
+    ["en", "zh-TW", "card-light-zh-TW.gif", "看我的作品", "Copy card"],
+    ["zh-TW", "es", "card-light-es.gif", "Mira mi trabajo", "複製名片"],
+    ["en", "zh-CN", "card-light-zh-CN.gif", "看我的作品", "Copy card"],
+  ] as const)(
+    "builds the card snippet in contentLocale %s/%s and exposes both choices without a disclosure",
+    (locale, contentLocale, imageFile, altText, copyLabel) => {
+      const url = "https://fixture.github.io/project/";
+      const markup = renderToStaticMarkup(
+        <GitHubShareGuide
+          {...props(locale, url)}
+          account=""
+          contentLocale={contentLocale}
+        />,
+      );
+      const beforeAlternative = markup.split(
+        'class="github-share__alternative"',
+      )[0];
+      const alternativePart = markup.split(
+        'class="github-share__alternative"',
+      )[1];
+      const field = beforeAlternative.match(
+        /<textarea[^>]*id="github-share-pages-markdown"[^>]*>([\s\S]*?)<\/textarea>/,
+      )?.[1];
+      expect(field).toBe(
+        `[![${altText}](&lt;${url}${imageFile}&gt;)](&lt;${url}&gt;)`,
+      );
+      expect(beforeAlternative).toContain(copyLabel);
+      expect(beforeAlternative).toContain(
+        locale === "zh-TW"
+          ? "已經有個人頁 README"
+          : "Already have a profile README",
+      );
+      expect(beforeAlternative).toContain(
+        locale === "zh-TW" ? "還沒有個人頁 README" : "No profile README yet",
+      );
+      expect(beforeAlternative).toContain(
+        locale === "zh-TW" ? "下載 README.md" : "Download README.md",
+      );
+      expect(beforeAlternative).toContain(
+        'href="https://github.com/fixture/fixture"',
+      );
+      expect(beforeAlternative).toContain(
+        'href="https://github.com/fixture/fixture/upload"',
+      );
+      // Someone without a profile README usually has no repository yet either.
+      expect(beforeAlternative).toContain(
+        locale === "zh-TW"
+          ? "還沒有同名專案：先建立"
+          : "No matching repository: create it first",
+      );
+      expect(beforeAlternative).not.toMatch(
+        /<details[^>]*>(?:(?!<\/details>)[\s\S])*data-readme-choice=/,
+      );
+      expect(alternativePart).not.toContain("github-share-pages-markdown");
+      expect(markup).not.toMatch(/試問一個問題|Ask a question/i);
+    },
+  );
+
+  it.each(["zh-TW", "en"] as const)(
+    "omits the snippet and copy button until Pages verification passes in %s",
+    (locale) => {
+      const markup = renderToStaticMarkup(
+        <GitHubShareGuide {...props(locale, null)} contentLocale="en" />,
+      );
+      expect(markup).not.toContain('id="github-share-pages-markdown"');
+      expect(markup).not.toMatch(
+        new RegExp(
+          `<button[^>]*>${locale === "zh-TW" ? "複製名片" : "Copy card"}<\\/button>`,
+        ),
+      );
+      expect(markup).not.toContain("card-light-");
+      expect(markup).not.toContain('data-readme-choice="existing"');
+    },
+  );
+});

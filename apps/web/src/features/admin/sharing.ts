@@ -1,6 +1,12 @@
-import { copyFor } from "../../i18n/adminChrome";
 import { type LanguageTag } from "../../i18n/languages";
 export const CARD_FILENAME = "reponpc-card.gif";
+
+const CARD_ALT: Record<LanguageTag, string> = {
+  "zh-TW": "看我的作品",
+  "zh-CN": "看我的作品",
+  en: "See my work",
+  es: "Mira mi trabajo",
+};
 
 export function githubAccount(value: string): string | null {
   let account = value.trim();
@@ -46,10 +52,7 @@ export function previewInputsMatch(
   );
 }
 
-export function verifiedPagesMarkdown(
-  value: string,
-  locale: LanguageTag,
-): string {
+export function verifiedPagesUrl(value: string): string | null {
   try {
     const url = new URL(value);
     const host = url.hostname.toLowerCase();
@@ -72,12 +75,23 @@ export function verifiedPagesMarkdown(
           part === "..",
       )
     ) {
-      return "";
+      return null;
     }
-    return `[![${copyFor(locale, "與我的 RepoNPC 對話", "Chat with my RepoNPC")}](./${CARD_FILENAME})](<${url.href}>)`;
+    return url.href;
   } catch {
-    return "";
+    return null;
   }
+}
+
+export function verifiedPagesMarkdown(
+  value: string,
+  contentLocale: LanguageTag,
+): string {
+  const href = verifiedPagesUrl(value);
+  if (!href) return "";
+  const alt = CARD_ALT[contentLocale];
+  if (!alt) return "";
+  return `[![${alt}](<${href}card-light-${contentLocale}.gif>)](<${href}>)`;
 }
 
 /**
@@ -102,7 +116,7 @@ export function pagesUrlOrigin(
  * Everything comes from the URL itself, so nothing about the owner is guessed.
  */
 export function pagesSite(pagesUrl: string) {
-  if (!verifiedPagesMarkdown(pagesUrl, "en")) return null;
+  if (!verifiedPagesUrl(pagesUrl)) return null;
   const url = new URL(pagesUrl);
   const login = githubAccount(
     url.hostname.toLowerCase().slice(0, -".github.io".length),

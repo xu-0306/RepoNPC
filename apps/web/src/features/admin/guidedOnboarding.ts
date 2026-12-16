@@ -9,7 +9,7 @@ import {
 } from "../../i18n/languages";
 import { resolveLocaleIn } from "../../i18n/initialLocale";
 import { ANALYSIS_LOCALES } from "../../i18n/plan";
-import type { AnalysisSelectionView } from "./AnalysisSelectionPanel";
+import type { AnalysisSelectionView } from "./analysisSelection";
 import type { AdminPreview, AdminValidation } from "./AdminWorkspace";
 import type { TranslateProfile } from "./profileTranslation";
 import type { GuidedFieldError } from "./guidedValidation";
@@ -998,7 +998,9 @@ export function guidedOnboardingReducer(
       }
       return { ...state, step: "profile" };
     case "SET_LOCALES": {
-      requireStep(state, "profile");
+      if (state.step !== "repositories" && state.step !== "profile") {
+        throw new Error("ONBOARDING_ILLEGAL_TRANSITION");
+      }
       const locales = parseSiteLocales(action.locales);
       if (!locales) throw new Error("ONBOARDING_PROFILE_REQUIRED");
       const project = (text: LocalizedText) =>

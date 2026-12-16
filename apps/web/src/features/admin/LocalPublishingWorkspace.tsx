@@ -30,7 +30,7 @@ import type {
   AdminPreview,
   PreviewProfile,
 } from "./AdminWorkspace";
-import type { AnalysisSelectionView } from "./AnalysisSelectionPanel";
+import type { AnalysisSelectionView } from "./analysisSelection";
 import { Base64PngCanvas } from "./Base64PngCanvas";
 import {
   GitHubShareGuide,
@@ -1283,6 +1283,7 @@ export function LocalPublishingWorkspace({
       />
       <GitHubShareGuide
         locale={locale}
+        contentLocale={contentLocale}
         account={account}
         verifiedPagesUrl={verifiedPagesUrl}
         profileStatus={metadata?.profile_status ?? "unchecked"}
@@ -1329,8 +1330,8 @@ export function LocalPublishingWorkspace({
               message: (locale) =>
                 copyFor(
                   locale,
-                  "已複製。開啟 GitHub 個人頁 README 連結。按鉛筆按鈕。貼上文字。預覽後儲存。再點擊個人頁上的卡片，試問一個問題。",
-                  "Copied. Open the GitHub profile README link. Select the pencil button. Paste the text. Preview it. Save it. Select your profile card. Ask a question.",
+                  "已複製。按「開啟 GitHub 個人頁專案」。打開 README.md。按鉛筆按鈕。貼上文字。預覽後儲存。再點擊個人頁上的名片，確認網站能正常開啟。",
+                  "Copied. Select Open GitHub profile repository. Open README.md. Select the pencil button. Paste the text. Preview it. Save it. Select the card on your profile and check that your website opens.",
                 ),
             });
           })

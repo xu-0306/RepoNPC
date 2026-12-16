@@ -370,47 +370,52 @@ try {
       await adminPage.close();
     }
     await page.goto(base + "&view=models");
-    const details = page.locator("#chat-role-panel .model-role-setup__details");
+    const rowToggle = page
+      .locator(".model-checklist__row")
+      .first()
+      .locator(".model-checklist__toggle");
     verify(
-      (await details.getAttribute("open")) === null,
+      (await rowToggle.getAttribute("aria-expanded")) === "false",
       `${locale} tested model collapsed`,
     );
-    await details.locator("summary").press("Enter");
+    await rowToggle.press("Enter");
     await page
       .getByRole("button", { name: "Refresh metadata", exact: true })
       .click();
     verify(
-      (await details.getAttribute("open")) !== null,
+      (await rowToggle.getAttribute("aria-expanded")) === "true",
       `${locale} manual expansion survives metadata`,
     );
     await page
       .getByRole("button", { name: "Set selected", exact: true })
       .click();
     verify(
-      (await details.getAttribute("open")) !== null,
+      (await rowToggle.getAttribute("aria-expanded")) === "true",
       `${locale} tested to selected retains manual expansion`,
     );
-    await details.locator("summary").press("Enter");
+    await rowToggle.press("Enter");
     await page
       .getByRole("button", { name: "Set unconfigured", exact: true })
       .click();
     await page.waitForFunction(
       () =>
-        document.querySelector("#chat-role-panel .model-role-setup__details")
-          .open,
+        document
+          .querySelector(".model-checklist__row .model-checklist__toggle")
+          ?.getAttribute("aria-expanded") === "true",
     );
     verify(
-      (await details.getAttribute("open")) !== null,
+      (await rowToggle.getAttribute("aria-expanded")) === "true",
       `${locale} unconfigured model expanded`,
     );
     await page.getByRole("button", { name: "Set tested", exact: true }).click();
     await page.waitForFunction(
       () =>
-        !document.querySelector("#chat-role-panel .model-role-setup__details")
-          .open,
+        document
+          .querySelector(".model-checklist__row .model-checklist__toggle")
+          ?.getAttribute("aria-expanded") === "false",
     );
     verify(
-      (await details.getAttribute("open")) === null,
+      (await rowToggle.getAttribute("aria-expanded")) === "false",
       `${locale} readiness change resets collapse`,
     );
     await context.close();

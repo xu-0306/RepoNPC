@@ -27,6 +27,8 @@ vi.mock("react", async (importOriginal) => {
   const react = await importOriginal<typeof import("react")>();
   return {
     ...react,
+    useId: () => "fixture-id",
+    useCallback: (fn: unknown) => fn,
     useEffect: (effect: () => unknown) => {
       hooks.effects.push(effect);
     },
@@ -378,30 +380,73 @@ describe("pixel character creation interactions", () => {
   });
 });
 
-describe("equipment disclosure state", () => {
-  it("starts open and preserves a user collapse across status refresh", () => {
-    const tree = ModelSetupWorkspace({
-      locale: "en",
-      selectionView: null,
-      chatConnectionView: null,
-      embeddingConnectionView: null,
-      chatView: null,
-      embeddingView: null,
-    });
-    const tabs = elements(tree).find((node) => "chatFlow" in node.props)!;
-    const slot = render(() =>
-      (tabs.type as (props: unknown) => ReactNode)(tabs.props),
-    ).find((node) => node.props.number === "01")!;
-    hooks.values.length = 0; // the tabs consumed the first hook slots
+describe("checklist row toggle state", () => {
+  it("starts with the first unfinished row open and preserves a user collapse across refresh", () => {
     const view = () =>
-      render(() => (slot.type as (props: unknown) => ReactNode)(slot.props));
-    let details = view().find((node) => node.type === "details")!;
-    expect(details.props.open).toBe(true);
-    (details.props.onToggle as (event: unknown) => void)({
-      currentTarget: { open: false },
-    });
-    details = view().find((node) => node.type === "details")!;
-    expect(details.props.open).toBe(false);
+      render(() =>
+        ModelSetupWorkspace({
+          locale: "en",
+          connections: [],
+          chatProfiles: [],
+          embeddingProfiles: [],
+          analysisSelection: null,
+          analysisSelectionPending: false,
+          analysisSelectionError: "",
+          chatPending: false,
+          chatConnectionPending: false,
+          chatConnectionError: "",
+          chatError: "",
+          embeddingPending: false,
+          embeddingError: "",
+          builtinOverride: {
+            info: null,
+            operation: null,
+            gpuOperation: null,
+            pending: false,
+            error: "",
+            deviceError: "",
+            download: vi.fn(async () => undefined),
+            installGpu: vi.fn(async () => undefined),
+            changeDevice: vi.fn(async () => undefined),
+            cancel: vi.fn(async () => undefined),
+            refresh: vi.fn(async () => undefined),
+          },
+          onSaveConnection: vi.fn(async () => null),
+          onLoadInstalled: vi.fn(async () => ({
+            status: "loaded" as const,
+            models: [],
+          })),
+          onSaveChatProfile: vi.fn(async () => null),
+          onProbeChatProfile: vi.fn(async () => null),
+          onProbeEmbeddingProfile: vi.fn(async () => null),
+          onSelectAnalysis: vi.fn(),
+          onStartManual: vi.fn(),
+          chatConnectionView: null,
+          chatView: null,
+          embeddingConnectionView: null,
+          embeddingView: null,
+        }),
+      );
+    const toggles = () =>
+      view().filter(
+        (node) =>
+          node.type === "button" &&
+          node.props.className === "model-checklist__toggle",
+      );
+    const bodies = () =>
+      view().filter(
+        (node) =>
+          node.type === "div" &&
+          node.props.className === "model-checklist__body",
+      );
+    expect(toggles()[0].props["aria-expanded"]).toBe(true);
+    expect(toggles()[1].props["aria-expanded"]).toBe(false);
+    expect(bodies()[0].props.hidden).toBe(false);
+    expect(bodies()[1].props.hidden).toBe(true);
+    click(toggles()[0]);
+    for (const effect of hooks.effects) effect();
+    expect(toggles()[0].props["aria-expanded"]).toBe(false);
+    expect(bodies()[0].props.hidden).toBe(true);
   });
 });
 

@@ -5,13 +5,14 @@ import "../../p4-w3.css";
 import "./realUseFlow.css";
 import type { ChangeEvent } from "react";
 
-import { githubAccount, verifiedPagesMarkdown } from "./sharing";
+import { githubAccount, pagesSite, verifiedPagesMarkdown } from "./sharing";
 import { sectionRef, sectionTitle } from "./sharingSections";
 import { Base64PngCanvas } from "./Base64PngCanvas";
 import { localPreviewLabel as previewLabel } from "./localPreview";
 
 export type GitHubShareGuideProps = {
   locale: LanguageTag;
+  contentLocale?: LanguageTag;
   account: string;
   verifiedPagesUrl: string | null;
   profileStatus:
@@ -107,11 +108,12 @@ type GuideCopy = {
   uploadSteps: string[];
   protectedBranch: string;
   readmeIntro: string;
-  markdownPreviewHeading: string;
+  existingChoiceHeading: string;
+  existingChoiceBody: string;
+  newChoiceHeading: string;
+  newChoiceBody: string;
   markdownLabel: string;
-  markdownReady: string;
-  markdownMissing: string;
-  copyMarkdown: string;
+  copyCard: string;
   preserveReadmeHeading: string;
   preserveReadmeSteps: string[];
   profileLinkPending: string;
@@ -127,19 +129,19 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
   "zh-TW": {
     title: sectionTitle("profile", "GitHub 個人頁"),
     subtitle:
-      "下載 README.md。開啟下方的 GitHub 個人頁專案連結。上傳下載的 README.md。卡片圖片來自已核對的 Pages 網站。點擊卡片即可開啟對話網站。",
+      "核對 Pages 網站後，可複製名片貼進既有 README，或下載完整 README.md 上傳到同名公開專案。卡片圖片來自已核對的 Pages 網站。點擊名片即可開啟你的作品集網站。",
     downloadReadme: "下載 README.md",
     previewReadme: "預覽 README 內容",
     readmePreviewHelp:
       "這裡顯示 README.md 的文字。用鍵盤捲動可查看介紹、專案和連結。下載時會再次核對內容。",
     readmeContents:
-      "檔案包含公開介紹、專案連結和 NPC 卡片。卡片可開啟對話。內容來自已套用並核對的 Pages 網站。尚未套用的草稿不會加入。",
+      "檔案包含公開介紹、專案連結和 NPC 名片。點擊名片可開啟作品集網站。內容來自已套用並核對的 Pages 網站。尚未套用的草稿不會加入。",
     readmePlacement:
       "在 GitHub 建立與帳號同名的公開專案。將 README.md 上傳到該專案的最外層，即可在個人頁顯示。",
     readmeReady:
       "下載時會再次核對內容和卡片。等候下載完成。再到 GitHub 上傳 README.md。",
     readmeUnavailable:
-      "先上傳 Pages 網站。再按「核對 Pages 網站」。核對成功後，即可下載 README.md、名片或複製卡片文字。",
+      "先上傳 Pages 網站。再按「核對 Pages 網站」。核對成功後，即可複製名片或下載 README.md。",
     readmeStatus: {
       verified: "已核對",
       notSaved: `請先完成${sectionRef("zh-TW", "pages")}。儲存 Pages 網址。下載網站。將網站上傳到 GitHub。按「核對 Pages 網站」。`,
@@ -150,10 +152,10 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
       off: "即時聊天：未開啟。訪客會看到常見問答和「休息中」訊息。",
     },
     existingReadme:
-      "已有 README？先保留原文。可用下方的複製按鈕加入卡片。上傳完整檔案前，先比較內容。RepoNPC 不會自動覆寫 GitHub README。",
+      "已有 README？先保留原文，直接複製上方名片貼入即可。上傳完整檔案前，先比較內容。RepoNPC 不會自動覆寫 GitHub README。",
     stageProfile: "同名 GitHub 專案",
-    stageCard: "上傳卡片",
-    stageReadme: "README",
+    stageCard: "上傳卡片（選填）",
+    stageReadme: "README 說明",
     accountLabel: "GitHub 帳號",
     accountHelp:
       "輸入 GitHub 帳號或個人頁網址。GitHub 專案用來存放檔案。這裡只查公開資料。不會登入帳號或建立專案。",
@@ -164,7 +166,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
       unchecked:
         "尚未檢查同名 GitHub 專案。有 GitHub 帳號後，仍需準備個人頁的 README。",
       ready:
-        "已找到同名公開專案和最外層的 README.md。接著下載卡片。再上傳卡片。",
+        "已找到同名公開專案和最外層的 README.md。可直接用上方的「複製名片」或「下載 README.md」；若想自行保留圖檔，下方也提供選填的上傳卡片步驟。",
       missing:
         "找不到同名公開專案。帳號可能仍存在，也可能有私人專案。已建立專案時，請確認名稱。再確認 Public（公開）設定。尚未建立時，請依下方步驟操作。",
       missing_readme:
@@ -190,7 +192,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
     openProfile: "查看 GitHub 帳號頁",
     verifyPages: `前往${sectionRef("zh-TW", "pages")}上傳並核對 Pages 網站`,
     cardIntro:
-      "下載卡片。開啟下方的 GitHub 卡片上傳頁。上傳卡片到第一步的專案最外層。",
+      "這一步為選填。上方複製的名片已直接使用 Pages 網站上的圖片；只有想自行保留一份圖檔在個人頁專案最外層時，才需要下載並上傳。",
     filenameLabel: "建議上傳檔名（專案最外層）",
     filenameMissing: "尚未提供檔名",
     cardReady: "卡片已準備好，可以下載。",
@@ -206,7 +208,8 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
       unavailable:
         "目前無法檢查圖片。GitHub 可能限制存取，或暫時無法使用。請稍後重試。也可開啟下方的 GitHub 專案連結查看圖片。",
     },
-    imageReadyNote: "圖片已找到。接著將卡片文字加入 GitHub 個人頁介紹。",
+    imageReadyNote:
+      "圖片已找到。你可以直接使用上方的「複製名片」將名片加入 GitHub 個人頁介紹。",
     uploadStepsHeading: "在 GitHub 依序操作",
     uploadSteps: [
       "開啟下方的 GitHub 卡片上傳頁。",
@@ -216,26 +219,27 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
     protectedBranch:
       "GitHub 可能要求審核變更。等候變更加入主要版本後，才算完成上傳。",
     readmeIntro:
-      "複製下方的卡片文字。開啟 GitHub 個人頁 README 連結。按鉛筆按鈕。將文字貼到想顯示卡片的位置。保留原有介紹。",
-    markdownPreviewHeading: "已核對 Pages 網站的 README 文字",
-    markdownLabel: "複製下方這段文字",
-    markdownReady: "要貼進 README.md 的文字已準備好，可以複製。",
-    markdownMissing: `還沒有可複製的內容。請在${sectionRef("zh-TW", "pages")}填入完整 Pages 網址。網址結尾須有 /。核對網站後，卡片文字就會出現。卡片圖片可先下載。`,
-    copyMarkdown: "複製要貼進 README 的文字",
+      "核對 Pages 後，請直接使用上方的「複製名片」或「下載 README.md」。以下保留既有 README 的編輯與檢查提醒。",
+    existingChoiceHeading: "已經有個人頁 README",
+    existingChoiceBody: "複製下方名片貼進既有 README，保留你原本的介紹。",
+    newChoiceHeading: "還沒有個人頁 README",
+    newChoiceBody: "下載完整的 README.md，上傳到與帳號同名的公開專案最外層。",
+    markdownLabel: "要貼進 README 的名片文字",
+    copyCard: "複製名片",
     preserveReadmeHeading: "在 README 保留原文",
     preserveReadmeSteps: [
-      "開啟 GitHub 個人頁 README 連結。按鉛筆按鈕。",
-      "貼入上方複製的內容。保留原有介紹。",
+      "按「開啟 GitHub 個人頁專案」。打開 README.md。按鉛筆按鈕。",
+      "貼入上方複製的名片文字。保留原有介紹。",
       "按 Preview（預覽）。確認圖片和連結。按 Commit changes（儲存變更）。",
     ],
     profileLinkPending: "請先完成第一步。確認同名公開專案和 README.md。",
     testHeading: "從 GitHub 實際查看",
     testInstruction:
-      "儲存後，開啟 GitHub 帳號頁連結。確認卡片出現在個人介紹。點擊卡片。進入對話網站後，試問一個問題。",
+      "儲存後，開啟 GitHub 帳號頁連結。確認名片出現在個人介紹。點擊名片，確認你的作品集網站能正常開啟。",
     testChecks: [
       "圖片可見是第一個檢查。",
       "README 引用正確是第二個檢查。",
-      "確認對話網站能回答問題。電腦和所需模型必須保持運作，訪客才能聊天。",
+      "點擊名片後，確認作品集網站能正常開啟。只有在你另外開啟即時聊天且電腦保持運作時，訪客才能打字聊天。",
     ],
     busy: "正在處理中…",
     linkUnavailable: "填入有效 GitHub 帳號後才會顯示連結。",
@@ -244,19 +248,19 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
   en: {
     title: sectionTitle("profile", "GitHub profile"),
     subtitle:
-      "Download README.md. Open the GitHub profile repository link below. Upload the downloaded README.md. The card image comes from your checked Pages site. Select the card to open your chat website.",
+      "After checking your Pages site, copy the card into an existing README or download the complete README.md for your matching public repository. The card image comes from your checked Pages site. Select the card to open your website.",
     downloadReadme: "Download README.md",
     previewReadme: "Preview README content",
     readmePreviewHelp:
       "This shows the README.md text. Scroll with your keyboard to check the introduction, projects and links. Download checks the content again.",
     readmeContents:
-      "The file includes your public introduction, project links and NPC card. The card opens chat. Content matches your applied and checked Pages site. Unapplied drafts stay out.",
+      "The file includes your public introduction, project links and NPC card. The card opens your website. Content matches your applied and checked Pages site. Unapplied drafts stay out.",
     readmePlacement:
       "Create a public repository with the same name as your GitHub account. Upload README.md outside all folders to show it on your profile.",
     readmeReady:
       "Download checks the content and card again. Wait for the download to finish. Then upload README.md on GitHub.",
     readmeUnavailable:
-      "Upload your Pages site first. Select Check Pages site. After the check succeeds, download README.md, download the card or copy the card text.",
+      "Upload your Pages site first. Select Check Pages site. After the check succeeds, copy the card or download README.md.",
     readmeStatus: {
       verified: "Verified",
       notSaved: `Finish ${sectionRef("en", "pages")} first. Save your Pages URL. Download the site. Upload the site to GitHub. Select Check Pages site.`,
@@ -267,10 +271,10 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
       off: "Live chat: off. Visitors see the FAQ and a resting message.",
     },
     existingReadme:
-      "Already have a README? Keep its text first. Use the copy button below to add the card. Compare content before uploading a complete file. RepoNPC never overwrites your GitHub README automatically.",
+      "Already have a README? Keep its text and paste the copied card above. Compare content before uploading a complete file. RepoNPC never overwrites your GitHub README automatically.",
     stageProfile: "Matching repository",
-    stageCard: "Upload card",
-    stageReadme: "README",
+    stageCard: "Upload card (optional)",
+    stageReadme: "README notes",
     accountLabel: "GitHub account",
     accountHelp:
       "Enter your GitHub username or profile URL. A repository is a GitHub project that stores files. This step only checks public information. It does not sign in or create a repository.",
@@ -281,7 +285,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
       unchecked:
         "RepoNPC has not checked the matching repository. Having a GitHub account does not mean its profile README is ready.",
       ready:
-        "Found your matching public repository and README.md outside all folders. Download the card next. Then upload the card.",
+        "Found your matching public repository and README.md outside all folders. Use Copy card or Download README.md above; the manual card image upload below is optional.",
       missing:
         "No matching public repository was found. Your account or a private repository may still exist. If you created it, check its name. Then check its Public setting. Otherwise, follow the steps below.",
       missing_readme:
@@ -307,7 +311,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
     openProfile: "View GitHub account page",
     verifyPages: `Go to ${sectionRef("en", "pages")} to upload and check your Pages site`,
     cardIntro:
-      "Download the card. Open the GitHub card upload page below. Upload the card outside all folders in the step-one repository.",
+      "This step is optional. Copy card above already uses the image hosted on your Pages site. Download and upload the card image outside all folders only if you want your own file copy there.",
     filenameLabel: "Suggested filename (outside all folders)",
     filenameMissing: "No filename supplied",
     cardReady: "The card is ready to download.",
@@ -328,7 +332,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
         "Cannot check the image now. GitHub may limit access or be temporarily unavailable. Try again later. You can also open the GitHub repository link below to view the image.",
     },
     imageReadyNote:
-      "The image was found. Next, add the card text to your GitHub profile introduction.",
+      "The image was found. You can use Copy card above to add the card to your GitHub profile introduction.",
     uploadStepsHeading: "Use these GitHub controls",
     uploadSteps: [
       "Open the GitHub card upload page below.",
@@ -338,27 +342,30 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
     protectedBranch:
       "GitHub may require a review. Wait until your change joins the main version before treating the upload as complete.",
     readmeIntro:
-      "Copy the card text below. Open the GitHub profile README link. Select the pencil button. Paste the text where you want the card. Keep your existing introduction.",
-    markdownPreviewHeading: "README text for the verified Pages site",
-    markdownLabel: "Copy the text below",
-    markdownReady: "The text for README.md is ready to copy.",
-    markdownMissing: `Nothing is ready to copy yet. Enter your full Pages URL in ${sectionRef("en", "pages")}. End the URL with /. Check the site to show the card text. You can download the card image now.`,
-    copyMarkdown: "Copy text for README",
+      "After checking Pages, use Copy card or Download README.md above. The reminders below cover keeping an existing README and checking the result.",
+    existingChoiceHeading: "Already have a profile README",
+    existingChoiceBody:
+      "Copy the card below into your existing README to keep your current introduction.",
+    newChoiceHeading: "No profile README yet",
+    newChoiceBody:
+      "Download the complete README.md and upload it outside all folders in the public repository matching your account.",
+    markdownLabel: "Card text to paste into README",
+    copyCard: "Copy card",
     preserveReadmeHeading: "Keep existing README text",
     preserveReadmeSteps: [
-      "Open the GitHub profile README link. Select the pencil button.",
-      "Paste the copied text. Keep your existing introduction.",
+      "Select Open GitHub profile repository. Open README.md. Select the pencil button.",
+      "Paste the copied card text from above. Keep your existing introduction.",
       "Select Preview. Check the image and link. Select Commit changes.",
     ],
     profileLinkPending:
       "Complete step one first to confirm the matching public repository and README.md.",
     testHeading: "View the result on GitHub",
     testInstruction:
-      "After saving, open the GitHub account page link. Check that your card appears in your introduction. Select the card. Ask a question on the chat website.",
+      "After saving, open the GitHub account page link. Check that your card appears in your introduction. Select the card and check that your website opens.",
     testChecks: [
       "A visible image is the first check.",
       "A correct README reference is the second check.",
-      "Check that the chat website answers a question. Keep your computer and required models running so visitors can chat.",
+      "Check that your website opens after selecting the card. Visitors can type live questions only if you turn on live chat separately and keep your computer running.",
     ],
     busy: "Working…",
     linkUnavailable: "Enter a valid GitHub account to show the link.",
@@ -369,6 +376,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
 
 export function GitHubShareGuide({
   locale,
+  contentLocale,
   account,
   verifiedPagesUrl,
   profileStatus,
@@ -396,49 +404,26 @@ export function GitHubShareGuide({
   onCopy,
 }: GitHubShareGuideProps) {
   const copy = adminCopy(locale, COPY);
+  const cardLocale = contentLocale ?? locale;
   const accountIsEmpty = account.trim().length === 0;
-  const normalizedAccount = githubAccount(account);
+  const normalizedAccount =
+    githubAccount(account) ??
+    (verifiedPagesUrl ? (pagesSite(verifiedPagesUrl)?.login ?? null) : null);
+  const profileRepositoryUrl = normalizedAccount
+    ? `https://github.com/${normalizedAccount}/${normalizedAccount}`
+    : "https://github.com/new";
   const uploadUrl = normalizedAccount
     ? `https://github.com/${normalizedAccount}/${normalizedAccount}/upload`
     : "https://github.com/new";
   const profileOpen = profileStatus !== "ready";
-  const pagesReady =
-    !!verifiedPagesUrl && !!verifiedPagesMarkdown(verifiedPagesUrl, locale);
+  const cardMarkdown = verifiedPagesUrl
+    ? verifiedPagesMarkdown(verifiedPagesUrl, cardLocale)
+    : "";
+  const pagesReady = Boolean(cardMarkdown);
   const cardOpen =
     !pagesReady && profileStatus === "ready" && imageStatus !== "ready";
   const readmeOpen =
     !pagesReady && profileStatus === "ready" && imageStatus === "ready";
-
-  function markdownField(value: string, id: string) {
-    const empty = !value.trim();
-    return (
-      <>
-        <label htmlFor={id}>{copy.markdownLabel}</label>
-        <textarea
-          className="px-field"
-          aria-describedby={`${id}-status`}
-          id={id}
-          readOnly
-          rows={7}
-          value={value}
-        />
-        <div className="publication-actions" aria-label={copy.stageReadme}>
-          <button
-            aria-describedby={empty ? `${id}-status` : undefined}
-            className="px-button px-button--secondary"
-            disabled={busy || empty}
-            onClick={() => onCopy(value)}
-            type="button"
-          >
-            {copy.copyMarkdown}
-          </button>
-        </div>
-        <p id={`${id}-status`} role="status">
-          {empty ? copy.markdownMissing : copy.markdownReady}
-        </p>
-      </>
-    );
-  }
 
   return (
     <section
@@ -476,56 +461,150 @@ export function GitHubShareGuide({
             text={pagesReady ? copy.readmeReady : copy.readmeUnavailable}
           />
         </details>
-        <div className="publication-actions">
-          {pagesReady && (
-            <>
-              <ExternalLink
-                href={
-                  normalizedAccount
-                    ? `https://github.com/${normalizedAccount}/${normalizedAccount}`
-                    : "https://github.com/new"
+        {pagesReady ? (
+          <>
+            <section
+              aria-labelledby="github-share-existing-readme-heading"
+              className="publication-message"
+              data-readme-choice="existing"
+            >
+              <h3 id="github-share-existing-readme-heading">
+                {copy.existingChoiceHeading}
+              </h3>
+              <p>{copy.existingChoiceBody}</p>
+              <label htmlFor="github-share-pages-markdown">
+                {copy.markdownLabel}
+              </label>
+              <textarea
+                className="px-field"
+                id="github-share-pages-markdown"
+                readOnly
+                rows={3}
+                value={cardMarkdown}
+              />
+              <div className="publication-actions">
+                <button
+                  className="px-button px-button--primary"
+                  disabled={busy || !cardMarkdown}
+                  onClick={() => onCopy(cardMarkdown)}
+                  type="button"
+                >
+                  {copy.copyCard}
+                </button>
+                <ExternalLink
+                  href={profileRepositoryUrl}
+                  label={copy.openRepository}
+                />
+              </div>
+            </section>
+            <section
+              aria-labelledby="github-share-new-readme-heading"
+              className="publication-message"
+              data-readme-choice="new"
+            >
+              <h3 id="github-share-new-readme-heading">
+                {copy.newChoiceHeading}
+              </h3>
+              <p>{copy.newChoiceBody}</p>
+              <div className="publication-actions">
+                <button
+                  type="button"
+                  className="px-button px-button--secondary px-button--body"
+                  disabled={!pagesReady}
+                  aria-disabled={busy || !pagesReady}
+                  aria-describedby="github-share-readme-placement github-share-readme-download-status"
+                  onClick={() => {
+                    if (!busy && pagesReady) onDownloadReadme();
+                  }}
+                >
+                  {copy.downloadReadme}
+                </button>
+                <ExternalLink
+                  href={createUrl ?? "https://github.com/new"}
+                  label={copyFor(
+                    locale,
+                    "還沒有同名專案：先建立",
+                    "No matching repository: create it first",
+                  )}
+                />
+                <ExternalLink
+                  href={uploadUrl}
+                  label={copyFor(
+                    locale,
+                    "開啟 GitHub README 上傳頁",
+                    "Open the GitHub README upload page",
+                  )}
+                />
+                <button
+                  className="px-button px-button--secondary px-button--body"
+                  type="button"
+                  aria-disabled={busy}
+                  disabled={!npcPrepared}
+                  aria-describedby={
+                    npcPrepared
+                      ? "github-share-readme-download-status"
+                      : "github-share-readme-preview-needs-npc"
+                  }
+                  onClick={() => {
+                    if (!busy) onPreviewReadme();
+                  }}
+                >
+                  {copy.previewReadme}
+                </button>
+              </div>
+            </section>
+          </>
+        ) : (
+          <>
+            <div className="publication-actions">
+              <button
+                type="button"
+                className="px-button px-button--secondary px-button--body"
+                disabled
+                aria-disabled="true"
+                aria-describedby="github-share-readme-placement github-share-readme-download-status"
+              >
+                {copy.downloadReadme}
+              </button>
+              <button
+                className="px-button px-button--secondary px-button--body"
+                type="button"
+                aria-disabled={busy}
+                disabled={!npcPrepared}
+                aria-describedby={
+                  npcPrepared
+                    ? "github-share-readme-download-status"
+                    : "github-share-readme-preview-needs-npc"
                 }
-                label={copy.openRepository}
-              />
-              <ExternalLink
-                href={uploadUrl}
-                label={copyFor(
-                  locale,
-                  "開啟 GitHub README 上傳頁",
-                  "Open the GitHub README upload page",
-                )}
-              />
-            </>
-          )}
-          <button
-            type="button"
-            className="px-button px-button--secondary px-button--body"
-            disabled={!pagesReady}
-            aria-disabled={busy || !pagesReady}
-            aria-describedby="github-share-readme-placement github-share-readme-download-status"
-            onClick={() => {
-              if (!busy && pagesReady) onDownloadReadme();
-            }}
-          >
-            {copy.downloadReadme}
-          </button>
-          <button
-            className="px-button px-button--secondary px-button--body"
-            type="button"
-            aria-disabled={busy}
-            disabled={!npcPrepared}
-            aria-describedby={
-              npcPrepared
-                ? "github-share-readme-download-status"
-                : "github-share-readme-preview-needs-npc"
-            }
-            onClick={() => {
-              if (!busy) onPreviewReadme();
-            }}
-          >
-            {copy.previewReadme}
-          </button>
-        </div>
+                onClick={() => {
+                  if (!busy) onPreviewReadme();
+                }}
+              >
+                {copy.previewReadme}
+              </button>
+            </div>
+            <div className="publication-link">
+              <a
+                href="#pages-share-panel-heading"
+                onClick={() => {
+                  const heading = document.getElementById(
+                    "pages-share-panel-heading",
+                  );
+                  if (heading) {
+                    heading.tabIndex = -1;
+                    heading.focus({ preventScroll: true });
+                    heading.scrollIntoView({
+                      block: "start",
+                      behavior: "instant",
+                    });
+                  }
+                }}
+              >
+                {copy.verifyPages}
+              </a>
+            </div>
+          </>
+        )}
         {!npcPrepared && (
           <p id="github-share-readme-preview-needs-npc" role="status">
             {copyFor(
@@ -593,7 +672,13 @@ export function GitHubShareGuide({
       </div>
 
       <details className="github-share__alternative">
-        <summary>{copyFor(locale, "卡片 → README", "Card → README")}</summary>
+        <summary>
+          {copyFor(
+            locale,
+            "選填：手動檢查帳號或上傳卡片圖檔",
+            "Optional: check account or upload card image manually",
+          )}
+        </summary>
         <section
           aria-labelledby="github-share-profile-heading"
           className="github-share__stage"
@@ -842,37 +927,6 @@ export function GitHubShareGuide({
               {copy.stageReadme}
             </summary>
             <InfoParagraphs locale={locale} text={copy.readmeIntro} />
-
-            {verifiedPagesUrl ? (
-              <>
-                <h3>{copy.markdownPreviewHeading}</h3>
-                {markdownField(
-                  verifiedPagesMarkdown(verifiedPagesUrl, locale),
-                  "github-share-pages-markdown",
-                )}
-              </>
-            ) : (
-              <div className="publication-link">
-                <a
-                  href="#pages-share-panel-heading"
-                  onClick={() => {
-                    const heading = document.getElementById(
-                      "pages-share-panel-heading",
-                    );
-                    if (heading) {
-                      heading.tabIndex = -1;
-                      heading.focus({ preventScroll: true });
-                      heading.scrollIntoView({
-                        block: "start",
-                        behavior: "instant",
-                      });
-                    }
-                  }}
-                >
-                  {copy.verifyPages}
-                </a>
-              </div>
-            )}
 
             <div className="publication-message">
               <h3>{copy.preserveReadmeHeading}</h3>

@@ -794,8 +794,7 @@ input {
 .model-card button {
   margin: 0.5rem 0.35rem 0 0;
 }
-.model-card dl,
-.model-selection {
+.model-card dl {
   font-size: 0.83rem;
 }
 .model-card dl {
@@ -837,19 +836,6 @@ input {
 .model-card__technical[open] dl,
 .model-form__technical[open] > label {
   margin-top: 0.5rem;
-}
-.model-selection {
-  border-top: 1px solid var(--px-line);
-  margin-top: 1rem;
-  padding-top: 1rem;
-}
-.model-selection label {
-  display: grid;
-  gap: 0.35rem;
-  margin-top: 0.7rem;
-}
-.model-selection button {
-  margin-top: 0.8rem;
 }
 @container (max-width: 20rem) {
   .model-editor {
@@ -1544,8 +1530,7 @@ form button {
 .admin-workspace__content {
   min-width: 0;
 }
-.admin-workspace__content > *,
-.model-role-setup__body {
+.admin-workspace__content > * {
   min-width: 0;
 }
 .admin-workspace__content :is(input, select, textarea, fieldset) {
@@ -1554,7 +1539,7 @@ form button {
 .admin-workspace__header :focus-visible,
 .admin-workspace__modes :focus-visible,
 .onboarding-stepper :focus-visible,
-.model-setup-workspace :focus-visible,
+.model-checklist :focus-visible,
 .character-converter :focus-visible {
   outline: 3px solid var(--px-focus);
   outline-offset: 4px;
@@ -1646,295 +1631,254 @@ form button {
   flex: 1 1 320px;
   margin: 0;
 }
-.model-setup-workspace {
-  container: model-equipment / inline-size;
+.model-checklist {
   display: flex;
   flex-direction: column;
+  font-size: max(15px, 1rem);
   gap: 16px;
   min-width: 0;
 }
-.model-setup-workspace__equipment {
-  font-size: max(15px, 1rem);
+.model-checklist__intro h2 {
+  font-size: max(22px, 1.375rem);
+  line-height: 1.35;
+  margin: 0 0 4px;
+}
+.model-checklist__subtitle,
+.model-checklist__small {
+  color: var(--px-muted);
+  font-size: max(14px, 0.875rem);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.model-checklist__row {
   display: flex;
   flex-direction: column;
-  padding: 0;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px 20px;
 }
-.model-setup-workspace__heading {
-  align-items: center;
-  background: var(--px-surface-alt);
-  border-bottom: 2px solid var(--px-line);
+.model-checklist__head {
+  align-items: baseline;
   display: flex;
-  flex-shrink: 0;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 16px;
   justify-content: space-between;
-  padding: 14px 20px;
 }
-.model-setup-workspace__heading h3 {
-  font-size: max(20px, 1.125rem);
+.model-checklist__head h3 {
+  font-size: max(18px, 1.125rem);
+  line-height: 1.4;
   margin: 0;
+  overflow-wrap: anywhere;
 }
-.model-setup-workspace__heading .px-display {
-  font-size: 13px;
-}
-.model-setup-workspace__slots {
+.model-checklist__head-meta {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   min-width: 0;
 }
-.model-setup-workspace__tabs {
-  border-bottom: 2px solid var(--px-line);
-  display: flex;
+.model-checklist__check {
+  color: var(--px-success);
 }
-.model-setup-workspace__tabs [role="tab"] {
-  align-items: center;
-  background: var(--px-surface-alt);
+.model-checklist__state {
+  color: var(--px-muted);
+  font-size: max(14px, 0.875rem);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.model-checklist__state--ok {
+  color: var(--px-success);
+}
+.model-checklist__toggle,
+.model-checklist__link {
+  background: transparent;
   border: 0;
-  border-bottom: 4px solid var(--px-surface-alt);
-  border-radius: 0;
+  box-shadow: none;
+  color: var(--px-accent);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 700;
+  min-height: 44px;
+  padding: 6px 4px;
+  text-decoration: underline;
+}
+.model-checklist__toggle:hover:not(:disabled),
+.model-checklist__link:hover:not(:disabled) {
   box-shadow: none;
   color: var(--px-ink);
-  cursor: pointer;
+}
+.model-checklist__body {
   display: flex;
-  flex: 1 1 0;
-  flex-wrap: wrap;
-  font-family: var(--px-font-body);
-  font-size: max(15px, 1rem);
-  font-weight: 700;
-  gap: 4px 10px;
-  justify-content: center;
-  min-height: 56px;
+  flex-direction: column;
+  gap: 12px;
   min-width: 0;
-  padding: 8px 12px;
 }
-.model-setup-workspace__tabs [role="tab"] + [role="tab"] {
-  border-left: 2px solid var(--px-line);
+.model-checklist__body[hidden] {
+  display: none;
 }
-.model-setup-workspace__tabs [role="tab"][aria-selected="true"],
-.model-setup-workspace__tabs [role="tab"]:hover:not(:disabled) {
-  background: var(--px-surface);
-  border-bottom-color: var(--px-accent);
-  color: var(--px-accent);
+.model-checklist__body > p,
+.model-checklist__prompt {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-.model-setup-workspace__role {
-  align-content: start;
+.model-checklist__ready-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.model-checklist__ready-picker > p {
+  margin: 0;
+}
+.model-checklist__choices {
   display: grid;
-  gap: 18px;
-  grid-template-columns: 68px minmax(0, 1fr);
-  padding: 20px;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
 }
-.model-role-setup__tile {
-  align-items: center;
-  background: var(--px-surface-alt);
-  border: 2px solid var(--px-line);
-  box-shadow: inset 0 0 0 4px var(--px-surface);
-  color: var(--px-accent);
+.model-checklist__choice {
+  align-items: start;
+  background: var(--px-surface);
+  border: 2px solid var(--px-grid);
+  box-shadow: none;
+  color: var(--px-ink);
   display: flex;
   flex-direction: column;
   gap: 4px;
-  height: 68px;
-  justify-content: center;
+  min-height: 44px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+  text-align: left;
 }
-.model-role-setup__tile svg {
-  fill: none;
-  height: 28px;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  width: 28px;
+.admin-workspace .model-checklist__choice[aria-pressed="true"] {
+  background: var(--px-surface-alt);
+  border-color: var(--px-accent);
+  box-shadow: 3px 3px 0 var(--px-shadow);
+  color: var(--px-ink);
 }
-.model-role-setup__tile .px-display {
-  font-size: 13px;
-}
-.model-role-setup__heading {
-  align-items: start;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  justify-content: space-between;
-}
-.model-role-setup__heading h3 {
-  font-size: max(20px, 1.125rem);
-  line-height: 1.4;
-  margin: 0;
-}
-.model-role-setup__heading p {
+.model-checklist__choice-desc {
   color: var(--px-muted);
-  margin: 6px 0 0;
+  font-size: max(13px, 0.8125rem);
+  font-weight: 400;
 }
-.model-role-setup__status {
-  flex: 0 0 auto;
-  max-width: 100%;
+.model-checklist__route,
+.model-checklist__ollama-models,
+.model-checklist__ollama-fallback,
+.model-checklist__download-consent,
+.model-checklist__progress {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
-.model-role-setup__status:is([data-state="tested"], [data-state="selected"]) {
-  background: var(--px-success-soft);
-  color: var(--px-success);
+.model-checklist__field,
+.model-checklist__choices,
+.model-checklist__callout,
+.model-checklist__error {
+  width: 100%;
 }
-.model-role-setup__status[data-state="testing"] {
-  background: var(--px-warning-soft);
-  color: var(--px-warning);
-}
-.model-role-setup__status[data-state="unavailable"] {
-  background: var(--px-danger);
-  color: var(--px-danger-ink);
-}
-.model-role-setup__summary {
-  margin: 10px 0;
+.model-checklist__route > p,
+.model-checklist__ollama-models > p,
+.model-checklist__ollama-fallback > p,
+.model-checklist__download-consent > p,
+.model-checklist__progress > p {
+  margin: 0;
   overflow-wrap: anywhere;
 }
-.model-role-setup__details > summary {
+.model-checklist__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+.model-checklist__field input {
+  background: var(--px-surface);
+  border: 2px solid var(--px-line);
+  color: var(--px-ink);
+  min-height: 44px;
+  padding: 8px 10px;
+  width: 100%;
+}
+.model-checklist__actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.model-checklist__callout {
+  background: var(--px-warning-soft);
+  border-left: 4px solid var(--px-warning);
+  padding: 12px 14px;
+}
+.model-checklist__callout p {
+  margin: 6px 0 0;
+}
+.model-checklist__error {
+  background: var(--px-surface-alt);
+  border-left: 4px solid var(--px-danger);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+}
+.model-checklist__error p {
+  margin: 0;
+}
+.model-checklist__probe-error {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.model-checklist__progress progress {
+  height: 16px;
+  width: 100%;
+}
+.model-checklist__advanced {
+  border-top: 2px solid var(--px-surface-alt);
+  min-width: 0;
+  padding-top: 8px;
+}
+.model-checklist__advanced > summary {
   color: var(--px-accent);
   cursor: pointer;
   font-size: max(14px, 0.875rem);
   min-height: 44px;
   padding-block: 10px;
 }
-.model-role-setup__flow {
+.model-checklist__advanced-body {
   display: grid;
   gap: 20px;
   min-width: 0;
+  padding-top: 10px;
 }
-.model-setup-workspace .model-panel {
+.model-checklist__device {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.model-checklist__device h4 {
+  font-size: max(16px, 1rem);
+  margin: 0;
+}
+.model-checklist .model-panel {
   background: transparent;
   border: 0;
   box-shadow: none;
   margin: 0;
   padding: 0;
 }
-.model-setup-workspace__confirm {
-  background: var(--px-surface-alt);
-  border: 2px solid var(--px-line);
-  bottom: 0;
-  flex-shrink: 0;
-  padding: 8px 20px;
-  position: sticky;
-  z-index: 2;
-}
-.model-setup-workspace__confirm .model-selection {
-  border: 0;
-  display: grid;
-  font-size: max(15px, 0.9375rem);
-  gap: 2px 10px;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
-  margin: 0;
-  padding: 0;
-}
-.model-setup-workspace__confirm .model-selection > p,
-.model-setup-workspace__confirm .model-selection__info {
-  grid-column: 1 / -1;
-  font-size: 13px;
-  line-height: 1.3;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.model-setup-workspace__confirm .model-selection > p {
-  align-self: start;
-  grid-column: 1 / 3;
-  grid-row: 2;
-  margin-top: 12px;
-}
-.model-setup-workspace__confirm .model-selection__info {
-  grid-column: 1 / -1;
-  grid-row: 2;
+.model-checklist__confirm {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-top: 4px;
 }
 .admin-workspace .px-info[open] {
   box-sizing: border-box;
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
-}
-.model-setup-workspace__confirm .model-selection__info > summary {
-  margin-left: auto;
-  width: fit-content;
-}
-.model-selection__info {
-  grid-row: 2;
-}
-.model-selection__info:not(.px-info) > summary {
-  cursor: pointer;
-  width: fit-content;
-}
-.model-selection__info > p {
-  background: var(--px-surface);
-  border: 2px solid var(--px-line);
-  margin: 8px 0;
-  padding: 12px;
-}
-.model-setup-workspace__confirm .model-selection label {
-  font-size: 14px;
-  gap: 2px;
-  grid-row: 1;
-  line-height: 1.4;
-  margin: 0;
-}
-.model-setup-workspace__confirm .model-selection select {
-  font-size: max(15px, 0.9375rem);
-  height: 44px;
-  min-height: 44px;
-  padding: 6px;
-}
-.model-setup-workspace__confirm .model-selection button {
-  align-self: end;
-  background: var(--px-accent);
-  border: 2px solid var(--px-line);
-  border-radius: 0;
-  box-shadow: 4px 4px 0 var(--px-shadow);
-  color: var(--px-accent-ink);
-  font-family: var(--px-font-display);
-  font-size: max(14px, 0.875rem);
-  font-weight: 400;
-  grid-column: 3;
-  grid-row: 1;
-  margin: 0;
-  min-height: 44px;
-  padding: 10px 16px;
-}
-.model-setup-workspace__confirm .model-selection button:lang(en) {
-  font-family: var(--px-font-body);
-}
-.model-setup-workspace__confirm .model-selection button:hover:not(:disabled) {
-  color: var(--px-accent-ink);
-}
-/* The pinned bar follows the width of its own panel, not the viewport: the
-   stepper column and the page padding change how much room it really has. */
-@container model-equipment (max-width: 639px) {
-  .model-setup-workspace__confirm .model-selection {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .model-setup-workspace__confirm .model-selection button {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-  .model-setup-workspace__confirm .model-selection > p,
-  .model-setup-workspace__confirm .model-selection__info {
-    grid-column: 1 / -1;
-    grid-row: 3;
-  }
-  .model-setup-workspace__confirm .model-selection > p {
-    margin-top: 0;
-    padding-right: 8.5rem;
-  }
-}
-@container model-equipment (max-width: 419px) {
-  .model-setup-workspace__confirm .model-selection {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .model-setup-workspace__confirm .model-selection label + label {
-    grid-row: 2;
-  }
-  .model-setup-workspace__confirm .model-selection button {
-    grid-row: 3;
-  }
-  .model-setup-workspace__confirm .model-selection > p,
-  .model-setup-workspace__confirm .model-selection__info {
-    grid-row: 4;
-  }
-}
-.model-setup-workspace__guidance {
-  font-size: max(15px, 1rem);
-  min-width: 0;
-}
-.model-setup-workspace__guidance > summary {
-  cursor: pointer;
-  min-height: 44px;
-  padding-block: 10px;
-  font-size: max(14px, 0.875rem);
 }
 .character-converter {
   color: var(--px-ink);
@@ -1978,13 +1922,6 @@ form button {
 }
 .character-converter :is(h2, h3, button, input, select, summary) {
   scroll-margin-bottom: 144px;
-}
-/* Keep a focused field clear of the pinned bar; the bar's own controls stay put. */
-.model-setup-workspace :is(h3, button, input, select, summary) {
-  scroll-margin-bottom: 200px;
-}
-.model-setup-workspace__confirm :is(h3, button, input, select, summary) {
-  scroll-margin-bottom: 0;
 }
 .character-converter h2 {
   font-size: 1.17em;
@@ -2405,37 +2342,11 @@ form button {
   .onboarding-stepper li {
     padding: 10px 4px;
   }
-  .model-setup-workspace__role {
-    gap: 12px;
-    grid-template-columns: 44px minmax(0, 1fr);
-    padding: 16px 12px;
+  .model-checklist__row {
+    padding: 14px 12px;
   }
-  .model-role-setup__tile {
-    gap: 2px;
-    height: 44px;
-    width: 44px;
-  }
-  .model-role-setup__tile svg {
-    height: 20px;
-    width: 20px;
-  }
-  .model-role-setup__heading {
-    gap: 4px;
-  }
-  .model-role-setup__heading h3 {
-    font-size: 18px;
-  }
-  .model-setup-workspace__heading {
-    padding: 12px;
-  }
-  .model-setup-workspace__confirm {
-    padding: 4px 8px;
-  }
-  .model-setup-workspace :is(h3, button, input, select, summary) {
-    scroll-margin-bottom: 264px;
-  }
-  .model-setup-workspace__confirm :is(h3, button, input, select, summary) {
-    scroll-margin-bottom: 0;
+  .model-checklist__confirm > button {
+    width: 100%;
   }
   .character-converter__workbench {
     padding: 12px 12px 0;

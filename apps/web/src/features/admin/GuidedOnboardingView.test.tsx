@@ -44,7 +44,7 @@ import {
   type ProfileTranslationItem,
   type useProfileTranslation,
 } from "./profileTranslation";
-import type { AnalysisSelectionView } from "./AnalysisSelectionPanel";
+import type { AnalysisSelectionView } from "./analysisSelection";
 import { Dialog, DialogTrigger, Popover } from "react-aria-components";
 
 // Keep server rendering real; direct handler checks opt into the shared hook pattern.
@@ -1881,8 +1881,8 @@ describe("GuidedOnboardingView", () => {
     expect(markup).toContain("Guided portfolio setup");
     expect(markup).toContain("Let RepoNPC understand your work");
     expect(markup).not.toContain('aria-label="Guided setup progress"');
-    expect(markup).toContain("Set up AI and start");
-    expect(markup).toContain("Build manually first");
+    expect(markup).toContain("Make my GitHub card");
+    expect(markup).toContain("Draft without AI first");
     expect(markup).toMatch(/<button[^>]*>[^<]*settings file[^<]*<\/button>/i);
     expect(markup).not.toContain("raw YAML");
     expect(markup).toContain('data-step="intro"');
@@ -3338,7 +3338,7 @@ describe("GuidedOnboardingView", () => {
     );
 
     expect(markup).toContain("引導式作品集設定");
-    expect(markup).toContain("設定 AI 並開始");
+    expect(markup).toContain("製作 GitHub 名片");
     expect(markup).toContain('role="alert"');
     expect(markup).toContain("引導設定錯誤");
   });
@@ -3387,15 +3387,15 @@ it.each(["zh-TW", "en"] as const)(
 it.each([
   [
     "zh-TW",
-    "選擇公開的 GitHub 專案，確認系統找到的資訊，再補上你自己的貢獻。完成後會得到一張放在 README 的名片，訪客點開就能聊你的作品。",
+    "選幾個公開的 GitHub 專案，確認系統找到的內容，再寫下你做了什麼。完成後會得到一張名片，放在你的 GitHub 個人頁。訪客點名片，就能看你的作品和你核准的問答。想讓訪客直接打字聊天，之後可以另外開啟，你的電腦需要開著。",
   ],
   [
     "zh-CN",
-    "选择公开的 GitHub 项目，确认系统找到的信息，再补上你自己的贡献。完成后会得到一张放在 README 的名片，访客点开就能聊你的作品。",
+    "选几个公开的 GitHub 项目，确认系统找到的内容，再写下你做了什么。完成后会得到一张名片，放在你的 GitHub 个人页。访客点名片，就能看你的作品和你核准的问答。想让访客直接打字聊天，之后可以另外打开，你的电脑需要开着。",
   ],
   [
     "en",
-    "Choose your public GitHub projects, check what we found in them, and add your own contribution. When you finish, you get a card for your README. Visitors click it to chat about your work.",
+    "Choose a few public GitHub projects, check what RepoNPC found in them, and write what you did. When you finish, you get a card for your GitHub profile. Visitors select the card to see your work and the questions and answers you approved. If you want visitors to type live chat questions, you can turn that on separately later while your computer stays on.",
   ],
 ] as const)(
   "shows the approved welcome outcome through the existing admin chrome in %s",
@@ -3404,6 +3404,21 @@ it.each([
       <GuidedOnboardingView {...props({ locale })} />,
     );
     expect(markup).toContain(`<p>${text}</p>`);
+    expect(markup).not.toContain("點開就能聊");
+    expect(markup).not.toContain("click it to chat");
+    if (locale === "zh-TW") {
+      expect(markup).toContain("一張放在 GitHub 個人頁的名片");
+      expect(markup).toContain("一個公開網站，有你的作品和你核准的問答");
+      expect(markup).toContain("你的貢獻只寫你確認過的內容");
+    } else if (locale === "en") {
+      expect(markup).toContain("A card for your GitHub profile");
+      expect(markup).toContain(
+        "A public website with your work and the questions and answers you approved",
+      );
+      expect(markup).toContain(
+        "Your contribution includes only what you confirmed",
+      );
+    }
   },
 );
 
@@ -3419,24 +3434,88 @@ it.each(["zh-TW", "en"] as const)(
       /<p id="guided-start-manual-help">([^<]+)<\/p>/,
     )?.[1];
     expect(ai).toContain(
-      locale === "zh-TW" ? "測試並確認選用" : "test and explicitly select",
+      locale === "zh-TW" ? "第一步是準備 AI" : "Step 1 prepares AI",
+    );
+    expect(ai).toContain(
+      locale === "zh-TW"
+        ? "告訴你大小，你同意才下載"
+        : "shows its size and waits for your consent",
+    );
+    expect(ai).toContain(
+      locale === "zh-TW"
+        ? "內容不會自動公開"
+        : "Nothing is published automatically",
     );
     expect(manual).toContain(
       locale === "zh-TW"
-        ? "不需模型"
-        : "You can write, confirm, preview, save or back up a draft manually without a model.",
+        ? "不用 AI 也能撰寫、預覽和備份草稿"
+        : "write, preview, and back up a draft without AI",
     );
     expect(manual).toContain(
-      locale === "zh-TW" ? "即時聊天仍需模型" : "live chat still need models",
-    );
-    expect(manual).toContain(
-      locale === "zh-TW" ? "不等於公開分享" : "does not publish it",
+      locale === "zh-TW" ? "還是需要準備 AI" : "Preparing AI is still required",
     );
     expect(markup).not.toMatch(
       /<details[^>]*>[\s\S]*id="guided-start-manual-help"/,
     );
     expect(input.onAction).not.toHaveBeenCalled();
     expect(input.onAnalyze).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["zh-TW", "en"] as const)(
+  "shows SiteLanguages in RepositoriesStep and ProfileStep: names the languages in one closed line in both steps in %s",
+  (locale) => {
+    const repoMarkup = renderToStaticMarkup(
+      <GuidedOnboardingView
+        {...props({
+          locale,
+          state: state({ step: "repositories", selectionConfirmed: false }),
+        })}
+      />,
+    );
+    const expectedSummary =
+      locale === "zh-TW"
+        ? "網站語言：繁體中文、English"
+        : "Site languages: 繁體中文, English";
+    const listIndex = repoMarkup.indexOf('id="guided-repository-list-heading"');
+    const langIndex = repoMarkup.indexOf('class="site-languages"');
+    const confirmIndex = repoMarkup.indexOf('class="p4-w1-confirm"');
+    expect(listIndex).toBeGreaterThan(-1);
+    // Above the list: below it, a long list and the pinned bar hide it.
+    expect(langIndex).toBeGreaterThan(-1);
+    expect(listIndex).toBeGreaterThan(langIndex);
+    expect(confirmIndex).toBeGreaterThan(listIndex);
+    expect(repoMarkup).toContain(
+      `<details class="p4-w1-sources"><summary>${expectedSummary}</summary><fieldset class="site-languages"`,
+    );
+    expect(repoMarkup).toContain(
+      locale === "zh-TW"
+        ? "只勾選你能檢查的語言"
+        : "Only tick the languages you can check",
+    );
+    const lockedRepoMarkup = renderToStaticMarkup(
+      <GuidedOnboardingView
+        {...props({
+          locale,
+          state: state({ step: "repositories", selectionConfirmed: true }),
+        })}
+      />,
+    );
+    expect(lockedRepoMarkup).toMatch(
+      /<fieldset class="site-languages" disabled=""/,
+    );
+
+    const profileMarkup = renderToStaticMarkup(
+      <GuidedOnboardingView
+        {...props({
+          locale,
+          state: state({ step: "profile" }),
+        })}
+      />,
+    );
+    expect(profileMarkup).toContain(
+      `<details class="p4-w2__info"><summary>${expectedSummary}</summary><fieldset class="site-languages"`,
+    );
   },
 );
 

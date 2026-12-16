@@ -68,10 +68,7 @@ import {
   type ChatProfileDraft,
   type ChatProfileView,
 } from "./ChatProfilePanel";
-import {
-  AnalysisSelectionPanel,
-  type AnalysisSelectionView,
-} from "./AnalysisSelectionPanel";
+import type { AnalysisSelectionView } from "./analysisSelection";
 import type { AdminModelState, AdminWorkspaceStatus } from "./AdminStatusCards";
 import {
   batchDuration,
@@ -1398,6 +1395,10 @@ export function AdminPage({
   const serviceSaveSequence = useRef(0);
   const [chatProbeId, setChatProbeId] = useState<string | null>(null);
   const [embeddingProbeId, setEmbeddingProbeId] = useState<string | null>(null);
+  const [lastTestedChatId, setLastTestedChatId] = useState<string | null>(null);
+  const [lastTestedEmbeddingId, setLastTestedEmbeddingId] = useState<
+    string | null
+  >(null);
   const [embeddingProfilesPending, setEmbeddingProfilesPending] =
     useState(false);
   const [embeddingProfilesError, setEmbeddingProfilesError] = useState<{
@@ -1935,11 +1936,16 @@ export function AdminPage({
     }
   }, [request]);
 
-  async function loadInstalledModels(connectionId: string) {
-    const connection = modelConnections.find(
-      (item) => item.connection_id === connectionId,
-    );
-    if (!connection || connection.provider !== "ollama") return;
+  async function loadInstalledModels(
+    connectionOrId: string | ModelConnectionView,
+  ): Promise<{ status: "loaded" | "failed"; models: string[] }> {
+    const connection =
+      typeof connectionOrId === "string"
+        ? modelConnections.find((item) => item.connection_id === connectionOrId)
+        : connectionOrId;
+    if (!connection || connection.provider !== "ollama")
+      return { status: "failed", models: [] };
+    const connectionId = connection.connection_id;
     const connectionRevision = connection.revision;
     const generation = ++installedGeneration.current;
     setInstalledState({
@@ -1959,6 +1965,7 @@ export function AdminPage({
           status: "loaded",
           models: result.models,
         });
+      return { status: "loaded", models: result.models };
     } catch {
       if (generation === installedGeneration.current)
         setInstalledState({
@@ -1967,6 +1974,7 @@ export function AdminPage({
           status: "failed",
           models: [],
         });
+      return { status: "failed", models: [] };
     }
   }
 
@@ -2644,12 +2652,12 @@ export function AdminPage({
     draft: ModelConnectionDraft,
     connectionId?: string,
     scope: ModelConnectionScope = "advanced",
-  ) {
+  ): Promise<ModelConnectionView | null> {
     setModelConnectionsPending(true);
     setModelConnectionsError(null);
     setServiceSaveNotice(null);
     try {
-      await modelRequests.current.connection.mutate(
+      const saved = await modelRequests.current.connection.mutate(
         () =>
           request<ModelConnectionView>(
             "/api/admin/model-connections" +
@@ -2676,12 +2684,14 @@ export function AdminPage({
           await refreshAnalysisSelection();
         },
       });
+      return saved;
     } catch (error) {
       setModelConnectionsError({
         scope,
         message: (locale) => modelConnectionErrorMessage(locale, error),
         code: error instanceof Error ? error.message : "REQUEST_FAILED",
       });
+      return null;
     } finally {
       setModelConnectionsPending(false);
     }
@@ -2689,15 +2699,15 @@ export function AdminPage({
   async function createModelConnection(
     draft: ModelConnectionDraft,
     scope: ModelConnectionScope,
-  ) {
-    await saveModelConnection(draft, undefined, scope);
+  ): Promise<ModelConnectionView | null> {
+    return saveModelConnection(draft, undefined, scope);
   }
   async function updateModelConnection(
     id: string,
     draft: ModelConnectionDraft,
     scope: ModelConnectionScope,
-  ) {
-    await saveModelConnection(draft, id, scope);
+  ): Promise<ModelConnectionView | null> {
+    return saveModelConnection(draft, id, scope);
   }
 
   async function deleteModelConnection(
@@ -2732,11 +2742,14 @@ export function AdminPage({
     }
   }
 
-  async function saveChatProfile(draft: ChatProfileDraft, profileId?: string) {
+  async function saveChatProfile(
+    draft: ChatProfileDraft,
+    profileId?: string,
+  ): Promise<ChatProfileView | null> {
     setChatProfilesPending(true);
     setChatProfilesError(null);
     try {
-      await modelRequests.current.chat.mutate(
+      const saved = await modelRequests.current.chat.mutate(
         () =>
           request<ChatProfileView>(
             "/api/admin/chat-profiles" +
@@ -2747,43 +2760,59 @@ export function AdminPage({
       );
       await refreshChatProfiles();
       await refreshAnalysisSelection();
+      return saved;
     } catch (error) {
       setChatProfilesError({
         format: (locale) => chatProfileErrorMessage(locale, error),
       });
+      return null;
     } finally {
       setChatProfilesPending(false);
     }
   }
-  async function createChatProfile(draft: ChatProfileDraft) {
-    await saveChatProfile(draft);
+  async function createChatProfile(
+    draft: ChatProfileDraft,
+  ): Promise<ChatProfileView | null> {
+    return saveChatProfile(draft);
   }
-  async function updateChatProfile(id: string, draft: ChatProfileDraft) {
-    await saveChatProfile(draft, id);
+  async function updateChatProfile(
+    id: string,
+    draft: ChatProfileDraft,
+  ): Promise<ChatProfileView | null> {
+    return saveChatProfile(draft, id);
   }
 
   async function actOnChatProfile(
     profileId: string,
     action: "probe" | "activate" | "delete",
-  ) {
+  ): Promise<ChatProfileView | null> {
     setChatProfilesPending(true);
     setChatProfilesError(null);
     setChatProbeId(action === "probe" ? profileId : null);
     try {
-      await modelRequests.current.chat.mutate(
+      const saved = await modelRequests.current.chat.mutate(
         () =>
           request<ChatProfileView>(
             `/api/admin/chat-profiles/${encodeURIComponent(profileId)}${action === "delete" ? "" : `/${action}`}`,
             { method: action === "delete" ? "DELETE" : "POST" },
           ),
-        (saved) => {
+        (result) => {
           if (action === "delete")
             setChatProfiles((current) =>
               current.filter((p) => p.profile_id !== profileId),
             );
-          else applyChatProfile(saved);
+          else applyChatProfile(result);
         },
       );
+      if (
+        action === "probe" &&
+        saved &&
+        saved.status === "ready" &&
+        saved.last_probed_at !== null &&
+        !saved.last_error_code
+      ) {
+        setLastTestedChatId(saved.profile_id);
+      }
       if (action === "probe") {
         await Promise.all([
           refreshModelConnections(),
@@ -2792,10 +2821,12 @@ export function AdminPage({
       }
       await refreshChatProfiles();
       await refreshAnalysisSelection();
+      return saved;
     } catch (error) {
       setChatProfilesError({
         format: (locale) => chatProfileErrorMessage(locale, error),
       });
+      return null;
     } finally {
       setChatProfilesPending(false);
       setChatProbeId(null);
@@ -2805,31 +2836,44 @@ export function AdminPage({
   async function actOnEmbeddingProfile(
     profileId: string,
     action: "probe" | "activate" | "delete",
-  ) {
+  ): Promise<EmbeddingProfileView | null> {
     setEmbeddingProfilesPending(true);
     setEmbeddingProfilesError(null);
     setEmbeddingProbeId(action === "probe" ? profileId : null);
     try {
-      await modelRequests.current.embedding.mutate(
+      const saved = await modelRequests.current.embedding.mutate(
         () =>
           request<EmbeddingProfileView>(
             `/api/admin/embedding-profiles/${encodeURIComponent(profileId)}${action === "delete" ? "" : `/${action}`}`,
             { method: action === "delete" ? "DELETE" : "POST" },
           ),
-        (saved) => {
+        (result) => {
           if (action === "delete")
             setEmbeddingProfiles((current) =>
               current.filter((p) => p.profile_id !== profileId),
             );
-          else applyEmbeddingProfile(saved);
+          else applyEmbeddingProfile(result);
         },
       );
+      if (
+        action === "probe" &&
+        saved &&
+        ["ready", "reindex_required", "last_known_good"].includes(
+          saved.status,
+        ) &&
+        saved.last_probed_at !== null &&
+        saved.last_error_code === null
+      ) {
+        setLastTestedEmbeddingId(saved.profile_id);
+      }
       await refreshEmbeddingProfiles();
       await refreshAnalysisSelection();
+      return saved;
     } catch (error) {
       setEmbeddingProfilesError({
         format: (locale) => embeddingProfileErrorMessage(locale, error),
       });
+      return null;
     } finally {
       setEmbeddingProfilesPending(false);
       setEmbeddingProbeId(null);
@@ -4249,7 +4293,27 @@ export function AdminPage({
   };
   const guidedModelSetup = (
     <ModelSetupWorkspace
-      status={workspaceStatus}
+      analysisSelection={analysisSelection}
+      analysisSelectionError={analysisSelectionError?.format(locale) ?? ""}
+      analysisSelectionPending={analysisSelectionPending}
+      busy={busy}
+      chatConnectionError={
+        modelConnectionsError?.scope === "chat"
+          ? modelConnectionsError.message(locale)
+          : ""
+      }
+      chatConnectionPending={modelConnectionsPending || modelConnectionsLoading}
+      chatConnectionView={connectionPanel(false, "chat")}
+      chatError={chatProfilesError?.format(locale) ?? ""}
+      chatPending={chatProfilesPending || chatProfilesLoading}
+      chatProfiles={chatProfiles}
+      chatView={chatPanel(false)}
+      connections={modelConnections}
+      embeddingConnectionView={connectionPanel(false, "embedding")}
+      embeddingError={embeddingProfilesError?.format(locale) ?? ""}
+      embeddingPending={embeddingProfilesPending || embeddingProfilesLoading}
+      embeddingProfiles={embeddingProfiles}
+      embeddingView={embeddingPanel(false)}
       guidanceView={
         <ModelGuidanceSetup
           locale={locale}
@@ -4257,37 +4321,30 @@ export function AdminPage({
           onChoose={(model) => setCatalogChoice({ ...model })}
         />
       }
-      localModelView={
-        <LocalModelSetup
-          locale={locale}
-          request={request}
-          onProfilesChanged={refreshEmbeddingProfiles}
-          onLater={() => applyGuidedAction({ type: "START_MANUAL" })}
-        />
-      }
-      chatConnectionView={connectionPanel(false, "chat")}
-      chatView={chatPanel(false)}
-      embeddingConnectionView={connectionPanel(false, "embedding")}
-      embeddingView={embeddingPanel(false)}
+      lastTestedChatId={lastTestedChatId}
+      lastTestedEmbeddingId={lastTestedEmbeddingId}
       locale={locale}
-      selectionView={
-        <AnalysisSelectionPanel
-          connections={modelConnections}
-          chatProfiles={chatProfiles}
-          embeddingProfiles={embeddingProfiles}
-          error={analysisSelectionError?.format(locale) ?? ""}
-          locale={locale}
-          onSelect={(chatId, embeddingId, generation) =>
-            void selectAnalysisModels(chatId, embeddingId, generation)
-          }
-          onContinue={() => {
-            if (!busy) applyGuidedAction({ type: "COMPLETE_MODEL_SETUP" });
-          }}
-          returning={Boolean(guidedState.modelSetupReturn)}
-          pending={analysisSelectionPending}
-          value={analysisSelection}
-        />
+      onContinue={() => {
+        if (!busy) applyGuidedAction({ type: "COMPLETE_MODEL_SETUP" });
+      }}
+      onLoadInstalled={(connection) => loadInstalledModels(connection)}
+      onProbeChatProfile={(profileId) => actOnChatProfile(profileId, "probe")}
+      onProbeEmbeddingProfile={(profileId) =>
+        actOnEmbeddingProfile(profileId, "probe")
       }
+      onProfilesChanged={refreshEmbeddingProfiles}
+      onSaveChatProfile={(draft, profileId) =>
+        saveChatProfile(draft, profileId)
+      }
+      onSaveConnection={(draft, connectionId) =>
+        saveModelConnection(draft, connectionId, "chat")
+      }
+      onSelectAnalysis={(chatId, embeddingId, generation) =>
+        void selectAnalysisModels(chatId, embeddingId, generation)
+      }
+      onStartManual={() => applyGuidedAction({ type: "START_MANUAL" })}
+      request={request}
+      returning={Boolean(guidedState.modelSetupReturn)}
     />
   );
 

@@ -179,16 +179,16 @@ function steps(locale: LanguageTag, site: Site): Step[] {
       ),
       lines: [
         t(
-          `回到 RepoNPC ${section}，按「下載 README.md」。`,
-          `Return to RepoNPC ${section}. Select Download README.md.`,
+          `已經有個人頁 README：回到 RepoNPC ${section}，按「複製名片」，打開 ${login}/${login} 的 README.md 按鉛筆按鈕貼上並儲存。`,
+          `Already have a profile README: return to RepoNPC ${section}, select Copy card, open README.md in ${login}/${login}, select the pencil button, paste, and save.`,
         ),
         t(
-          "把這個檔案上傳到下面的 repository。再按 Commit changes。",
-          "Upload that file to the repository below. Then select Commit changes.",
+          `還沒有個人頁 README：回到 RepoNPC ${section}，按「下載 README.md」，上傳到下面的 repository，再按 Commit changes。`,
+          `No profile README yet: return to RepoNPC ${section}, select Download README.md, upload that file to the repository below, then select Commit changes.`,
         ),
         t(
-          "打開你的 GitHub 首頁。點名片，試問一個問題。",
-          "Open your GitHub profile. Select the card and ask a question.",
+          "打開你的 GitHub 首頁。點名片，確認網站能正常開啟。",
+          "Open your GitHub profile. Select the card and check that your website opens.",
         ),
       ],
       picture: (

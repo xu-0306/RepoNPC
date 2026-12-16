@@ -324,10 +324,10 @@
   min-height: 44px;
   padding-block: 10px;
 }
-.model-setup-workspace a,
-.model-setup-workspace summary,
-.model-setup-workspace .model-card__technical summary,
-.model-setup-workspace .model-form__technical summary,
+.model-checklist a,
+.model-checklist summary,
+.model-checklist .model-card__technical summary,
+.model-checklist .model-form__technical summary,
 .admin-workspace__yaml-model-info a,
 .admin-workspace__yaml-model-info summary,
 .admin-workspace__yaml-model-info .model-card__technical summary,
@@ -341,7 +341,7 @@
   min-height: 44px;
   padding-block: 10px;
 }
-.model-setup-workspace a,
+.model-checklist a,
 .admin-workspace__yaml-model-info a {
   display: inline-block;
   padding-block: 10px;

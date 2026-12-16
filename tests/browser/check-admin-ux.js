@@ -157,7 +157,7 @@ async (page) => {
       });
       if (size.width === 1440) {
         const confirm = await button(
-          zh ? "確認並前往選擇專案" : "Confirm and choose projects",
+          zh ? "使用這兩項，去選專案" : "Use these two and choose projects",
         ).boundingBox();
         verify(
           confirm &&
@@ -232,7 +232,7 @@ async (page) => {
   for (const locale of ["zh-TW", "en"]) {
     const zh = locale === "zh-TW";
     await button(zh ? "繁體中文" : "English").click();
-    await button(zh ? "設定 AI 並開始" : "Set up AI and start").click();
+    await button(zh ? "製作 GitHub 名片" : "Make my GitHub card").click();
     await focusAt("guided-onboarding-heading");
     const add = await page
       .locator(".model-panel--connection .model-editor > summary")
@@ -248,7 +248,7 @@ async (page) => {
     });
     await button(zh ? "返回" : "Back").click();
   }
-  await button("Set up AI and start").click();
+  await button("Make my GitHub card").click();
   await page.reload();
   await page.waitForLoadState("networkidle");
   await focusAt("guided-onboarding-heading");

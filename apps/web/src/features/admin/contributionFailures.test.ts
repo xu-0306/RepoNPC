@@ -265,7 +265,7 @@ describe("contribution project failure copy", () => {
     ).toBeUndefined();
   });
 
-  it("points model fixes to the visible 'Set up AI models' step", () => {
+  it("points model fixes to the visible 'Prepare AI' step", () => {
     const failure = {
       slug,
       code: "MODEL_UNAVAILABLE",
@@ -273,13 +273,13 @@ describe("contribution project failure copy", () => {
       failure_kind: "provider_unavailable",
     };
     expect(contributionFailureMessage("zh-TW", failure)).toContain(
-      "請到「設定 AI 模型」測試連線",
+      "請到「準備 AI」測試連線",
     );
     expect(contributionFailureMessage("zh-CN", failure)).not.toContain(
       "「模型」",
     );
     expect(contributionFailureMessage("en", failure)).toContain(
-      "the “Set up AI models” step",
+      "the “Prepare AI” step",
     );
   });
 

@@ -40,11 +40,10 @@ saved URL.
 3. 網站發布後回到 RepoNPC，按「核對 Pages」檢查入口頁與
    `export-manifest.json`。只有兩者都與本機重新建立的匯出內容逐位元組
    相符時，才會標示為已核對並提供 Pages 卡片連結。
-4. 按「預覽 README 內容」核對完整檔案，再按「下載 README.md」。
-   下載時會再次核對目前內容與 Pages 公開卡片；不必另上傳圖片。
-   README.md 必須放在「與 GitHub 帳號同名的公開 repository」根目錄，
-   才能顯示在個人首頁。已有 README 時先比較並保留原文，也可使用
-   原有卡片 GIF 下載／上傳與複製區塊，追加名片。RepoNPC 不會自動覆寫。
+4. 核對成功後，「GitHub 個人頁」區塊會直接提供兩種做法：
+   - **已經有個人頁 README：**按「複製名片」貼入既有 README，保留原文。名片直接引用已核對 Pages 網站上的 `card-light-<語言>.gif`，不必另外上傳圖片。
+   - **還沒有個人頁 README：**先按「預覽 README 內容」核對完整檔案，再按「下載 README.md」。下載時會再次核對目前內容與 Pages 公開卡片，將檔案放到「與 GitHub 帳號同名的公開 repository」根目錄。
+   RepoNPC 不會自動覆寫 README；手動下載／上傳卡片 GIF 保留在選填區。
 5. （選填，最後一步）要讓訪客取得即時回答，才需要 Tailscale：先在這台電腦
    安裝並登入（並依官方說明開啟 HTTPS 憑證與 Funnel，只需一次），然後在
    「即時聊天」區按「開啟即時聊天」，RepoNPC 會自動設定，不必填網址或輸入
@@ -59,13 +58,15 @@ for `reponpc-site.zip`. Confirm the download completed and extract
 it. Upload the export to your dedicated repository, including `.nojekyll`. After
 publication, choose Verify Pages in RepoNPC. The entrance page and
 `export-manifest.json` must both match the locally rebuilt export byte for byte
-before the page is marked verified and its card link is offered. Preview the
-complete file with Preview README content, then select Download README.md.
-Download rechecks the current snapshot and public Pages card, so no separate
-image upload is needed. README.md must be at the root of a public repository
-with the same name as the GitHub account to appear on the profile. Compare and
-preserve existing README content first, or append the existing copied card block
-with the manual GIF upload path. RepoNPC never overwrites README automatically.
+before the page is marked verified and its card link is offered. After verification succeeds, the GitHub profile section offers two choices directly:
+if you already have a profile README, select Copy card and paste the snippet
+into your existing README (it references the verified Pages site's
+`card-light-<locale>.gif`, so no separate image upload is needed); if you do
+not have a profile README yet, preview with Preview README content and select
+Download README.md to upload to the root of a public repository with the same
+name as your GitHub account. Download rechecks the current snapshot and public
+Pages card. RepoNPC never overwrites README automatically; the manual GIF
+upload path stays under the optional disclosure.
 Live chat is optional and last: only if visitors should get live answers, install
 Tailscale and sign in on this computer (turn on HTTPS certificates and Funnel in
 the official Tailscale pages once), select Turn on live chat in the Live chat

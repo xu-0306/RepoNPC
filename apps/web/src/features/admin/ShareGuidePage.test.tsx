@@ -47,6 +47,12 @@ describe("ShareGuidePage", () => {
       expect(markup).toContain("export-manifest.json");
       expect(markup).not.toContain("reponpc-manifest.json");
       expect(markup).toContain("Uploading replaces the old file.");
+      expect(markup).toContain("Already have a profile README");
+      expect(markup).toContain("Copy card");
+      expect(markup).toContain("No profile README yet");
+      expect(markup).toContain("Download README.md");
+      expect(markup).toContain("check that your website opens");
+      expect(markup).not.toMatch(/ask a question|試問一個問題/i);
     },
   );
 

@@ -7,7 +7,6 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminPage, restoreBatchResults } from "./AdminPage";
 import { ChatProfilePanel, type ChatProfileView } from "./ChatProfilePanel";
-import { AnalysisSelectionPanel } from "./AnalysisSelectionPanel";
 import { GuidedOnboardingView } from "./GuidedOnboardingView";
 import {
   CONTRIBUTION_RETRY_DELAYS_MS,
@@ -1345,28 +1344,24 @@ describe("analysis setup request integration", () => {
         Record<string, unknown>
       >;
     }
-    function setupNodes() {
-      const setup = guided().props.modelSetupView as ReactElement<
+    function setupElement() {
+      return guided().props.modelSetupView as ReactElement<
         Record<string, unknown>
       >;
-      return [setup.props.chatView, setup.props.selectionView] as Node[];
     }
     await draw();
-    const chatPanel = setupNodes().find(
-      (node) => node.type === ChatProfilePanel,
-    )!;
+    const chatPanel = setupElement().props.chatView as Node;
+    expect(chatPanel.type).toBe(ChatProfilePanel);
     (chatPanel.props.onProbe as (id: string) => void)("chat");
     await draw();
-    const panel = setupNodes().find(
-      (node) => node.type === AnalysisSelectionPanel,
-    )!;
-    const options = panel.props.connections as ModelConnectionView[];
+    const setup = setupElement();
+    const options = setup.props.connections as ModelConnectionView[];
     expect(options[0].revision).toBe(2);
-    const tested = (panel.props.chatProfiles as ChatProfileView[])[0];
+    const tested = (setup.props.chatProfiles as ChatProfileView[])[0];
     expect(tested.connection_revision).toBe(options[0].revision);
     expect(tested.status).toBe("ready");
     (
-      panel.props.onSelect as (
+      setup.props.onSelectAnalysis as (
         chat: string,
         finder: string,
         generation: number,

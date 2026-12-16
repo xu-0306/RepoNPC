@@ -9,23 +9,32 @@ import type { GuidedOnboardingState, SiteLocales } from "./guidedOnboarding";
 const COPY = {
   "zh-TW": {
     title: "網站語言",
-    hint: "至少選擇一種語言。最後一種語言無法取消選取。欄位會依此順序顯示。",
+    hint: "只勾選你能檢查的語言，每個勾選的語言都需要填寫文字。至少選一種，最後一種語言無法取消選取。",
     up: "上移",
     down: "下移",
     default: "預設語言",
+    add: "新增語言",
+    addConfirmedDescription:
+      "新增語言不會遺失現有文字，但需要重新確認已確認的貢獻內容。",
     remove: "移除語言",
     description:
       "此語言已有文字。移除後將刪除這些欄位的文字，並需要重新確認貢獻內容。",
+    removeConfirmedDescription: "移除此語言後，需要重新確認已確認的貢獻內容。",
   },
   en: {
     title: "Site languages",
-    hint: "Select at least one language. The last language cannot be unchecked. Fields follow this order.",
+    hint: "Only tick the languages you can check; you fill in the text for each ticked language. Keep at least one. The last language cannot be unchecked.",
     up: "Move up",
     down: "Move down",
     default: "Default language",
+    add: "Add language",
+    addConfirmedDescription:
+      "Adding a language keeps all existing text, but confirmed contributions must be confirmed again.",
     remove: "Remove language",
     description:
       "This language contains text. Removing it drops that text and requires contribution confirmation again.",
+    removeConfirmedDescription:
+      "Removing this language requires confirming your confirmed contributions again.",
   },
 } as const;
 
@@ -84,20 +93,36 @@ export function SiteLanguages({
     ].some((text) => Boolean(text[tag]?.trim()));
   }
 
+  const hasConfirmedContribution = state.repositories.some(
+    (repository) => repository.confirmedContribution !== null,
+  );
+
   async function toggle(tag: LanguageTag) {
     if (disabled) return;
     if (!supported.includes(tag)) {
+      if (
+        hasConfirmedContribution &&
+        !(await confirm({
+          title: `${copy.add} (${endonym(tag)})`,
+          description: copy.addConfirmedDescription,
+          confirmLabel: copy.add,
+        }))
+      )
+        return;
       onChange({ ...state.locales, supported: [...supported, tag] });
       return;
     }
     if (supported.length === 1) return;
+    const hasText = holdsText(tag);
     if (
-      holdsText(tag) &&
+      (hasText || hasConfirmedContribution) &&
       !(await confirm({
         title: `${copy.remove} (${endonym(tag)})`,
-        description: copy.description,
+        description: hasText
+          ? copy.description
+          : copy.removeConfirmedDescription,
         confirmLabel: copy.remove,
-        destructive: true,
+        destructive: hasText,
       }))
     )
       return;

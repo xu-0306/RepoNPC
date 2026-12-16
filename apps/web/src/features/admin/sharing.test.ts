@@ -5,6 +5,7 @@ import {
   pagesUrlOrigin,
   safeShareFields,
   verifiedPagesMarkdown,
+  verifiedPagesUrl,
 } from "./sharing";
 
 describe("pages URL origin", () => {
@@ -55,15 +56,21 @@ describe("GitHub sharing values", () => {
 
   it("targets only a normalized github.io path for a verified Pages README card", () => {
     expect(verifiedPagesMarkdown("https://owner.github.io/", "en")).toBe(
-      "[![Chat with my RepoNPC](./reponpc-card.gif)](<https://owner.github.io/>)",
+      "[![See my work](<https://owner.github.io/card-light-en.gif>)](<https://owner.github.io/>)",
     );
     expect(verifiedPagesMarkdown("https://owner.github.io/", "zh-TW")).toBe(
-      "[![與我的 RepoNPC 對話](./reponpc-card.gif)](<https://owner.github.io/>)",
+      "[![看我的作品](<https://owner.github.io/card-light-zh-TW.gif>)](<https://owner.github.io/>)",
+    );
+    expect(verifiedPagesMarkdown("https://owner.github.io/", "zh-CN")).toBe(
+      "[![看我的作品](<https://owner.github.io/card-light-zh-CN.gif>)](<https://owner.github.io/>)",
+    );
+    expect(verifiedPagesMarkdown("https://owner.github.io/", "es")).toBe(
+      "[![Mira mi trabajo](<https://owner.github.io/card-light-es.gif>)](<https://owner.github.io/>)",
     );
     expect(
       verifiedPagesMarkdown("https://owner.github.io/project/", "en"),
     ).toBe(
-      "[![Chat with my RepoNPC](./reponpc-card.gif)](<https://owner.github.io/project/>)",
+      "[![See my work](<https://owner.github.io/project/card-light-en.gif>)](<https://owner.github.io/project/>)",
     );
     expect(verifiedPagesMarkdown("https://example.com/project/", "en")).toBe(
       "",
@@ -71,6 +78,12 @@ describe("GitHub sharing values", () => {
     expect(
       verifiedPagesMarkdown("https://owner.github.io/project/%2e%2e/", "en"),
     ).toBe("");
+    expect(verifiedPagesUrl("https://owner.github.io/project/")).toBe(
+      "https://owner.github.io/project/",
+    );
+    expect(verifiedPagesUrl("http://owner.github.io/project/")).toBeNull();
+    expect(verifiedPagesUrl("https://owner.github.io/project")).toBeNull();
+    expect(verifiedPagesUrl("https://owner.github.io/project/?x=1")).toBeNull();
   });
 });
 

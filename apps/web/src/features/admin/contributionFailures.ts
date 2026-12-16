@@ -144,8 +144,8 @@ addCopy(
   stages,
   ["provider_authentication"],
   [
-    "分析與回答服務拒絕存取。請到「設定 AI 模型」確認金鑰仍然有效。",
-    "The analysis and answer service refused access. Check that its key is still valid in the “Set up AI models” step.",
+    "分析與回答服務拒絕存取。請到「準備 AI」確認金鑰仍然有效。",
+    "The analysis and answer service refused access. Check that its key is still valid in the “Prepare AI” step.",
   ],
 );
 addCopy(
@@ -169,8 +169,8 @@ addCopy(
   ],
 );
 const unavailable: Copy = [
-  "RepoNPC 暫時無法使用分析與回答服務。請到「設定 AI 模型」測試連線。",
-  "RepoNPC cannot reach the analysis and answer service. Test the connection in the “Set up AI models” step.",
+  "RepoNPC 暫時無法使用分析與回答服務。請到「準備 AI」測試連線。",
+  "RepoNPC cannot reach the analysis and answer service. Test the connection in the “Prepare AI” step.",
 ];
 addCopy(
   "PROVIDER_ERROR",
@@ -192,8 +192,8 @@ addCopy(
   stages,
   ["provider_invalid_response"],
   [
-    "分析與回答服務的回覆無法讀取。請到「設定 AI 模型」測試連線。",
-    "RepoNPC could not read the reply from the analysis and answer service. Test the connection in the “Set up AI models” step.",
+    "分析與回答服務的回覆無法讀取。請到「準備 AI」測試連線。",
+    "RepoNPC could not read the reply from the analysis and answer service. Test the connection in the “Prepare AI” step.",
   ],
 );
 addCopy(
@@ -202,8 +202,8 @@ addCopy(
   stages,
   ["provider_refusal"],
   [
-    "分析與回答服務拒絕提供建議。請到「設定 AI 模型」測試連線。",
-    "The analysis and answer service refused to generate a suggestion. Test the connection in the “Set up AI models” step.",
+    "分析與回答服務拒絕提供建議。請到「準備 AI」測試連線。",
+    "The analysis and answer service refused to generate a suggestion. Test the connection in the “Prepare AI” step.",
   ],
 );
 addCopy(
@@ -212,8 +212,8 @@ addCopy(
   ["prepare", "project"],
   ["model_not_ready"],
   [
-    "分析與回答模型尚未就緒。請到「設定 AI 模型」確認這個選擇。",
-    "The analysis and answer model is not ready. Check this selection in the “Set up AI models” step.",
+    "分析與回答模型尚未就緒。請到「準備 AI」確認這個選擇。",
+    "The analysis and answer model is not ready. Check this selection in the “Prepare AI” step.",
   ],
   "chat",
 );
@@ -223,8 +223,8 @@ addCopy(
   ["prepare", "project"],
   ["model_not_ready"],
   [
-    "資料查找模型尚未就緒。請到「設定 AI 模型」確認這個選擇。",
-    "The content finder is not ready. Check this selection in the “Set up AI models” step.",
+    "資料查找模型尚未就緒。請到「準備 AI」確認這個選擇。",
+    "The content finder is not ready. Check this selection in the “Prepare AI” step.",
   ],
   "content_finder",
 );
@@ -234,8 +234,8 @@ addCopy(
   ["prepare", "project"],
   ["model_not_ready"],
   [
-    "產生建議所需的模型尚未就緒。請到「設定 AI 模型」確認選擇。",
-    "The models needed for suggestions are not ready. Check your selections in the “Set up AI models” step.",
+    "產生建議所需的模型尚未就緒。請到「準備 AI」確認選擇。",
+    "The models needed for suggestions are not ready. Check your selections in the “Prepare AI” step.",
   ],
 );
 addCopy(

@@ -296,21 +296,21 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     title: "引導式作品集設定",
     introTitle: "讓 RepoNPC 認識你的作品",
     introBody:
-      "選擇公開的 GitHub 專案，確認系統找到的資訊，再補上你自己的貢獻。完成後會得到一張放在 README 的名片，訪客點開就能聊你的作品。",
+      "選幾個公開的 GitHub 專案，確認系統找到的內容，再寫下你做了什麼。完成後會得到一張名片，放在你的 GitHub 個人頁。訪客點名片，就能看你的作品和你核准的問答。想讓訪客直接打字聊天，之後可以另外開啟，你的電腦需要開著。",
     outcome: "你會得到",
     outcomeItems: [
-      "清楚分開的專案中可確認的資訊與 AI 推論",
-      "只在你確認或編輯後才會成為你已確認的個人貢獻",
-      "不需要 GitHub 寫入權杖也能驗證、預覽、複製或下載的設定草稿",
+      "一張放在 GitHub 個人頁的名片",
+      "一個公開網站，有你的作品和你核准的問答",
+      "你的貢獻只寫你確認過的內容",
     ],
     start: "開始引導設定",
-    startAi: "設定 AI 並開始",
-    startManual: "先手動建立作品集",
+    startAi: "製作 GitHub 名片",
+    startManual: "先不用 AI，自己寫草稿",
     startAiHelp:
-      "先設定、測試並確認選用回答／分析模型與資料查找模型，再選專案讓 AI 分析。進入設定不會自動下載或呼叫模型，也不會發布作品集。",
+      "第一步是準備 AI。需要下載檔案時，會先告訴你大小，你同意才下載。內容不會自動公開。",
     startManualHelp:
-      "不需模型即可手動填寫、確認、預覽、儲存及備份草稿。準備 NPC 與即時聊天仍需模型；建立草稿不等於公開分享。",
-    modelsHeading: "設定 AI 模型",
+      "不用 AI 也能撰寫、預覽和備份草稿。要把名片放上網站時，還是需要準備 AI。",
+    modelsHeading: "準備 AI",
     returnWithoutSetup: "返回準備 NPC",
     modelReturnHelp: "內容草稿已保留。完成模型設定後可返回準備 NPC。",
     advanced: "編輯設定檔",
@@ -318,7 +318,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     progress: "引導設定進度",
     steps: {
       intro: "歡迎",
-      models: "設定 AI 模型",
+      models: "準備 AI",
       repositories: "探索與選擇",
       analysis: "分析",
       contributions: "確認貢獻",
@@ -542,21 +542,21 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     title: "Guided portfolio setup",
     introTitle: "Let RepoNPC understand your work",
     introBody:
-      "Choose your public GitHub projects, check what we found in them, and add your own contribution. When you finish, you get a card for your README. Visitors click it to chat about your work.",
+      "Choose a few public GitHub projects, check what RepoNPC found in them, and write what you did. When you finish, you get a card for your GitHub profile. Visitors select the card to see your work and the questions and answers you approved. If you want visitors to type live chat questions, you can turn that on separately later while your computer stays on.",
     outcome: "You will get",
     outcomeItems: [
-      "Project information you can verify, kept separate from AI inferences",
-      "Your confirmed contribution appears only after you accept or edit it",
-      "A YAML configuration draft that works without a GitHub writeback token",
+      "A card for your GitHub profile",
+      "A public website with your work and the questions and answers you approved",
+      "Your contribution includes only what you confirmed",
     ],
     start: "Start guided setup",
-    startAi: "Set up AI and start",
-    startManual: "Build manually first",
+    startAi: "Make my GitHub card",
+    startManual: "Draft without AI first",
     startAiHelp:
-      "Before choosing projects for AI analysis, set up, test and explicitly select both answer/analysis and content finder models. Entering setup does not download, call a model or publish your portfolio.",
+      "Step 1 prepares AI. Before any file downloads, RepoNPC shows its size and waits for your consent. Nothing is published automatically.",
     startManualHelp:
-      "You can write, confirm, preview, save or back up a draft manually without a model. Preparing the NPC and live chat still need models later. Creating a draft does not publish it.",
-    modelsHeading: "Set up AI models",
+      "You can write, preview, and back up a draft without AI. Preparing AI is still required before putting the card on a website.",
+    modelsHeading: "Prepare AI",
     returnWithoutSetup: "Return to prepare NPC",
     modelReturnHelp:
       "Your content draft is kept. Return to prepare the NPC after model setup.",
@@ -565,7 +565,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     progress: "Guided setup progress",
     steps: {
       intro: "Welcome",
-      models: "Set up AI models",
+      models: "Prepare AI",
       repositories: "Discover and select",
       analysis: "Analyze",
       contributions: "Confirm contribution",
@@ -2079,23 +2079,56 @@ function ModelsStep({
       <h2 className="visually-hidden" id="guided-models-heading">
         {copy.modelsHeading}
       </h2>
-      <div className="guided-onboarding__models-intro">
-        {modelSetupReturn && <p>{copy.modelReturnHelp}</p>}
-        <button
-          className="px-button px-button--quiet"
-          disabled={busy}
-          onClick={() => onAction({ type: "START_MANUAL" })}
-          type="button"
-        >
-          {modelSetupReturn ? copy.returnWithoutSetup : copy.startManual}
-        </button>
-      </div>
+      {modelSetupReturn && (
+        <div className="guided-onboarding__models-intro">
+          <p>{copy.modelReturnHelp}</p>
+          <button
+            className="px-button px-button--quiet"
+            disabled={busy}
+            onClick={() => onAction({ type: "START_MANUAL" })}
+            type="button"
+          >
+            {copy.returnWithoutSetup}
+          </button>
+        </div>
+      )}
       {modelSetupView ?? <p>{copy.providerUnknown}</p>}
     </section>
   );
 }
 
+/** One line naming the current site languages; opens to change them. */
+function SiteLanguagesLine({
+  className,
+  locale,
+  state,
+  disabled,
+  onAction,
+}: {
+  className: string;
+  locale: Locale;
+  state: GuidedOnboardingState;
+  disabled: boolean;
+  onAction: GuidedOnboardingViewProps["onAction"];
+}) {
+  return (
+    <details className={className}>
+      <summary>
+        {copyFor(locale, "網站語言：", "Site languages: ")}
+        {state.locales.supported.map(endonym).join(copyFor(locale, "、", ", "))}
+      </summary>
+      <SiteLanguages
+        locale={locale}
+        state={state}
+        disabled={disabled}
+        onChange={(locales) => onAction({ type: "SET_LOCALES", locales })}
+      />
+    </details>
+  );
+}
+
 function RepositoriesStep({
+  locale,
   state,
   copy,
   busy,
@@ -2103,6 +2136,7 @@ function RepositoriesStep({
   onDiscover,
   onResolve,
 }: {
+  locale: Locale;
   state: GuidedOnboardingState;
   copy: Copy;
   busy: boolean;
@@ -2250,6 +2284,13 @@ function RepositoriesStep({
         </details>
       </details>
 
+      <SiteLanguagesLine
+        className="p4-w1-sources"
+        locale={locale}
+        state={state}
+        disabled={state.selectionConfirmed || busy}
+        onAction={onAction}
+      />
       <section aria-labelledby="guided-repository-list-heading">
         <h3 className="visually-hidden" id="guided-repository-list-heading">
           {copy.repositoryHeading}
@@ -3154,11 +3195,12 @@ function ProfileStep({
       className="guided-onboarding__step p4-w2 p4-w2--profile px-panel px-panel--raised"
     >
       <h2 id="guided-profile-heading">{copy.profileHeading}</h2>
-      <SiteLanguages
+      <SiteLanguagesLine
+        className="p4-w2__info"
         locale={locale}
         state={state}
         disabled={busy}
-        onChange={(locales) => onAction({ type: "SET_LOCALES", locales })}
+        onAction={onAction}
       />
       <details className="p4-w2__info px-info">
         <summary>ⓘ {copy.p4Help}</summary>
@@ -3963,6 +4005,7 @@ export function GuidedOnboardingView({
             <RepositoriesStep
               busy={busy}
               copy={copy}
+              locale={locale}
               onAction={onAction}
               onDiscover={onDiscover}
               onResolve={onResolve}
