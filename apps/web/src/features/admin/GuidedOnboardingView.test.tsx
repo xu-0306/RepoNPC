@@ -131,8 +131,7 @@ function profileView(input: GuidedOnboardingViewProps) {
   const tree = GuidedOnboardingView(input);
   const step = elements(tree).find(
     (node) =>
-      typeof node.type === "function" &&
-      ["ProfileStep", "ReviewStep"].includes(node.type.name),
+      typeof node.type === "function" && node.type.name === "ProfileStep",
   )!;
   const body = (step.type as (props: unknown) => ReactNode)(step.props);
   const fields = elements(body).find(
@@ -203,24 +202,21 @@ describe("ADR-078 profile UI", () => {
         const html = renderToStaticMarkup(view.body);
         expect(html).toContain(view.copy.conversionUnreviewed);
         expect(html).not.toContain(view.copy.translationUnreviewed);
-        input.onAction({ type: "CONFIRM_PROFILE" });
-        const review = profileView(input);
-        const reviewMarkup = renderToStaticMarkup(review.body);
-        expect(reviewMarkup).toContain(
+        expect(html).toContain(
           (view.copy.unreviewedTranslations as (count: number) => string)(
             PROFILE_FIELDS.length,
           ),
         );
-        expect(reviewMarkup).toContain(
+        expect(html).toContain(
           `<ul>${PROFILE_FIELDS.map(
             (field) =>
               `<li>${view.copy[`${field}Label`]} (${endonym(target)})</li>`,
           ).join("")}</ul>`,
         );
-        const create = review.nodes.find(
+        const create = view.nodes.find(
           (node) =>
             node.type === "button" &&
-            node.props.children === review.copy.createDraft,
+            node.props.children === view.copy.confirmProfile,
         )!;
         expect(create.props.disabled).toBe(false);
       } finally {
@@ -305,13 +301,13 @@ describe("ADR-078 profile UI", () => {
   );
 
   it.each(initialLanguages)(
-    "keeps site order in the review step with admin $tag",
+    "keeps site order in the draft overview with admin $tag",
     ({ tag }) => {
       const markup = renderToStaticMarkup(
         <GuidedOnboardingView
           {...props({
             locale: tag,
-            state: state({ step: "review", profile }),
+            state: state({ step: "draft", profile }),
           })}
         />,
       );
@@ -334,7 +330,7 @@ describe("ADR-078 profile UI", () => {
     directHooks.refs = [];
     try {
       const { copy } = profileView(
-        props({ locale: "en", state: state({ step: "review", profile }) }),
+        props({ locale: "en", state: state({ step: "profile", profile }) }),
       );
       const unreviewed = copy.unreviewedTranslations as (
         count: number,
@@ -465,7 +461,7 @@ describe("ADR-078 profile UI", () => {
       const action = tag === "en" ? "Fill empty fields" : "補齊空白欄位";
       expect(markup).toContain(action);
       expect(markup).toMatch(
-        /disabled=""[^>]*>[^<]*(?:Confirm profile|確認基本資料)/,
+        /disabled=""[^>]*>[^<]*(?:Confirm and see my card|確認資料，看名片)/,
       );
       const field = markup.match(
         new RegExp(`<textarea[^>]*id="guided-profile-greeting-${tag}"[^>]*>`),
@@ -687,20 +683,17 @@ describe("ADR-078 profile UI", () => {
         ]);
         view = profileView(input);
         expect(view.translation.unreviewedCount).toBe(1);
-        input.onAction({ type: "CONFIRM_PROFILE" });
-        view = profileView(input);
-        expect(input.state.step).toBe("review");
-        const reviewMarkup = renderToStaticMarkup(view.body);
-        expect(reviewMarkup).toContain(
+        const profileMarkup = renderToStaticMarkup(view.body);
+        expect(profileMarkup).toContain(
           (view.copy.unreviewedTranslations as (count: number) => string)(1),
         );
-        expect(reviewMarkup).toContain(
+        expect(profileMarkup).toContain(
           `<ul><li>${view.copy.greetingLabel} (${endonym(tag)})</li></ul>`,
         );
         const createDraft = view.nodes.find(
           (node) =>
             node.type === "button" &&
-            node.props.children === view.copy.createDraft,
+            node.props.children === view.copy.confirmProfile,
         )!;
         expect(createDraft.props.disabled).toBe(false);
         (createDraft.props.onClick as () => void)();
@@ -1072,7 +1065,6 @@ it("sweeps admin chrome in every guided step and preserves sourced text", () => 
         "analysis",
         "contributions",
         "profile",
-        "review",
         "draft",
       ]
         .map((step) =>
@@ -1105,11 +1097,10 @@ describe.each(LANGUAGES)("AC-108 batch recovery in $tag", ({ tag, chrome }) => {
     "analysis",
     "contributions",
     "profile",
-    "review",
     "draft",
   ] as const)("keeps one usable batch panel at the %s step", (step) => {
     const cancel =
-      chrome === "en" ? "Cancel batch" : chromeText(tag, "取消批次");
+      chrome === "en" ? "Cancel analysis" : chromeText(tag, "取消分析");
     for (const status of [
       "queued",
       "running",
@@ -1130,15 +1121,18 @@ describe.each(LANGUAGES)("AC-108 batch recovery in $tag", ({ tag, chrome }) => {
         />,
       );
       expect(markup.match(/id="batch-analysis-heading"/g)).toHaveLength(1);
-      const button = markup.match(
+      const cancelButton = markup.match(
         new RegExp(`<button[^>]*>${cancel}</button>`),
-      )![0];
-      expect(button.includes("disabled")).toBe(status === "cancelling");
+      )?.[0];
       if (status === "cancelling") {
+        expect(cancelButton).toBeUndefined();
         expect(markup).toMatch(
           /<p[^>]*aria-live="polite"[^>]*data-batch-status="cancelling"[^>]*role="status"/,
         );
         expect(markup).toContain(chrome === "en" ? "Cancelling" : "取消中");
+      } else {
+        expect(cancelButton).toBeDefined();
+        expect(cancelButton!.includes("disabled")).toBe(false);
       }
       if (step !== "intro") {
         expect(markup).toMatch(
@@ -1170,7 +1164,6 @@ describe.each(LANGUAGES)("AC-108 batch recovery in $tag", ({ tag, chrome }) => {
         "analysis",
         "contributions",
         "profile",
-        "review",
         "draft",
       ] as const) {
         const markup = renderToStaticMarkup(
@@ -1224,7 +1217,7 @@ describe.each(LANGUAGES)("AC-108 batch recovery in $tag", ({ tag, chrome }) => {
     expect(markup).not.toContain("PRIVATE_ERROR_CANARY");
     expect(markup).not.toMatch(
       new RegExp(
-        `<button[^>]*disabled[^>]*>(Cancel batch|${chromeText(tag, "取消批次")})</button>`,
+        `<button[^>]*disabled[^>]*>(Cancel analysis|${chromeText(tag, "取消分析")})</button>`,
       ),
     );
     expect(markup).toMatch(/<button[^>]*disabled[^>]*>(Back|返回)<\/button>/);
@@ -1487,7 +1480,7 @@ describe("GuidedOnboardingView", () => {
         markup.indexOf('<footer class="p4-w2__confirm p4-w2__draft-confirm"'),
       );
       expect(footer.match(/px-button--primary/g)).toHaveLength(1);
-      expect(footer).toMatch(
+      expect(markup).toMatch(
         /<details[^>]*><summary>[\s\S]*?<pre class="p7-draft-yaml px-field"/,
       );
     },
@@ -1638,7 +1631,7 @@ describe("GuidedOnboardingView", () => {
         const interaction =
           locale === "en" ? "onKeyDownCapture" : "onClickCapture";
         (restored.section.props[interaction] as () => void)();
-        input.state = { ...input.state, step: "review" };
+        input.state = { ...input.state, step: "draft" };
         view().effects.forEach((effect) => effect());
         expect(heading.scrollIntoView).toHaveBeenCalledExactlyOnceWith({
           block: "start",
@@ -1764,7 +1757,7 @@ describe("GuidedOnboardingView", () => {
         locale === "zh-TW" ? "分析與回答模型" : "Analysis and chat",
       );
       expect(markup).toContain(
-        locale === "zh-TW" ? "資料查找模型" : "Content finder",
+        locale === "zh-TW" ? "找專案內容的模型" : "Content finder",
       );
       expect(markup).toContain(
         `<span>confirmed-chat-model</span><span class="px-badge">${locale === "zh-TW" ? "已測試" : "Tested"}</span>`,
@@ -1889,19 +1882,42 @@ describe("GuidedOnboardingView", () => {
   });
 
   it("renders keyboard-operable repository checkboxes and visible disabled reasons", () => {
-    const markup = renderToStaticMarkup(
+    const freshMarkup = renderToStaticMarkup(
+      <GuidedOnboardingView
+        {...props({
+          state: state({
+            step: "repositories",
+            selectionConfirmed: false,
+            repositories: [
+              repository({
+                analysisStatus: "idle",
+                analysis: null,
+                confirmedSelectionFingerprint: null,
+              }),
+            ],
+          }),
+        })}
+      />,
+    );
+
+    expect(freshMarkup).toContain('type="checkbox"');
+    expect(freshMarkup).toContain("octocat/demo");
+    expect(freshMarkup).toContain("Analyze this project");
+    expect(freshMarkup).toContain(
+      "RepoNPC will read these public projects from GitHub and send them to your chosen AI. Cloud AI providers may charge fees.",
+    );
+    expect(freshMarkup).toContain("1 selected of 1");
+    expect(freshMarkup).toContain("Use the keyboard to choose");
+
+    const unchangedMarkup = renderToStaticMarkup(
       <GuidedOnboardingView
         {...props({
           state: state({ step: "repositories", selectionConfirmed: false }),
         })}
       />,
     );
-
-    expect(markup).toContain('type="checkbox"');
-    expect(markup).toContain("octocat/demo");
-    expect(markup).toContain("Confirm selection and continue to analysis");
-    expect(markup).toContain("1 selected of 1");
-    expect(markup).toContain("Use the keyboard to choose");
+    expect(unchangedMarkup).toContain(">Continue</button>");
+    expect(unchangedMarkup).not.toContain("Cloud AI providers may charge fees");
 
     const emptySelection = renderToStaticMarkup(
       <GuidedOnboardingView
@@ -2419,10 +2435,6 @@ describe("GuidedOnboardingView", () => {
         chrome === "zh-TW"
           ? chromeText(tag, "這個專案還沒分析。按「分析專案」開始。")
           : "This project hasn’t been analyzed yet. Select “Analyze project” to start.";
-      const activeMessage =
-        chrome === "zh-TW"
-          ? chromeText(tag, "這個專案還沒分析。請查看上方的批次進度。")
-          : "This project hasn’t been analyzed yet. Check the batch progress above.";
       const required =
         chrome === "zh-TW"
           ? chromeText(tag, "請先確認專案選取。")
@@ -2455,7 +2467,8 @@ describe("GuidedOnboardingView", () => {
       const active = render({
         batchAnalysisView: <section>Analysis progress</section>,
       });
-      expect(active).toContain(activeMessage);
+      expect(active).toContain("Analysis progress");
+      expect(active).not.toContain('data-analysis-result="octocat/demo"');
       expect(active).not.toContain(`>${label}</button>`);
       expect(active).not.toContain(required);
 
@@ -2487,11 +2500,12 @@ describe("GuidedOnboardingView", () => {
     );
 
     expect(activeMarkup).toContain('id="batch-analysis-fixture"');
-    expect(activeMarkup).toContain("Start batch analysis");
+    expect(activeMarkup).not.toContain("Start analysis");
     expect(activeMarkup).not.toContain("Model connection");
-    expect(activeMarkup).toMatch(
-      /<button[^>]*disabled[^>]*>Describe my contribution<\/button>/,
-    );
+    expect(activeMarkup).not.toContain('data-analysis-result="octocat/demo"');
+    expect(activeMarkup).not.toContain('class="guided-analysis__actions"');
+    expect(activeMarkup).not.toContain("Describe my contribution");
+    expect(activeMarkup).not.toContain("Wait for the current analysis");
     expect(activeMarkup).toMatch(/<button[^>]*disabled[^>]*>Back<\/button>/);
     expect(activeMarkup).toMatch(
       /<button[^>]*disabled[^>]*>Start over<\/button>/,
@@ -2513,13 +2527,13 @@ describe("GuidedOnboardingView", () => {
       />,
     );
     expect(terminalMarkup).toMatch(
-      /<button[^>]*>Describe my contribution<\/button>/,
+      /<button[^>]*px-button--primary[^>]*>Describe my contribution<\/button>/,
     );
     expect(terminalMarkup).not.toMatch(
       /<button[^>]*disabled[^>]*>Describe my contribution<\/button>/,
     );
     expect(terminalMarkup).toMatch(
-      /<button(?![^>]*disabled)[^>]*>Start batch analysis<\/button>/,
+      /<button(?![^>]*disabled)[^>]*px-button--secondary[^>]*>Check for updates and analyze again<\/button>/,
     );
     expect(terminalMarkup).not.toContain("Run the checks again");
     expect(terminalMarkup).toMatch(/<button[^>]*>Back<\/button>/);
@@ -2528,6 +2542,9 @@ describe("GuidedOnboardingView", () => {
     expect(terminalMarkup).toContain(`href="${analysis.facts[0].url}"`);
     expect(terminalMarkup).toContain("Reusable parser");
     expect(terminalMarkup).not.toContain("<pre");
+    expect(
+      terminalMarkup.indexOf('data-analysis-result="octocat/demo"'),
+    ).toBeLessThan(terminalMarkup.indexOf("Batch complete"));
     expect(
       terminalMarkup.indexOf('class="guided-analysis__actions"'),
     ).toBeGreaterThan(
@@ -2602,14 +2619,13 @@ describe("GuidedOnboardingView", () => {
         );
       const label =
         chrome === "zh-TW"
-          ? chromeText(tag, "開始批次分析")
-          : "Start batch analysis";
+          ? chromeText(tag, "檢查更新並再分析")
+          : "Check for updates and analyze again";
       const retry =
         chrome === "zh-TW" ? chromeText(tag, "重新分析") : "Analyze again";
       const active = render(false);
-      expect(active).toMatch(
-        new RegExp(`<button[^>]*disabled[^>]*>${label}</button>`),
-      );
+      expect(active).not.toContain(`>${label}</button>`);
+      expect(active).not.toContain('data-analysis-result="octocat/project-0"');
       expect(active).not.toContain(`>${retry}</button>`);
       const markup = render(true);
       expect(markup).toMatch(new RegExp(`<button[^>]*>${label}</button>`));
@@ -2691,8 +2707,8 @@ describe("GuidedOnboardingView", () => {
           },
           false,
           chrome === "zh-TW"
-            ? "上次檢查已過期。按「開始批次分析」時會重新檢查。"
-            : "The last check expired. Start batch analysis to check again.",
+            ? "上次檢查已過期。開始分析時會自動重新檢查。"
+            : "The last check expired. It runs again automatically when you start analysis.",
         ],
         [
           {
@@ -2705,11 +2721,11 @@ describe("GuidedOnboardingView", () => {
             : "Fix the problems listed in the checks before starting analysis.",
         ],
         [
-          { status: "idle" },
-          true,
+          { status: "loading" },
+          false,
           chrome === "zh-TW"
-            ? "等待目前分析完成。"
-            : "Wait for the current analysis to finish.",
+            ? "正在檢查分析條件，請稍候。"
+            : "Checking analysis conditions; please wait.",
         ],
       ] as const;
       for (const [preflight, active, reason] of cases) {
@@ -2731,12 +2747,9 @@ describe("GuidedOnboardingView", () => {
           /<button[^>]*aria-describedby="guided-batch-create-reason"[^>]*>/,
         )?.[0];
         expect(button).toBeDefined();
-        if (
-          preflight.status === "failed" &&
-          preflight.error.code === "ANALYSIS_PLAN_STALE"
-        )
-          expect(button).not.toContain("disabled");
-        else expect(button).toContain("disabled");
+        if (preflight.status === "loading")
+          expect(button).toContain("disabled");
+        else expect(button).not.toContain("disabled");
         expect(markup).toContain(chromeText(tag, reason));
         if (!active) {
           const analyzeAgain =
@@ -2925,7 +2938,7 @@ describe("GuidedOnboardingView", () => {
       />,
     );
     expect(incompleteMarkup).toContain(
-      "Complete the role, summary, and contribution descriptions in every site language before accepting.",
+      "Still missing: Role (繁體中文, English), Project description (繁體中文, English).",
     );
   });
 
@@ -3257,21 +3270,20 @@ describe("GuidedOnboardingView", () => {
         {...props({ state: state({ step: "profile", profile }) })}
       />,
     );
-    expect(complete).toContain("Confirm profile and review draft");
+    expect(complete).toContain("Confirm and see my card");
     expect(complete).not.toContain('class="ux-missing-fields"');
     expect(complete).not.toContain(
       "Complete every bilingual profile field before continuing.",
     );
   });
 
-  it("renders review and draft-ready actions without owning persistence", () => {
-    const reviewMarkup = renderToStaticMarkup(
+  it("renders profile confirm and draft-ready actions without owning persistence", () => {
+    const profileMarkup = renderToStaticMarkup(
       <GuidedOnboardingView
         {...props({
           state: state({
-            step: "review",
+            step: "profile",
             profile,
-            profileConfirmed: true,
             repositories: [
               repository({
                 confirmedContribution: {
@@ -3284,21 +3296,34 @@ describe("GuidedOnboardingView", () => {
         })}
       />,
     );
-    expect(reviewMarkup).toContain("Review confirmed content");
-    expect(reviewMarkup).toContain(">Finish content</button>");
-    expect(reviewMarkup).not.toContain("Finish content and preview");
-    expect(reviewMarkup).toContain("Confirmed");
-    expect(reviewMarkup).toContain("共同維護者");
-    expect(reviewMarkup).toContain("Co-maintainer");
-    expect(reviewMarkup).toContain("維護 parser");
-    expect(reviewMarkup).toContain("Maintained the parser");
+    expect(profileMarkup).toContain(">Confirm and see my card</button>");
 
-    const reviewMarkupZh = renderToStaticMarkup(
+    const profileMarkupZh = renderToStaticMarkup(
       <GuidedOnboardingView
         {...props({
           locale: "zh-TW",
           state: state({
-            step: "review",
+            step: "profile",
+            profile,
+            repositories: [
+              repository({
+                confirmedContribution: {
+                  ...proposal,
+                  evidence_class: "OWNER_ASSERTION",
+                },
+              }),
+            ],
+          }),
+        })}
+      />,
+    );
+    expect(profileMarkupZh).toContain(">確認資料，看名片</button>");
+
+    const draftMarkup = renderToStaticMarkup(
+      <GuidedOnboardingView
+        {...props({
+          state: state({
+            step: "draft",
             profile,
             profileConfirmed: true,
             repositories: [
@@ -3313,19 +3338,14 @@ describe("GuidedOnboardingView", () => {
         })}
       />,
     );
-    expect(reviewMarkupZh).toContain(">完成內容</button>");
-    expect(reviewMarkupZh).not.toContain("完成內容並預覽");
-
-    const draftMarkup = renderToStaticMarkup(
-      <GuidedOnboardingView
-        {...props({
-          state: state({ step: "draft", profile, profileConfirmed: true }),
-        })}
-      />,
-    );
-    expect(draftMarkup).toContain(
-      "Content is ready. Open Preview &amp; share to prepare the NPC.",
-    );
+    expect(draftMarkup).toContain("Review confirmed content");
+    expect(draftMarkup).toContain("Confirmed");
+    expect(draftMarkup).toContain("共同維護者");
+    expect(draftMarkup).toContain("Co-maintainer");
+    expect(draftMarkup).toContain("維護 parser");
+    expect(draftMarkup).toContain("Maintained the parser");
+    expect(draftMarkup).toContain(">Preview &amp; share</button>");
+    expect(draftMarkup).toContain(">Edit content</button>");
     expect(draftMarkup).toContain("Copy YAML");
     expect(draftMarkup).toContain("Back up settings (YAML)");
   });
@@ -3522,7 +3542,7 @@ it.each(["zh-TW", "en"] as const)(
 it.each(["zh-TW", "en"] as const)(
   "renders draft recovery in the focused error summary without replacing content in %s",
   (locale) => {
-    const current = state({ step: "review", profile, profileConfirmed: true });
+    const current = state({ step: "profile", profile });
     for (const errorCode of [
       "SERVICE_NOT_READY",
       "VALIDATION_ERROR",
@@ -3549,7 +3569,7 @@ it.each(["zh-TW", "en"] as const)(
       }
       expect(markup).not.toContain("https://github.com/username");
     }
-    expect(current.step).toBe("review");
+    expect(current.step).toBe("profile");
   },
 );
 
@@ -3559,7 +3579,6 @@ it.each([
   "analysis",
   "contributions",
   "profile",
-  "review",
 ] as const)("leaves the %s stepper to the workspace shell", (step) => {
   const markup = renderToStaticMarkup(
     <GuidedOnboardingView {...props({ state: state({ step }) })} />,
@@ -3854,7 +3873,7 @@ describe("analysis run time line and cleanup placement", () => {
     expect(markup).not.toContain('dateTime="2026-11-29T15:49:00Z"');
   });
 
-  it("renders the cleanup button once, outside any details element", () => {
+  it("renders the cleanup button once, inside the closed Details disclosure", () => {
     const markup = renderToStaticMarkup(
       <GuidedOnboardingView
         {...props({
@@ -3866,8 +3885,11 @@ describe("analysis run time line and cleanup placement", () => {
     expect(markup.split("Clear marker")).toHaveLength(2);
     const cleanupAt = markup.indexOf("Clear marker");
     const before = markup.slice(0, cleanupAt);
-    expect(before.split("<details").length - 1).toBe(
+    expect(before.split("<details").length - 1).toBeGreaterThan(
       before.split("</details>").length - 1,
+    );
+    expect(before).toContain(
+      '<details class="p4-w1-diagnostics"><summary>Details</summary>',
     );
     expect(markup).toContain(
       "Only removes replaced records from the list. It does not change whether earlier results are reused.",

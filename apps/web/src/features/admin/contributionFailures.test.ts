@@ -87,7 +87,7 @@ const cases: Array<[Partial<ContributionFailure>, string, string]> = [
       failure_kind: "model_not_ready",
       model_role: "content_finder",
     },
-    "資料查找模型尚未就緒",
+    "找專案內容的模型尚未就緒",
     "content finder is not ready",
   ],
   [

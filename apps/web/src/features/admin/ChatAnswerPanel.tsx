@@ -45,8 +45,8 @@ export function ChatAnswerForm({
           {zh
             ? adminTemplate(
                 locale,
-              )`每題提供給模型的資料塊數量（${CHUNK_COUNT_MIN} 到 ${CHUNK_COUNT_MAX}）`
-            : `Data blocks given to the model per question (${CHUNK_COUNT_MIN} to ${CHUNK_COUNT_MAX})`}
+              )`每題給 AI 看幾段專案內容（${CHUNK_COUNT_MIN} 到 ${CHUNK_COUNT_MAX}）`
+            : `How many passages of project content to give the AI per question (${CHUNK_COUNT_MIN} to ${CHUNK_COUNT_MAX})`}
           <input
             className="px-field"
             id="chat-answer-chunk-count"
@@ -63,8 +63,8 @@ export function ChatAnswerForm({
           locale={locale}
           text={copyFor(
             locale,
-            "資料塊是建立網站資料時，把專案的程式與文件切成的小段。數字越大，越容易找到答案，但每次送給模型的文字也越多、回答越慢。改了馬上對下一個問題生效。",
-            "A data block is a small piece of a project's code or documents, cut when the site data was built. A higher number finds more answers, but sends more text to the model and answers more slowly. A change applies to the very next question.",
+            "建立網站資料時，RepoNPC 會把專案的程式與文件切成一小段一小段。數字越大，越容易找到答案，但每次送給 AI 的文字也越多、回答越慢。改了馬上對下一個問題生效。",
+            "When building the website data, RepoNPC splits your project's code and documents into small passages. A higher number finds more answers, but sends more text to the AI and answers more slowly. A change applies to the very next question.",
           )}
         />
         <label htmlFor="chat-answer-tools">
@@ -78,16 +78,16 @@ export function ChatAnswerForm({
           />{" "}
           {copyFor(
             locale,
-            "讓模型回答前自己查程式（只讀）",
-            "Let the model look things up in the code before answering (read-only)",
+            "回答前讓 AI 先查看專案檔案",
+            "Let the AI look through project files before answering",
           )}
         </label>
         <InfoParagraphs
           locale={locale}
           text={copyFor(
             locale,
-            "開啟後，模型回答前可以先搜尋專案、讀取已收錄的檔案，再挑出要用的資料塊。它只能讀網站資料裡的內容，不能讀你的電腦，也不能執行任何指令。找得更準，但每個問題會多幾次模型呼叫，花得更久也更貴。",
-            "When on, the model may first search the project and read files that are in the site data, then pick the data blocks to use. It can only read what is in the site data, never your computer, and it cannot run anything. It finds answers more reliably, but each question makes a few more model calls, so it is slower and costs more.",
+            "開啟後，AI 回答前可以先搜尋專案、查看已收錄的檔案，再挑出要用的段落。它只會讀取網站資料裡的內容，不能碰你的電腦或網路，也不能執行任何指令。找得更準，但每個問題會多呼叫幾次 AI，回答更久，使用外部服務時也可能花更多費用。",
+            "When on, the AI may first search the project and read files already included in the website data, then pick the passages to use. It can only read what is in the website data—never your computer or the network, and it cannot run commands. It finds answers more reliably, but each question makes a few more AI calls, so answers take longer and may cost more with a paid service.",
           )}
         />
       </fieldset>
@@ -96,8 +96,8 @@ export function ChatAnswerForm({
           {zh
             ? adminTemplate(
                 locale,
-              )`資料塊數量要是 ${CHUNK_COUNT_MIN} 到 ${CHUNK_COUNT_MAX} 的整數。`
-            : `The number of data blocks must be a whole number from ${CHUNK_COUNT_MIN} to ${CHUNK_COUNT_MAX}.`}
+              )`每題給 AI 看的段落數要是 ${CHUNK_COUNT_MIN} 到 ${CHUNK_COUNT_MAX} 的整數。`
+            : `The number of passages per question must be a whole number from ${CHUNK_COUNT_MIN} to ${CHUNK_COUNT_MAX}.`}
         </p>
       )}
       {notice !== "" && (

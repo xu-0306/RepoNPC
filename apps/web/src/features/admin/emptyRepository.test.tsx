@@ -7,13 +7,10 @@ import { GuidedOnboardingView } from "./GuidedOnboardingView";
 import { initialGuidedOnboardingState } from "./guidedOnboarding";
 
 describe.each([
-  [
-    "zh-TW",
-    "這個 GitHub repository 是空專案，沒有內容可以分析。請改選其他專案。",
-  ],
+  ["zh-TW", "這個 GitHub 專案是空的，沒有內容可以分析。請改選其他專案。"],
   [
     "en",
-    "This GitHub repository is an empty project, so there is nothing to analyze. Choose another project.",
+    "This GitHub project is empty, so there is nothing to analyze. Choose another project.",
   ],
 ] as const)("empty repository messages in %s", (locale, message) => {
   it("renders the guided onboarding failure as plain actionable text", () => {

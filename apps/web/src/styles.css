@@ -268,12 +268,13 @@ input {
   width: var(--choice-size);
   padding: 0;
 }
-.admin-workspace button.ux-primary {
+.admin-workspace button.ux-primary:not(:disabled):not([aria-disabled="true"]) {
   background: var(--px-accent);
   border-color: var(--px-line);
   color: var(--px-accent-ink);
 }
-.admin-workspace button.ux-primary:hover:not(:disabled) {
+.admin-workspace
+  button.ux-primary:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--px-accent);
   color: var(--px-accent-ink);
 }
@@ -1458,21 +1459,53 @@ form button {
   width: 100%;
 }
 .admin-workspace__help {
+  position: relative;
+}
+.admin-workspace__help > summary {
   align-items: center;
   color: var(--px-ink);
+  cursor: pointer;
   display: inline-flex;
   font-size: max(14px, 0.875rem);
   gap: 6px;
+  list-style: none;
   min-height: 44px;
-  text-decoration: none;
 }
-.admin-workspace__help > span[aria-hidden="true"] {
+.admin-workspace__help > summary::-webkit-details-marker {
+  display: none;
+}
+.admin-workspace__help > summary > span[aria-hidden="true"] {
   align-items: center;
   border: 2px solid var(--px-line);
   display: inline-flex;
   height: 44px;
   justify-content: center;
   width: 44px;
+}
+.admin-workspace__help-panel {
+  margin-top: 8px;
+  max-width: calc(100vw - 32px);
+  overflow-wrap: anywhere;
+  padding: 12px 16px;
+  position: absolute;
+  right: 0;
+  top: 100%;
+  white-space: normal;
+  width: min(24rem, calc(100vw - 32px));
+  z-index: 20;
+}
+.admin-workspace__help-lead {
+  font-weight: 700;
+  margin: 0 0 8px;
+}
+.admin-workspace__help-steps {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding-left: 1.25rem;
+}
+.admin-workspace__help-steps li {
+  line-height: 1.45;
 }
 .admin-workspace__owner {
   align-items: center;
@@ -2040,20 +2073,30 @@ form button {
   font-size: max(14px, 0.875rem);
   border-color: var(--px-line);
 }
-.character-converter .px-button--primary.px-button--primary {
+.character-converter
+  .px-button--primary.px-button--primary:not(:disabled):not(
+    [aria-disabled="true"]
+  ) {
   background: var(--px-accent);
   color: var(--px-accent-ink);
 }
 .character-converter
-  .px-button--primary.px-button--primary:hover:not(:disabled) {
+  .px-button--primary.px-button--primary:hover:not(:disabled):not(
+    [aria-disabled="true"]
+  ) {
   color: var(--px-accent-ink);
 }
-.character-converter .px-button--secondary.px-button--secondary {
+.character-converter
+  .px-button--secondary.px-button--secondary:not(:disabled):not(
+    [aria-disabled="true"]
+  ) {
   background: var(--px-surface-alt);
   color: var(--px-ink);
 }
 .character-converter
-  .px-button--secondary.px-button--secondary[aria-pressed="true"] {
+  .px-button--secondary.px-button--secondary[aria-pressed="true"]:not(
+    :disabled
+  ):not([aria-disabled="true"]) {
   background: var(--px-accent);
   color: var(--px-accent-ink);
 }
@@ -2246,6 +2289,7 @@ form button {
     gap: 6px;
     justify-content: space-between;
     max-width: none;
+    position: relative;
   }
   .admin-workspace__utilities > * {
     flex-shrink: 0;
@@ -2255,6 +2299,13 @@ form button {
   .admin-workspace__help {
     justify-content: center;
     min-width: 44px;
+    position: static;
+  }
+  .admin-workspace__help-panel {
+    left: 0;
+    max-width: 100%;
+    right: 0;
+    width: auto;
   }
   .admin-workspace__utilities .admin-workspace__utility-label,
   .onboarding-stepper__summary-full {

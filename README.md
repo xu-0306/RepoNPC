@@ -11,7 +11,7 @@ RepoNPC 是自託管的 GitHub 作品集。你選擇公開專案、確認自己�
 
 | 你現在的情況 | 從這裡開始 | 可以完成什麼 |
 | --- | --- | --- |
-| 還沒有模型，想先整理作品 | 開啟管理頁 →「先不用 AI，自己寫草稿」 | 選專案、撰寫多語言貢獻、預覽、儲存本機草稿、下載設定備份（要把名片放上網站時仍需模型） |
+| 還沒有模型，想先整理作品 | 開啟管理頁 →「先不用 AI，自己寫草稿」 | 選專案、撰寫多語言貢獻、預覽、只儲存草稿、下載設定備份（要把名片放上網站時仍需模型） |
 | 已有 Ollama 或相容 API 服務，想讓 AI 協助 | 「製作 GitHub 名片」 | 新增並測試兩種模型、確認選用，再選專案與分析 |
 | 內容已完成，想試聊或分享 | 「預覽與分享」 | 準備 NPC → 本機試聊 → 訪客連線 → Pages 上傳與核對 → GitHub 卡片 |
 
@@ -40,9 +40,9 @@ Linux／自行管理 HTTPS 的部署與備份操作，請讀 [操作手冊](docs
 ## 從草稿到分享
 
 1. **建立內容：**選 AI 或手動路線，挑選公開專案，填寫並確認自己的貢獻與個人介紹；網站語言可選一種以上（繁體中文、简体中文、English、Español），繁簡之間可一鍵自動轉換，其他語言由你選用的聊天模型協助翻譯，內容都由你確認。不會從程式碼推定你的職位或成果。
-2. **本機預覽：**進入「預覽與分享」，預覽作品集與卡片、儲存草稿。角色可使用內建素材；自訂角色與外觀都是選填。
-3. **準備並試聊：**兩種模型都已測試且選用後，按「準備 NPC 並套用」。缺少模型時按「前往設定模型」，草稿會保留；完成後返回準備。成功後開啟目前版本試聊。
-4. **上傳網站：**填 Pages 完整網址（例如 `https://account.github.io/project/`），下載、解壓縮靜態網站，依 [雙語分享指南](docs/PAGES_SHARING_GUIDE.md)手動上傳。發布後返回「核對已上傳網站」。不需要 Funnel：沒有即時聊天時，訪客看到的是常見問答與「休息中」訊息。
+2. **自動預覽：**確認基本資料後會直接進入「預覽與分享」，自動預覽名片與作品內容，也可按「只儲存草稿」。角色可使用內建素材；自訂角色與外觀都是選填。
+3. **準備並試聊：**兩種模型都已測試且選用後，按「儲存並準備 NPC」（已有版本時為「儲存並更新 NPC」）。缺少模型時按「前往設定模型」，草稿會保留；完成後返回準備。成功後開啟目前版本試聊，並按「產生所有語言的問答」一次準備各語言訪客問答。
+4. **上傳網站：**填 Pages 完整網址（例如 `https://account.github.io/portfolio/`），按「儲存網址並下載網站 ZIP」（網址已儲存時為「下載網站 ZIP 檔」）、解壓縮靜態網站，依 [雙語分享指南](docs/PAGES_SHARING_GUIDE.md)手動上傳。發布後返回按「核對 Pages 網站」。不需要 Funnel：沒有即時聊天時，訪客看到的是核准過的問答與作品。
 5. **放到 GitHub 個人頁：**核對 Pages 後，直接選擇「已經有個人頁 README」（按「複製名片」貼入既有 README，保留原文，名片直接使用已核對 Pages 的公開圖片，不必另上傳）或「還沒有個人頁 README」（先預覽再「下載 README.md」，上傳到「與 GitHub 帳號同名的公開 repository」根目錄）。再從 GitHub 點名片確認網站能正常開啟。外觀、涵蓋檢查及 FAQ 可在選填區調整。
 6. **（選填）開啟即時聊天：**先在這台電腦安裝並登入 Tailscale，並依官方說明開啟 HTTPS 憑證與 Funnel（只需一次）。之後在「即時聊天」區按「開啟即時聊天」，RepoNPC 會自動完成 Funnel 設定並啟動訪客連線，不必填網址或輸入指令；每個狀態都會顯示下一步該做什麼。再重新下載網站、重新上傳並再核對一次，頁面才會連到即時聊天。管理頁及模型服務保持私人連線。若你有自己的網域，也可在同一區改選 Cloudflare Tunnel：RepoNPC 會顯示設定步驟，並讓每位訪客各有每日上限，但不會保管任何 Cloudflare 密鑰。
 
@@ -228,9 +228,9 @@ RepoNPC 只顯示操作說明；關閉 gateway 不代表 Funnel 已停用。管�
 
 不可以。LLM 只能使用網站資料的唯讀查詢（搜尋、依已收錄路徑讀檔、挑選本題看過的資料塊），沒有 shell、程式執行、檔案系統、repository 寫入或任意網路能力。公開設定必須由擁有者在管理頁確認後下載或發布。
 
-管理頁的「回答設定」可以調整每題提供給模型的資料塊數量（1 到 20，預設 20，改了立刻對下一題生效），也可以關閉「讓模型回答前自己查程式（只讀）」；開啟時找得更準，但每題多幾次模型呼叫、較慢也較貴。
+管理頁的「進階：調整回答的詳細程度與速度」可以調整每題給 AI 看幾段專案內容（1 到 20，預設 20，改了立刻對下一題生效），也可以關閉「回答前讓 AI 先查看專案檔案」；開啟時找得更準，但每題多幾次 AI 呼叫、較慢也可能較貴。
 
-The admin page also has Answer settings: the number of data blocks given to the model per question (1 to 20, default 20, applied to the very next question) and a read-only lookup switch (on by default; more reliable, but a few extra model calls per question).
+The admin page also has “Advanced: adjust answer detail and speed” to set how many passages of project content are given to the AI per question (1 to 20, default 20, applied to the very next question) and whether to let the AI look through project files before answering (on by default; more reliable, but a few extra AI calls per question).
 
 ### GitHub 匿名讀取額度或模型不可用時，還能編輯作品集嗎？
 
@@ -351,7 +351,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](doc
 
 **訪客專用公開入口（A1，本機完成）：**規格 0.4.6 / ADR-053 的第二個 loopback listener、封閉公共 API、私人管理入口與雙語管理控制已完成本機實作及審核。預設關閉，擁有者可設定、啟動並記錄外網檢查；尚未啟用 Funnel 或取得外網驗收。完整契約、驗證結果與後續 A5／A12 範圍見 [A1 gateway 契約](docs/A1_FUNNEL_GATEWAY_CONTRACT.md)。
 
-**涵蓋檢查與 FAQ（A4，本機已實作）：**「預覽、試聊與分享」可明確使用模型檢查六個標準問題；缺口不會阻擋發布。FAQ 可核准、拒絕、重產或改寫成作者自述；自述保存後會先更新索引再生成，仍需審核。只有目前版本已核准的回答會提供給訪客或下載為 JSON。換版本須重新生成與確認；訪客問題按鈕直接顯示已核准回答，不呼叫模型。完整 Pages 靜態匯出與離線比對仍屬 A5。詳見 [A4 契約與驗證範圍](docs/A4_COVERAGE_FAQ_IMPLEMENTATION.md)。
+**檢查問答與審核（A4，本機已實作）：**「預覽與分享」的「進階：逐題管理問答」可明確使用模型檢查六個標準問題；缺口不會阻擋發布。問答可核准、拒絕、重新產生或改寫成作者說明；說明保存後會先更新索引再產生，仍需審核。只有目前版本已核准的回答會提供給訪客或下載為 JSON。換版本須重新產生與確認；訪客問題按鈕直接顯示已核准回答，不呼叫模型。完整 Pages 靜態匯出與離線比對仍屬 A5。詳見 [A4 契約與驗證範圍](docs/A4_COVERAGE_FAQ_IMPLEMENTATION.md)。
 
 
 </details>

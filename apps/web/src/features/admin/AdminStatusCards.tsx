@@ -8,6 +8,7 @@ import {
   onboardingProgress,
   type GuidedOnboardingState,
 } from "./guidedOnboarding";
+import { formatBundleDisplay } from "./bundleDisplay";
 import { ModelBrandIcon, type ModelProvider } from "./ModelBrandIcon";
 
 export type AdminModelState =
@@ -41,14 +42,14 @@ export const ADMIN_MODEL_STATES = {
   "zh-TW": {
     unconfigured: "尚未設定",
     testing: "正在處理",
-    tested: "已測試，尚未選用",
+    tested: "已測試",
     selected: "已選用",
     unavailable: "目前無法使用",
   },
   en: {
     unconfigured: "Not configured",
     testing: "Working",
-    tested: "Tested. Not selected.",
+    tested: "Tested",
     selected: "Selected",
     unavailable: "Unavailable",
   },
@@ -62,7 +63,7 @@ const COPY = {
     manualProgress: "手動設定進度",
     projects: "已選專案",
     chat: "分析與回答模型",
-    embedding: "資料查找模型",
+    embedding: "找專案內容的模型",
     publicSite: "訪客資料",
     notStarted: "尚未開始",
     current: (current: number, total: number) =>
@@ -75,6 +76,7 @@ const COPY = {
     publicReady: "資料版本已啟用",
     publicPending: "尚未就緒",
     connection: (value: string) => `連線：${value}`,
+    notSelectedDetail: "尚未選用",
     modelStates: ADMIN_MODEL_STATES["zh-TW"],
   },
   en: {
@@ -96,6 +98,7 @@ const COPY = {
     publicReady: "Content version is active",
     publicPending: "Not ready yet",
     connection: (value: string) => `Connection: ${value}`,
+    notSelectedDetail: "Not selected",
     modelStates: ADMIN_MODEL_STATES["en"],
   },
 } as const;
@@ -106,6 +109,9 @@ export function AdminStatusCards({ locale, state, status }: Props) {
   const selected = state.repositories.filter(
     (repository) => repository.selected,
   ).length;
+  const publicBundle = status.publicBundleId
+    ? formatBundleDisplay(status.publicBundleId, locale)
+    : null;
   const progressStyle = {
     "--admin-progress": `${Math.round(
       (progress.completed / progress.total) * 360,
@@ -170,7 +176,9 @@ export function AdminStatusCards({ locale, state, status }: Props) {
         <div className="admin-status-card">
           <StatusIcon kind="public" />
           <StatusCopy
-            detail={status.publicBundleId ?? ""}
+            detail={publicBundle?.label ?? ""}
+            detailIso={publicBundle?.iso ?? undefined}
+            detailTitle={publicBundle?.formatted ? publicBundle.raw : undefined}
             label={copy.publicSite}
             value={
               status.publicBundleId ? copy.publicReady : copy.publicPending
@@ -193,6 +201,10 @@ function ModelStatusCard({
   label: string;
   summary: AdminModelSummary;
 }) {
+  const detailParts = [
+    summary.connection ? copy.connection("") + summary.connection : "",
+    summary.state === "tested" ? copy.notSelectedDetail : "",
+  ].filter(Boolean);
   return (
     <div className="admin-status-card">
       <ModelBrandIcon
@@ -201,9 +213,7 @@ function ModelStatusCard({
         provider={summary.provider}
       />
       <StatusCopy
-        detail={
-          summary.connection ? copy.connection("") + summary.connection : ""
-        }
+        detail={detailParts.join(" · ")}
         label={label}
         value={summary.model ?? copy.modelStates[summary.state]}
       />
@@ -222,16 +232,33 @@ function StatusCopy({
   label,
   value,
   detail,
+  detailIso,
+  detailTitle,
 }: {
   label: string;
   value: string;
   detail: string;
+  detailIso?: string;
+  detailTitle?: string;
 }) {
   return (
     <span className="admin-status-card__copy">
       <span className="admin-status-card__label">{label}</span>
       <strong>{value}</strong>
-      {detail && <span className="admin-status-card__detail">{detail}</span>}
+      {detail &&
+        (detailIso ? (
+          <time
+            className="admin-status-card__detail"
+            dateTime={detailIso}
+            title={detailTitle}
+          >
+            {detail}
+          </time>
+        ) : (
+          <span className="admin-status-card__detail" title={detailTitle}>
+            {detail}
+          </span>
+        ))}
     </span>
   );
 }

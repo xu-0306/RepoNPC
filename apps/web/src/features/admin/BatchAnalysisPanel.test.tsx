@@ -144,14 +144,26 @@ function props(
 
 describe("BatchAnalysisPanel", () => {
   it.each(["zh-TW", "en"] as const)(
-    "names the batch retry action by its real scope in %s",
+    "names the batch retry action by its real scope in %s only when usable",
     (locale) => {
-      const html = renderToStaticMarkup(
+      const runningHtml = renderToStaticMarkup(
         <BatchAnalysisPanel {...props({ locale })} />,
+      );
+      expect(runningHtml).not.toContain(
+        locale === "zh-TW"
+          ? "重試所有可重試的專案"
+          : "Retry all available projects",
+      );
+      const terminalJob = { ...job, status: "completed_with_errors" as const };
+      const html = renderToStaticMarkup(
+        <BatchAnalysisPanel {...props({ locale, job: terminalJob })} />,
       );
       expectAdminChrome((chromeLocale) =>
         renderToStaticMarkup(
-          <BatchAnalysisPanel {...props({ locale })} locale={chromeLocale} />,
+          <BatchAnalysisPanel
+            {...props({ locale, job: terminalJob })}
+            locale={chromeLocale}
+          />,
         ),
       );
       expect(html).toContain(
@@ -167,13 +179,10 @@ describe("BatchAnalysisPanel", () => {
     },
   );
   describe.each([
-    [
-      "zh-TW",
-      "這個 GitHub repository 是空專案，沒有內容可以分析。請改選其他專案。",
-    ],
+    ["zh-TW", "這個 GitHub 專案是空的，沒有內容可以分析。請改選其他專案。"],
     [
       "en",
-      "This GitHub repository is an empty project, so there is nothing to analyze. Choose another project.",
+      "This GitHub project is empty, so there is nothing to analyze. Choose another project.",
     ],
   ] as const)("empty repository in %s", (locale, message) => {
     it.each(["blocker", "preflight failure", "result"] as const)(
@@ -231,12 +240,15 @@ describe("BatchAnalysisPanel", () => {
   it("renders typed preflight, aggregate progress, stream status, and repository stages", () => {
     const markup = renderToStaticMarkup(<BatchAnalysisPanel {...props()} />);
 
-    expect(markup).toContain("Batch analysis");
+    expect(markup).toContain("Analyzing 3 projects");
+    expect(markup).toContain(
+      "1/3 done · Elapsed 1m 15s · Estimated remaining 1m 0s–2m 0s · 1 failed · 1 need confirmation",
+    );
     expect(markup).toContain('data-preflight-status="ready"');
     expect(markup).toContain(
       "This check applies to the current batch. Starting another batch runs a fresh check.",
     );
-    expect(markup).not.toContain("You can start batch analysis.");
+    expect(markup).not.toContain("You can start analysis.");
     expect(markup).toContain("GitHub request limit");
     expect(markup).not.toContain("GitHub connection");
     expect(markup).not.toContain("Reconnect required");
@@ -244,7 +256,7 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("1m 30s–3m 0s");
     expect(markup).toContain('data-batch-status="running"');
     expect(markup).toContain("Live progress is connected.");
-    expect(markup).toContain("Batch progress: 1 of 3 processed.");
+    expect(markup).toContain("Analysis progress: 1 of 3 processed.");
     expect(markup).toContain("octocat/demo");
     expect(markup).toContain("Preparing data for search");
     expect(markup).toContain("Confirm before retrying");
@@ -297,21 +309,21 @@ describe("BatchAnalysisPanel", () => {
         {...props({ actions: { pending: "pause", error: null } })}
       />,
     );
-    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Pause batch<\/button>/);
-    expect(markup).toMatch(/<button[^>]*>Cancel batch<\/button>/);
+    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Pause<\/button>/);
     expect(markup).toMatch(
-      /<button[^>]*disabled[^>]*>Retry all available projects<\/button>/,
+      /<button(?![^>]*disabled)[^>]*>Cancel analysis<\/button>/,
     );
+    expect(markup).not.toContain("Retry all available projects");
   });
 
   it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
     "announces a pending cancellation and disables duplicate submission in %s",
     (locale) => {
       const [cancel, pending] = {
-        "zh-TW": ["取消批次", "正在取消批次。"],
-        "zh-CN": ["取消批量", "正在取消批量。"],
-        en: ["Cancel batch", "Batch cancellation is in progress[.]"],
-        es: ["Cancel batch", "Batch cancellation is in progress[.]"],
+        "zh-TW": ["取消分析", "正在取消分析。"],
+        "zh-CN": ["取消分析", "正在取消分析。"],
+        en: ["Cancel analysis", "Cancelling analysis[.]"],
+        es: ["Cancel analysis", "Cancelling analysis[.]"],
       }[locale];
       const markup = renderToStaticMarkup(
         <BatchAnalysisPanel
@@ -340,7 +352,7 @@ describe("BatchAnalysisPanel", () => {
     );
     const cancel = elements(tree).find(
       (node) =>
-        node.type === "button" && node.props.children === "Cancel batch",
+        node.type === "button" && node.props.children === "Cancel analysis",
     )!;
     expect(view.onCancel).not.toHaveBeenCalled();
     expect(cancel.props.disabled).toBe(false);
@@ -406,6 +418,7 @@ describe("BatchAnalysisPanel", () => {
 
   it("offers an exact-batch status check while a mutation result is unknown", () => {
     const view = props({
+      job: { ...job, status: "completed_with_errors" },
       actions: {
         pending: null,
         error: {
@@ -418,10 +431,8 @@ describe("BatchAnalysisPanel", () => {
     const markup = renderToStaticMarkup(<BatchAnalysisPanel {...view} />);
 
     expect(markup).toContain("may have accepted the operation");
-    expect(markup).toContain("Check batch status");
-    expect(markup).toMatch(
-      /<button[^>]*disabled[^>]*>Retry all available projects<\/button>/,
-    );
+    expect(markup).toContain("Check status");
+    expect(markup).not.toContain("Retry all available projects");
   });
 
   it("disables the exact-batch status check while reconciliation is pending", () => {
@@ -440,9 +451,7 @@ describe("BatchAnalysisPanel", () => {
       />,
     );
 
-    expect(markup).toMatch(
-      /<button[^>]*disabled[^>]*>Check batch status<\/button>/,
-    );
+    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Check status<\/button>/);
   });
 
   it.each([
@@ -645,14 +654,26 @@ describe("BatchAnalysisPanel", () => {
       <BatchAnalysisPanel {...props({ locale: "zh-TW" })} />,
     );
 
-    expect(markup).toContain("批次分析");
+    expect(markup).toContain("正在分析 3 個專案");
+    expect(markup).toContain(
+      "完成 1／3 · 已經過 1 分 15 秒 · 預估剩餘 1 分 0 秒–2 分 0 秒 · 失敗 1 · 待確認 1",
+    );
     expect(markup).toContain(
       "這份檢查供目前批次使用。開始下一批時會自動重新檢查。",
     );
     expect(markup).toContain("即時進度已連接。");
-    expect(markup).toContain("暫停批次");
-    expect(markup).toContain("取消批次");
-    expect(markup).toContain("重試所有可重試的專案");
+    expect(markup).toContain(">暫停</button>");
+    expect(markup).toContain(">取消分析</button>");
+    expect(markup).not.toContain("重試所有可重試的專案");
+    const terminalMarkup = renderToStaticMarkup(
+      <BatchAnalysisPanel
+        {...props({
+          locale: "zh-TW",
+          job: { ...job, status: "completed_with_errors" },
+        })}
+      />,
+    );
+    expect(terminalMarkup).toContain("重試所有可重試的專案");
   });
 
   it.each(["zh-TW", "en"] as const)(
@@ -742,7 +763,7 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("Nothing is lost");
     expect(markup).toMatch(/Expected back around \d{2}:\d{2}/);
     expect(markup).toMatch(/<button[^>]*disabled[^>]*>Run the checks again/);
-    expect(markup).toContain("Batch analysis hasn’t started yet.");
+    expect(markup).toContain("Analysis hasn’t started yet.");
   });
 
   it("explains an anonymous rate-limit blocker in Traditional Chinese even without a retry time", () => {
@@ -839,19 +860,14 @@ describe("BatchAnalysisPanel", () => {
       expect(markup).toContain(
         "This check applies to the current batch. Starting another batch runs a fresh check.",
       );
-      expect(markup).not.toContain("You can start batch analysis.");
+      expect(markup).not.toContain("You can start analysis.");
       for (const label of [
-        "Pause batch",
-        "Resume batch",
-        "Cancel batch",
+        "Pause",
+        "Resume",
+        "Cancel analysis",
         "Retry all available projects",
       ])
-        expect(markup).toMatch(
-          new RegExp(`<button[^>]*disabled[^>]*>${label}</button>`),
-        );
-      expect(markup).toContain(
-        "This batch has no projects that can be retried.",
-      );
+        expect(markup).not.toContain(`>${label}</button>`);
       expect(markup).toContain(
         '<button type="button">Run the checks again</button>',
       );
@@ -965,8 +981,8 @@ describe("BatchAnalysisPanel", () => {
   );
 
   it.each([
-    ["en", "Recent recoverable batch", "Dismiss this batch"],
-    ["zh-TW", "可恢復的最近批次", "不再顯示這個批次"],
+    ["en", "Recent recoverable analysis", "Dismiss this analysis"],
+    ["zh-TW", "可恢復的最近分析", "不再顯示這次分析"],
   ] as const)(
     "shows the recovery callout and dismissal action in %s",
     (locale, heading, dismissLabel) => {

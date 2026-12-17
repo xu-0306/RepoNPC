@@ -1,11 +1,16 @@
-import { adminCopy, copyFor } from "../../i18n/adminChrome";
+import { adminCopy, adminTemplate, copyFor } from "../../i18n/adminChrome";
 import { chromeLocale, type LanguageTag } from "../../i18n/languages";
 import { InfoParagraphs } from "./InfoParagraphs";
 import "../../p4-w3.css";
 import "./realUseFlow.css";
 import type { ChangeEvent } from "react";
 
-import { githubAccount, pagesSite, verifiedPagesMarkdown } from "./sharing";
+import {
+  githubAccount,
+  pagesSite,
+  prepareNpcLabel,
+  verifiedPagesMarkdown,
+} from "./sharing";
 import { sectionRef, sectionTitle } from "./sharingSections";
 import { Base64PngCanvas } from "./Base64PngCanvas";
 import { localPreviewLabel as previewLabel } from "./localPreview";
@@ -196,9 +201,11 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
     filenameLabel: "建議上傳檔名（專案最外層）",
     filenameMissing: "尚未提供檔名",
     cardReady: "卡片已準備好，可以下載。",
-    cardNotReady: "按頁面上方的「預覽作品集與卡片」。圖片產生後即可下載。",
+    cardNotReady:
+      "頁面上方的卡片預覽產生後即可下載。若預覽失敗，請按「重新預覽」。",
     downloadCard: "下載卡片",
-    downloadDisabled: "按頁面上方的「預覽作品集與卡片」。圖片產生後即可下載。",
+    downloadDisabled:
+      "頁面上方的卡片預覽產生後即可下載。若預覽失敗，請按「重新預覽」。",
     checkImage: "檢查圖片是否已上傳",
     imageStatus: {
       unchecked: "尚未檢查圖片。上傳到 GitHub 後，按「檢查圖片是否已上傳」。",
@@ -316,10 +323,10 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
     filenameMissing: "No filename supplied",
     cardReady: "The card is ready to download.",
     cardNotReady:
-      "Select Preview portfolio and card above. Download the image after it appears.",
+      "Download the image after the card preview appears above. If preview failed, select Retry preview.",
     downloadCard: "Download card",
     downloadDisabled:
-      "Select Preview portfolio and card above. Download the image after it appears.",
+      "Download the image after the card preview appears above. If preview failed, select Retry preview.",
     checkImage: "Check the uploaded image",
     imageStatus: {
       unchecked:
@@ -607,11 +614,11 @@ export function GitHubShareGuide({
         )}
         {!npcPrepared && (
           <p id="github-share-readme-preview-needs-npc" role="status">
-            {copyFor(
-              locale,
-              "先完成「準備 NPC」，才能預覽 README。",
-              "Finish Prepare NPC first to preview the README.",
-            )}
+            {chromeLocale(locale) === "zh-TW"
+              ? adminTemplate(
+                  locale,
+                )`先按「${prepareNpcLabel(locale)}」，才能預覽 README。`
+              : `Select ${prepareNpcLabel(locale)} first to preview the README.`}
           </p>
         )}
         {!pagesReady && (

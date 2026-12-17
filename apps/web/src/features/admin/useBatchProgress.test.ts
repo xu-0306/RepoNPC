@@ -38,8 +38,10 @@ function useBatchProgress(
   const child = all(tree).find(
     (node) =>
       typeof node.type === "function" && node.type.name === "ProgressSummary",
-  )!;
+  );
+  if (!child) return false;
   (child.type as (props: unknown) => ReactNode)(child.props);
+  return true;
 }
 
 const hooks = vi.hoisted(() => ({

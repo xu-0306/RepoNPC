@@ -1,5 +1,32 @@
+import { copyFor } from "../../i18n/adminChrome";
 import { type LanguageTag } from "../../i18n/languages";
 export const CARD_FILENAME = "reponpc-card.gif";
+
+export function prepareNpcLabel(
+  locale: LanguageTag,
+  indexReady = false,
+): string {
+  return indexReady
+    ? copyFor(locale, "儲存並更新 NPC", "Save and update NPC")
+    : copyFor(locale, "儲存並準備 NPC", "Save and prepare NPC");
+}
+
+export function saveDraftOnlyLabel(locale: LanguageTag): string {
+  return copyFor(locale, "只儲存草稿", "Save draft only");
+}
+
+export function pagesDownloadLabel(
+  locale: LanguageTag,
+  needsSave: boolean,
+): string {
+  return needsSave
+    ? copyFor(
+        locale,
+        "儲存網址並下載網站 ZIP",
+        "Save URL and download website ZIP",
+      )
+    : copyFor(locale, "下載網站 ZIP 檔", "Download website ZIP file");
+}
 
 const CARD_ALT: Record<LanguageTag, string> = {
   "zh-TW": "看我的作品",

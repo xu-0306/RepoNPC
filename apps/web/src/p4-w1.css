@@ -46,7 +46,7 @@
   button:not(.px-button):not(.guided-analysis__toggle):not(
     .guided-analysis__info
   ),
-.batch-analysis-panel button {
+.batch-analysis-panel button:not(.px-button) {
   background: var(--px-surface-alt);
   border: 2px solid var(--px-line);
   border-radius: 0;
@@ -128,7 +128,7 @@
 .p4-w1-repositories > section > ul {
   list-style: none;
   margin: 12px 0 0;
-  padding: 0 0 100px;
+  padding: 0;
 }
 .p4-w1-repositories .guided-onboarding__repository {
   background: transparent;
@@ -225,6 +225,7 @@
 }
 .p4-w1-confirm > p,
 .guided-analysis__actions > p {
+  flex-basis: 100%;
   font-size: 13px;
   margin: 0;
 }
@@ -243,8 +244,9 @@
   width: 100%;
 }
 .guided-analysis__results,
-.guided-analysis__repositories {
-  padding-bottom: 100px;
+.guided-analysis__repositories,
+.guided-analysis .batch-analysis-panel {
+  padding-bottom: 0;
 }
 .p4-w1-model-status.guided-onboarding__provider-status,
 .guided-analysis .batch-analysis-panel .guided-onboarding__provider-status {
@@ -280,9 +282,20 @@
 .guided-analysis .batch-analysis-panel.guided-onboarding__step {
   background: transparent;
   box-shadow: none;
-  gap: 8px;
+  gap: 12px;
   margin: 0;
   padding: 0;
+}
+.batch-analysis-panel__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.batch-analysis-panel__summary-line {
+  font-weight: 600;
+}
+.batch-analysis-panel__calm {
+  color: var(--px-muted);
 }
 .batch-analysis-panel :is(h2, h3, h4, h5, p) {
   margin-block: 4px;
@@ -359,9 +372,16 @@
     width: 100%;
   }
   .p4-w1-repositories > section > ul,
-  .guided-analysis__results,
-  .guided-analysis__repositories {
-    padding-bottom: 180px;
+  .guided-analysis:has(> .guided-analysis__actions) .guided-analysis__results,
+  .guided-analysis:has(> .guided-analysis__actions)
+    .guided-analysis__repositories,
+  .guided-analysis:has(> .guided-analysis__actions)
+    .batch-analysis-panel.guided-onboarding__step {
+    padding-bottom: 200px;
+  }
+  .guided-analysis:has(> .guided-analysis__actions)
+    .guided-analysis__results:has(+ .batch-analysis-panel) {
+    padding-bottom: 0;
   }
   .p4-w1-model-status dl {
     grid-template-columns: minmax(0, 1fr);

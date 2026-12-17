@@ -13,7 +13,6 @@ const steps = {
   analysis: "Analysis",
   contributions: "Contributions",
   profile: "Profile",
-  review: "Preview",
   draft: "Draft",
 } as const;
 
@@ -55,13 +54,13 @@ describe("admin workspace navigation and status", () => {
       />,
     );
 
-    expect(welcome).toContain("0/6 complete");
+    expect(welcome).toContain("0/5 complete");
     expect(welcome).toContain("Not started");
     expect(welcome).toContain('<details class="admin-status-overview">');
     expect(welcome).not.toContain("<details open");
     expect(welcome.match(/Not configured/g)).toHaveLength(2);
-    expect(firstStep).toContain("0/6 complete");
-    expect(firstStep).toContain("Step 1 of 6");
+    expect(firstStep).toContain("0/5 complete");
+    expect(firstStep).toContain("Step 1 of 5");
   });
 
   it("renders five truthful status cards without exposing connection ids", () => {
@@ -92,21 +91,23 @@ describe("admin workspace navigation and status", () => {
     );
 
     expect(markup.match(/class="admin-status-card(?: |")/g)).toHaveLength(5);
-    expect(markup).toContain("0/6 complete");
-    expect(markup).toContain("Tested. Not selected.");
-    expect(markup).toContain("Private gateway");
+    expect(markup).toContain("0/5 complete");
+    expect(markup).toContain(
+      '<span class="admin-status-card__badge admin-status-card__badge--tested">Tested</span>',
+    );
+    expect(markup).toContain("Private gateway · Not selected");
     expect(markup).toContain('class="model-brand-icon"');
     expect(markup).toContain("Not ready yet");
     expect(markup).not.toContain("connection_id");
   });
 
   it.each([
-    ["zh-TW", "AI 輔助設定進度 · 已完成 2/6", "手動設定進度 · 已完成 4/4"],
-    ["zh-CN", "AI 辅助设置进度 · 已完成 2/6", "手动设置进度 · 已完成 4/4"],
+    ["zh-TW", "AI 輔助設定進度 · 已完成 2/5", "手動設定進度 · 已完成 3/3"],
+    ["zh-CN", "AI 辅助设置进度 · 已完成 2/5", "手动设置进度 · 已完成 3/3"],
     [
       "en",
-      "AI-assisted setup progress · 2/6 complete",
-      "Manual setup progress · 4/4 complete",
+      "AI-assisted setup progress · 2/5 complete",
+      "Manual setup progress · 3/3 complete",
     ],
   ] as const)(
     "identifies which setup steps the summary counts in %s",
@@ -179,7 +180,7 @@ describe("admin workspace navigation and status", () => {
     expect(markup).not.toContain('class="model-brand-icon"');
   });
 
-  it("uses only the four applicable steps for the manual route", () => {
+  it("uses only the three applicable steps for the manual route", () => {
     const state = {
       ...initialGuidedOnboardingState(),
       step: "repositories" as const,
@@ -194,9 +195,9 @@ describe("admin workspace navigation and status", () => {
     );
 
     expect(markup).toContain("Manual route");
-    expect(markup).toContain("Step 1 of 4 · 0/4 complete");
+    expect(markup).toContain("Step 1 of 3 · 0/3 complete");
     expect(markup).toContain(
-      'aria-label="Setup progress" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0"',
+      'aria-label="Setup progress" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0"',
     );
     expect(markup).not.toContain(">Models<");
     expect(markup).not.toContain(">Analysis<");
@@ -206,10 +207,10 @@ describe("admin workspace navigation and status", () => {
 
 describe("shared onboarding progress", () => {
   it.each([
-    ["ai", "models", 0, 6],
-    ["ai", "analysis", 2, 6],
-    ["manual", "contributions", 1, 4],
-    ["manual", "review", 3, 4],
+    ["ai", "models", 0, 5],
+    ["ai", "analysis", 2, 5],
+    ["manual", "contributions", 1, 3],
+    ["manual", "profile", 2, 3],
   ] as const)(
     "keeps %s %s completion consistent in both displays",
     (route, step, completed, total) => {
@@ -237,7 +238,11 @@ it.each(["ai", "manual"] as const)(
       <OnboardingStepper
         copy={{ progress: "Setup progress", steps }}
         locale="en"
-        state={{ ...initialGuidedOnboardingState(), route, step: "profile" }}
+        state={{
+          ...initialGuidedOnboardingState(),
+          route,
+          step: "contributions",
+        }}
       />,
     );
     expect(markup).toContain('<details class="onboarding-stepper__details">');
@@ -245,17 +250,17 @@ it.each(["ai", "manual"] as const)(
     expect(markup).toContain('aria-current="step" data-state="current"');
     expect(markup).toContain('data-state="complete"');
     expect(markup).toContain('data-state="upcoming"');
-    expect(markup.match(/<li /g)).toHaveLength(route === "ai" ? 6 : 4);
+    expect(markup.match(/<li /g)).toHaveLength(route === "ai" ? 5 : 3);
     expect(markup).not.toContain("<button");
     expect(markup).not.toContain("<a ");
   },
 );
 
 it.each([
-  ["zh-TW", "ai", "AI 路線", 5, 6],
-  ["zh-TW", "manual", "手動路線", 3, 4],
-  ["en", "ai", "AI route", 5, 6],
-  ["en", "manual", "Manual route", 3, 4],
+  ["zh-TW", "ai", "AI 路線", 5, 5],
+  ["zh-TW", "manual", "手動路線", 3, 3],
+  ["en", "ai", "AI route", 5, 5],
+  ["en", "manual", "Manual route", 3, 3],
 ] as const)(
   "keeps the full progress name behind a compact %s %s phone summary",
   (locale, route, routeLabel, current, total) => {

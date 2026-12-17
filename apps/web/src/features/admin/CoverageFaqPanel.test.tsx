@@ -73,7 +73,9 @@ it.each(
       `/api/admin/portfolio/faq?locale=${tag}`,
     );
     expect(html).toContain(
-      locale === "en" ? "Coverage and FAQ review" : "涵蓋檢查與 FAQ 審核",
+      locale === "en"
+        ? "Check and review questions and answers"
+        : "檢查問答與審核",
     );
   },
 );

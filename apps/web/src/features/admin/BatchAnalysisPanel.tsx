@@ -1,9 +1,10 @@
-import { adminCopy, copyFor } from "../../i18n/adminChrome";
+import { adminCopy, adminTemplate, copyFor } from "../../i18n/adminChrome";
 import { chromeLocale } from "../../i18n/languages";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
 import type { LanguageTag as Locale } from "../../i18n/languages";
 import { batchMutationResultUnknown } from "./batchMutationRecovery";
+import { activeAnalysisHeading } from "./guidedOnboarding";
 import {
   formatDuration,
   githubRateLimitDetail,
@@ -207,6 +208,7 @@ export interface BatchAnalysisPanelProps {
   progress: BatchProgressState | null;
   stream: BatchSseState;
   actions: BatchActionState;
+  cleanup?: ReactNode;
   onPause: (batchId: string) => void;
   onResume: (batchId: string) => void;
   onCancel: (batchId: string) => void;
@@ -271,6 +273,9 @@ type Copy = {
   executionBudget: string;
   generationAttempts: string;
   actionHeading: string;
+  detailsHeading: string;
+  calmWait: string;
+  cleanupNote: string;
   pause: string;
   resume: string;
   cancel: string;
@@ -278,11 +283,7 @@ type Copy = {
   reanalyze: string;
   reanalyzeCurrent: string;
   retryPreflight: string;
-  pauseUnavailable: string;
-  resumeUnavailable: string;
-  cancelUnavailable: string;
   retryUnavailable: string;
-  noRetryItems: string;
   preflightUpdating: string;
   reanalyzeUnavailable: (
     blocker: BatchRepositoryItem["retryBlocker"],
@@ -311,9 +312,9 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     preflightIdle: "確認選好的專案後，就能進行分析前檢查。",
     preflightLoading:
       "正在確認 GitHub 目前可用的次數、哪些結果可沿用、一次能分析幾個專案，以及模型是否就緒。",
-    preflightReady: "檢查完成，可以開始批次分析。",
+    preflightReady: "檢查完成，可以開始分析。",
     preflightForBatch: "這份檢查供目前批次使用。開始下一批時會自動重新檢查。",
-    preflightExpired: "上次檢查已過期。按「開始批次分析」時會重新檢查。",
+    preflightExpired: "上次檢查已過期。開始分析時會自動重新檢查。",
     preflightBlocked: "目前無法開始分析。請先處理下列問題。",
     preflightFailed: "分析前檢查未完成。請重新檢查。",
     repositories: "已選專案",
@@ -336,7 +337,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         archived: `${slug} 已封存，無法分析`,
         not_found: `${slug} 不存在或無法存取`,
         empty_repository:
-          "這個 GitHub repository 是空專案，沒有內容可以分析。請改選其他專案。",
+          "這個 GitHub 專案是空的，沒有內容可以分析。請改選其他專案。",
         no_repositories: "請至少選擇一個公開專案。",
       })[kind],
     rateStatus: (status) =>
@@ -345,12 +346,12 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       ],
     providerReady: "已就緒",
     providerUnavailable: "尚未就緒",
-    batchHeading: "批次進度",
-    noBatch: "還沒開始批次分析。開始後，就能在這裡查看進度。",
-    recoveryHeading: "可恢復的最近批次",
+    batchHeading: "分析進度",
+    noBatch: "還沒開始分析。開始後，就能在這裡查看進度。",
+    recoveryHeading: "可恢復的最近分析",
     recoveryDescription:
-      "這是最近七天內仍有可重試或重新分析項目的批次。你可以繼續處理，或將它從維護清單中移除。",
-    dismissRecovery: "不再顯示這個批次",
+      "這是最近七天內仍有可重試或重新分析項目的分析。你可以繼續處理，或將它從恢復清單中移除。",
+    dismissRecovery: "不再顯示這次分析",
     status: "批次狀態",
     stream: "即時進度連線",
     streamState: (state) => {
@@ -358,7 +359,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         return `正在重新連線即時進度（第 ${state.reconnectAttempts} 次）。`;
       }
       return {
-        idle: "批次開始後會連接即時進度。",
+        idle: "分析開始後會連接即時進度。",
         connecting: "正在連接即時進度。",
         connected: "即時進度已連接。",
         disconnected: "即時進度已中斷。畫面仍顯示上次收到的進度。",
@@ -371,7 +372,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     progressSummary: (progress) =>
       `已處理 ${progress.processedItems}/${progress.totalItems}；成功 ${progress.successfulItems}；進行中 ${progress.activeItems}；失敗 ${progress.failedItems}；待確認 ${progress.attentionItems}；已取消 ${progress.cancelledItems}。`,
     progressAnnouncement: (announcement) =>
-      `批次進度：已處理 ${announcement.processedItems}/${announcement.totalItems}。`,
+      `分析進度：已處理 ${announcement.processedItems}/${announcement.totalItems}。`,
     elapsed: "已耗時間",
     remaining: "預估剩餘時間",
     effectiveConcurrency: "實際同時分析的專案數",
@@ -387,19 +388,18 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     activeTime: "已用分析時間",
     executionBudget: "分析時間上限",
     generationAttempts: "已請模型產生分析的次數",
-    actionHeading: "批次操作",
-    pause: "暫停批次",
-    resume: "繼續批次",
-    cancel: "取消批次",
+    actionHeading: "分析操作",
+    detailsHeading: "詳細資訊",
+    calmWait: "每個專案可能要幾分鐘。可以離開這一頁，分析會繼續。",
+    cleanupNote: "只清除清單中已被取代的舊紀錄，不影響分析是否沿用舊結果。",
+    pause: "暫停",
+    resume: "繼續",
+    cancel: "取消分析",
     retry: "重試所有可重試的專案",
     reanalyze: "重新分析此專案",
     reanalyzeCurrent: "使用目前模型重新分析",
     retryPreflight: "重新檢查",
-    pauseUnavailable: "只有執行中的批次可以暫停。",
-    resumeUnavailable: "只有已暫停的批次可以繼續。",
-    cancelUnavailable: "只有佇列中、執行中或已暫停的批次可以取消。",
-    retryUnavailable: "請等候分析結束。結束後才能重試可重試的專案。",
-    noRetryItems: "這一批沒有可重試的專案。",
+    retryUnavailable: "請等候分析結束。結束後才能重新檢查。",
     preflightUpdating: "正在處理分析，請稍候。",
     reanalyzeUnavailable: (blocker) =>
       blocker === "SUCCESSOR_EXISTS"
@@ -408,10 +408,10 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
           ? "這一輪已達請模型產生分析的次數上限。你可以另開一輪分析。"
           : "這一輪已達分析時間上限。你可以另開一輪分析。",
     actionPending: (action) =>
-      `正在${{ pause: "暫停", resume: "繼續", cancel: "取消", retry: "重試", reanalyze: "建立新一輪分析", dismiss: "隱藏恢復提示", "clear-old": "清理舊紀錄", reconcile: "核對" }[action]}批次。`,
-    actionFailed: "批次操作未完成。請確認目前狀態後再試。",
+      `正在${{ pause: "暫停分析", resume: "繼續分析", cancel: "取消分析", retry: "重試分析", reanalyze: "建立新一輪分析", dismiss: "隱藏恢復提示", "clear-old": "清理舊紀錄", reconcile: "核對狀態" }[action]}。`,
+    actionFailed: "分析操作未完成。請確認目前狀態後再試。",
     resultUnknown: "伺服器可能已接受操作，但目前無法確認結果。",
-    checkStatus: "重新檢查批次狀態",
+    checkStatus: "重新檢查狀態",
     recoveryFailure: (code) =>
       ({
         ANALYSIS_RETRY_NOT_AVAILABLE:
@@ -451,11 +451,11 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       "Confirm which projects you want to analyze, then run the checks.",
     preflightLoading:
       "Checking how many requests GitHub still allows, which results can be reused, how many projects can run at once, and whether the models are ready.",
-    preflightReady: "Checks are complete. You can start batch analysis.",
+    preflightReady: "Checks are complete. You can start analysis.",
     preflightForBatch:
       "This check applies to the current batch. Starting another batch runs a fresh check.",
     preflightExpired:
-      "The last check expired. Start batch analysis to check again.",
+      "The last check expired. It runs again automatically when you start analysis.",
     preflightBlocked:
       "Analysis can’t start yet. Resolve the issues below first.",
     preflightFailed:
@@ -486,7 +486,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         archived: `${slug} is archived and can't be analyzed`,
         not_found: `${slug} was not found or is inaccessible`,
         empty_repository:
-          "This GitHub repository is an empty project, so there is nothing to analyze. Choose another project.",
+          "This GitHub project is empty, so there is nothing to analyze. Choose another project.",
         no_repositories: "Select at least one public project.",
       })[kind],
     rateStatus: (status) =>
@@ -497,13 +497,13 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       })[status],
     providerReady: "Ready",
     providerUnavailable: "Not ready",
-    batchHeading: "Batch progress",
+    batchHeading: "Analysis progress",
     noBatch:
-      "Batch analysis hasn’t started yet. Once it starts, you can see its progress here.",
-    recoveryHeading: "Recent recoverable batch",
+      "Analysis hasn’t started yet. Once it starts, you can see its progress here.",
+    recoveryHeading: "Recent recoverable analysis",
     recoveryDescription:
-      "This batch finished within the last seven days and still has items that can be retried or reanalyzed. Continue working on it, or remove it from the recovery list.",
-    dismissRecovery: "Dismiss this batch",
+      "This analysis finished within the last seven days and still has items that can be retried or reanalyzed. Continue working on it, or remove it from the recovery list.",
+    dismissRecovery: "Dismiss this analysis",
     status: "Batch status",
     stream: "Live progress connection",
     streamState: (state) => {
@@ -511,7 +511,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         return `Reconnecting live progress (attempt ${state.reconnectAttempts}).`;
       }
       return {
-        idle: "Live progress will connect after the batch starts.",
+        idle: "Live progress will connect after analysis starts.",
         connecting: "Connecting live progress.",
         connected: "Live progress is connected.",
         disconnected:
@@ -526,7 +526,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     progressSummary: (progress) =>
       `${progress.processedItems}/${progress.totalItems} processed; ${progress.successfulItems} succeeded; ${progress.activeItems} active; ${progress.failedItems} failed; ${progress.attentionItems} need confirmation; ${progress.cancelledItems} cancelled.`,
     progressAnnouncement: (announcement) =>
-      `Batch progress: ${announcement.processedItems} of ${announcement.totalItems} processed.`,
+      `Analysis progress: ${announcement.processedItems} of ${announcement.totalItems} processed.`,
     elapsed: "Elapsed",
     remaining: "Estimated remaining",
     effectiveConcurrency: "Projects analyzed at once (in effect)",
@@ -542,21 +542,20 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     activeTime: "Time spent analyzing",
     executionBudget: "Analysis time limit",
     generationAttempts: "Times the model tried to write the analysis",
-    actionHeading: "Batch controls",
-    pause: "Pause batch",
-    resume: "Resume batch",
-    cancel: "Cancel batch",
+    actionHeading: "Analysis controls",
+    detailsHeading: "Details",
+    calmWait:
+      "Each project can take a few minutes. You can leave this page and analysis will continue.",
+    cleanupNote:
+      "Only removes replaced records from the list. It does not change whether earlier results are reused.",
+    pause: "Pause",
+    resume: "Resume",
+    cancel: "Cancel analysis",
     retry: "Retry all available projects",
     reanalyze: "Reanalyze this project",
     reanalyzeCurrent: "Reanalyze with current models",
     retryPreflight: "Run the checks again",
-    pauseUnavailable: "Only a running batch can be paused.",
-    resumeUnavailable: "Only a paused batch can be resumed.",
-    cancelUnavailable:
-      "Only a queued, running, or paused batch can be cancelled.",
-    retryUnavailable:
-      "Wait for analysis to finish. Then retry the projects that can be retried.",
-    noRetryItems: "This batch has no projects that can be retried.",
+    retryUnavailable: "Wait for analysis to finish before checking again.",
     preflightUpdating: "Updating analysis; please wait.",
     reanalyzeUnavailable: (blocker) =>
       blocker === "SUCCESSOR_EXISTS"
@@ -565,12 +564,12 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
           ? "This round reached the limit for tries to write the analysis. You can start a new round of analysis."
           : "This round reached its analysis time limit. You can start a new round of analysis.",
     actionPending: (action) =>
-      `Batch ${{ pause: "pause", resume: "resume", cancel: "cancellation", retry: "retry", reanalyze: "reanalysis", dismiss: "dismissal", "clear-old": "cleanup", reconcile: "status check" }[action]} is in progress.`,
+      `${{ pause: "Pausing analysis", resume: "Resuming analysis", cancel: "Cancelling analysis", retry: "Retrying analysis", reanalyze: "Starting a new analysis round", dismiss: "Dismissing recovery notice", "clear-old": "Clearing old records", reconcile: "Checking analysis status" }[action]}.`,
     actionFailed:
-      "The batch action did not complete. Check the current status and try again.",
+      "The analysis action did not complete. Check the current status and try again.",
     resultUnknown:
       "The server may have accepted the operation, but its result is not confirmed yet.",
-    checkStatus: "Check batch status",
+    checkStatus: "Check status",
     recoveryFailure: (code) =>
       ({
         ANALYSIS_RETRY_NOT_AVAILABLE:
@@ -644,6 +643,58 @@ function isTerminalJob(status: BatchJobStatus): boolean {
   );
 }
 
+function progressSummaryLine(
+  progress: BatchProgressState,
+  waitingCount: number,
+  locale: Locale,
+): string {
+  const chinese = chromeLocale(locale) === "zh-TW";
+  const parts: string[] = chinese
+    ? [
+        adminTemplate(
+          locale,
+        )`完成 ${progress.processedItems}／${progress.totalItems}`,
+        adminTemplate(
+          locale,
+        )`已經過 ${formatDuration(progress.elapsedSeconds, locale)}`,
+      ]
+    : [
+        `${progress.processedItems}/${progress.totalItems} done`,
+        `Elapsed ${formatDuration(progress.elapsedSeconds, locale)}`,
+      ];
+  if (progress.estimatedRemaining) {
+    parts.push(
+      chinese
+        ? adminTemplate(
+            locale,
+          )`預估剩餘 ${formatDurationRange(progress.estimatedRemaining, locale)}`
+        : `Estimated remaining ${formatDurationRange(progress.estimatedRemaining, locale)}`,
+    );
+  }
+  if (progress.failedItems > 0) {
+    parts.push(
+      chinese
+        ? adminTemplate(locale)`失敗 ${progress.failedItems}`
+        : `${progress.failedItems} failed`,
+    );
+  }
+  if (progress.attentionItems > 0) {
+    parts.push(
+      chinese
+        ? adminTemplate(locale)`待確認 ${progress.attentionItems}`
+        : `${progress.attentionItems} need confirmation`,
+    );
+  }
+  if (waitingCount > 0) {
+    parts.push(
+      chinese
+        ? adminTemplate(locale)`等待 GitHub ${waitingCount}`
+        : `${waitingCount} waiting for GitHub`,
+    );
+  }
+  return parts.join(" · ");
+}
+
 export function BatchAnalysisPanel({
   locale,
   preflight,
@@ -653,6 +704,7 @@ export function BatchAnalysisPanel({
   progress,
   stream,
   actions,
+  cleanup,
   onPause,
   onResume,
   onCancel,
@@ -666,6 +718,42 @@ export function BatchAnalysisPanel({
   const copy = adminCopy(locale, COPY);
   const availability = batchActionAvailability(job, actions);
   const activeJob = job !== null && !isTerminalJob(job.status);
+  const itemCount = progress?.totalItems ?? job?.items.length ?? 0;
+  const waitingCount =
+    job?.items.filter((item) => item.state === "waiting_rate_limit").length ??
+    0;
+  const streamProblem =
+    activeJob &&
+    ["disconnected", "error", "reconnecting"].includes(stream.connection);
+  const preflightNeedsAttention =
+    !job &&
+    (preflight.status === "loading" ||
+      preflight.status === "blocked" ||
+      preflight.status === "failed");
+  const preflightSummaryNode = (
+    <PreflightSummary
+      canRetry={
+        !activeJob &&
+        !preflightPending &&
+        actions.pending === null &&
+        !batchMutationResultUnknown(actions)
+      }
+      job={job}
+      retryUnavailable={
+        activeJob
+          ? copy.retryUnavailable
+          : batchMutationResultUnknown(actions)
+            ? copy.resultUnknown
+            : copy.preflightUpdating
+      }
+      copy={copy}
+      locale={locale}
+      onRetry={onRetryPreflight}
+      preflight={preflight}
+    />
+  );
+  const recoveryReanalyzableItems =
+    job && recovery ? job.items.filter((item) => item.reanalyzable) : [];
 
   return (
     <section
@@ -674,47 +762,23 @@ export function BatchAnalysisPanel({
       data-batch-status={job?.status ?? "not_created"}
       lang={locale}
     >
-      <header className="guided-onboarding__header">
-        <p className="visually-hidden">{copy.eyebrow}</p>
-        <h2 className="visually-hidden" id="batch-analysis-heading">
-          {copy.title}
-        </h2>
-        <details className="p4-w1-batch-info">
-          <summary>
-            {copyFor(locale, "分析與隱私說明", "Analysis and privacy details")}
-          </summary>
-          <p>{copy.description}</p>
-        </details>
-      </header>
-
-      <details
-        className="p4-w1-preflight"
-        open={
-          Boolean(job && !activeJob) || (!job && preflight.status !== "ready")
-        }
-      >
-        <summary>{copy.preflightHeading}</summary>
-        <PreflightSummary
-          canRetry={
-            !activeJob &&
-            !preflightPending &&
-            actions.pending === null &&
-            !batchMutationResultUnknown(actions)
-          }
-          job={job}
-          retryUnavailable={
-            activeJob
-              ? copy.retryUnavailable
-              : batchMutationResultUnknown(actions)
-                ? copy.resultUnknown
-                : copy.preflightUpdating
-          }
-          copy={copy}
-          locale={locale}
-          onRetry={onRetryPreflight}
-          preflight={preflight}
-        />
-      </details>
+      <p className="visually-hidden">{copy.eyebrow}</p>
+      <h2 className="visually-hidden" id="batch-analysis-heading">
+        {activeJob
+          ? activeAnalysisHeading(job.status, itemCount, locale)
+          : copy.title}
+      </h2>
+      {job && (
+        <p
+          aria-atomic="true"
+          aria-live="polite"
+          className="visually-hidden"
+          data-batch-status={job.status}
+          role="status"
+        >
+          {copy.batchStatus(job.status)}
+        </p>
+      )}
 
       {actions.error &&
         (!actions.error.slug ||
@@ -729,6 +793,7 @@ export function BatchAnalysisPanel({
             {actions.error.code === "ANALYSIS_RESULT_UNKNOWN" &&
               actions.error.batchId && (
                 <button
+                  className="px-button px-button--secondary"
                   disabled={actions.pending !== null}
                   onClick={() => onReconcile(actions.error?.batchId ?? "")}
                   type="button"
@@ -739,96 +804,180 @@ export function BatchAnalysisPanel({
           </div>
         )}
 
-      <section aria-labelledby="batch-progress-heading">
-        <h3 id="batch-progress-heading">{copy.batchHeading}</h3>
+      {streamProblem && (
+        <p
+          aria-atomic="true"
+          aria-live="polite"
+          className="guided-onboarding__error"
+          role="status"
+        >
+          {copy.streamState(stream)}
+        </p>
+      )}
+
+      {preflight.status === "ready" && preflight.plan.waiting && (
+        <p role="status">
+          {preflight.plan.waiting.slugs.join(", ")}:{" "}
+          {githubRateLimitLabel(locale)}.{" "}
+          {copy.rateLimitDetail(preflight.plan.waiting.retryAfterSeconds)}
+        </p>
+      )}
+
+      {preflightNeedsAttention && preflightSummaryNode}
+
+      {job && recovery && (
+        <section
+          aria-labelledby="batch-recovery-heading"
+          className="guided-onboarding__provider-status batch-analysis-panel__recovery"
+        >
+          <div>
+            <h4 id="batch-recovery-heading">{copy.recoveryHeading}</h4>
+            <p role="status">{copy.recoveryDescription}</p>
+          </div>
+          <div>
+            <button
+              className="px-button px-button--secondary"
+              aria-busy={actions.pending === "dismiss" || undefined}
+              disabled={
+                actions.pending !== null || batchMutationResultUnknown(actions)
+              }
+              onClick={() => onDismissRecovery(job.id)}
+              type="button"
+            >
+              {copy.dismissRecovery}
+            </button>
+            {actions.pending === "dismiss" && (
+              <p className="guided-onboarding__busy" role="status">
+                {copy.actionPending("dismiss")}
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+
+      {job && activeJob && (
+        <>
+          {progress ? (
+            <ProgressSummary
+              jobId={job.id}
+              status={job.status}
+              copy={copy}
+              locale={locale}
+              progress={progress}
+              waitingCount={waitingCount}
+            />
+          ) : (
+            <p className="batch-analysis-panel__calm">{copy.calmWait}</p>
+          )}
+
+          <RepositoryList
+            actions={actions}
+            batchId={job.id}
+            compact
+            copy={copy}
+            items={job.items}
+            locale={locale}
+            onReanalyze={onReanalyze}
+            onReanalyzeCurrent={onReanalyzeCurrent}
+          />
+
+          <BatchControls
+            actions={actions}
+            availability={availability}
+            copy={copy}
+            job={job}
+            onCancel={onCancel}
+            onPause={onPause}
+            onResume={onResume}
+            onRetry={onRetry}
+          />
+        </>
+      )}
+
+      {job && !activeJob && (
+        <>
+          {progress && (
+            <p
+              aria-atomic="true"
+              aria-live="polite"
+              className="visually-hidden"
+              role="status"
+              style={VISUALLY_HIDDEN_STYLE}
+            >
+              {progress.announcement
+                ? copy.progressAnnouncement(progress.announcement)
+                : ""}
+            </p>
+          )}
+          <BatchControls
+            actions={actions}
+            availability={availability}
+            copy={copy}
+            job={job}
+            onCancel={onCancel}
+            onPause={onPause}
+            onResume={onResume}
+            onRetry={onRetry}
+          />
+          {recoveryReanalyzableItems.length > 0 && (
+            <RepositoryList
+              actions={actions}
+              batchId={job.id}
+              compact
+              copy={copy}
+              idPrefix="batch-recovery-repository-"
+              items={recoveryReanalyzableItems}
+              locale={locale}
+              onReanalyze={onReanalyze}
+              onReanalyzeCurrent={onReanalyzeCurrent}
+            />
+          )}
+        </>
+      )}
+
+      <details className="p4-w1-diagnostics">
+        <summary>{copy.detailsHeading}</summary>
+        <p>{copy.description}</p>
+        {!preflightNeedsAttention && preflightSummaryNode}
         {!job && <p role="status">{copy.noBatch}</p>}
         {job && (
           <>
             <div className="guided-onboarding__provider-status">
               <div>
                 <h4>{copy.status}</h4>
-                <p
-                  aria-atomic="true"
-                  aria-live="polite"
-                  className="px-badge"
-                  data-batch-status={job.status}
-                  role="status"
-                >
-                  {copy.batchStatus(job.status)}
-                </p>
+                <p className="px-badge">{copy.batchStatus(job.status)}</p>
               </div>
-              <p aria-atomic="true" aria-live="polite" role="status">
-                {copy.streamState(stream)}
-              </p>
+              <p>{copy.streamState(stream)}</p>
             </div>
-
-            {progress ? (
-              <ProgressSummary
-                jobId={job.id}
-                status={job.status}
+            {progress && (
+              <ProgressDetails
                 copy={copy}
                 locale={locale}
                 progress={progress}
               />
-            ) : (
-              <p aria-live="polite" role="status">
-                {copy.progress}: {copy.noEstimate}
-              </p>
             )}
-
-            {recovery && (
-              <section
-                aria-labelledby="batch-recovery-heading"
-                className="guided-onboarding__provider-status batch-analysis-panel__recovery"
-              >
-                <div>
-                  <h4 id="batch-recovery-heading">{copy.recoveryHeading}</h4>
-                  <p role="status">{copy.recoveryDescription}</p>
-                </div>
-                <div>
-                  <button
-                    aria-busy={actions.pending === "dismiss" || undefined}
-                    disabled={
-                      actions.pending !== null ||
-                      batchMutationResultUnknown(actions)
-                    }
-                    onClick={() => onDismissRecovery(job.id)}
-                    type="button"
-                  >
-                    {copy.dismissRecovery}
-                  </button>
-                  {actions.pending === "dismiss" && (
-                    <p className="guided-onboarding__busy" role="status">
-                      {copy.actionPending("dismiss")}
-                    </p>
-                  )}
-                </div>
-              </section>
-            )}
-
-            <BatchControls
-              actions={actions}
-              availability={availability}
-              copy={copy}
-              job={job}
-              onCancel={onCancel}
-              onPause={onPause}
-              onResume={onResume}
-              onRetry={onRetry}
-            />
-
             <RepositoryList
               actions={actions}
               batchId={job.id}
               copy={copy}
+              idPrefix={activeJob ? "batch-details-repository-" : undefined}
               items={job.items}
               locale={locale}
               onReanalyze={onReanalyze}
               onReanalyzeCurrent={onReanalyzeCurrent}
+              showReanalyze={
+                !activeJob && recoveryReanalyzableItems.length === 0
+              }
             />
           </>
         )}
-      </section>
+        {cleanup && (
+          <div>
+            {cleanup}
+            <p>{copy.cleanupNote}</p>
+          </div>
+        )}
+      </details>
     </section>
   );
 }
@@ -1046,12 +1195,14 @@ function ProgressSummary({
   progress: reportedProgress,
   jobId,
   status,
+  waitingCount,
 }: {
   copy: Copy;
   locale: Locale;
   progress: BatchProgressState;
   jobId: string;
   status: BatchJobStatus;
+  waitingCount: number;
 }) {
   const [liveProgress, setLiveProgress] = useState(reportedProgress);
   useEffect(() => {
@@ -1095,13 +1246,29 @@ function ProgressSummary({
     return () => clearInterval(timer);
   }, [reportedProgress, jobId, status]);
   const progress = liveProgress ?? reportedProgress;
+  const progressStyle = {
+    "--px-progress": `${(progress.processedItems / Math.max(progress.totalItems, 1)) * 100}%`,
+  } as CSSProperties;
   return (
     <section
       aria-labelledby="batch-aggregate-progress-heading"
       className="guided-onboarding__progress batch-analysis-panel__progress"
     >
-      <h4 id="batch-aggregate-progress-heading">{copy.progress}</h4>
-      <p>{copy.progressSummary(progress)}</p>
+      <h3 className="visually-hidden" id="batch-aggregate-progress-heading">
+        {copy.progress}
+      </h3>
+      <div
+        className="px-progress"
+        role="progressbar"
+        aria-label={copy.progress}
+        aria-valuemin={0}
+        aria-valuemax={Math.max(progress.totalItems, 1)}
+        aria-valuenow={progress.processedItems}
+        style={progressStyle}
+      />
+      <p className="batch-analysis-panel__summary-line">
+        {progressSummaryLine(progress, waitingCount, locale)}
+      </p>
       {progress.overdue && (
         <p role="status">
           {copyFor(
@@ -1111,19 +1278,7 @@ function ProgressSummary({
           )}
         </p>
       )}
-      <div
-        className="px-progress"
-        role="progressbar"
-        aria-label={copy.progress}
-        aria-valuemin={0}
-        aria-valuemax={Math.max(progress.totalItems, 1)}
-        aria-valuenow={progress.processedItems}
-        style={
-          {
-            "--px-progress": `${(progress.processedItems / Math.max(progress.totalItems, 1)) * 100}%`,
-          } as import("react").CSSProperties
-        }
-      />
+      <p className="batch-analysis-panel__calm">{copy.calmWait}</p>
       <p
         aria-atomic="true"
         aria-live="polite"
@@ -1135,37 +1290,48 @@ function ProgressSummary({
           ? copy.progressAnnouncement(progress.announcement)
           : ""}
       </p>
-      <details className="p4-w1-progress-details">
-        <summary>
-          {copy.elapsed} / {copy.remaining}
-        </summary>
-        <dl className="guided-onboarding__repository-meta">
-          <dt>{copy.elapsed}</dt>
-          <dd>{formatDuration(progress.elapsedSeconds, locale)}</dd>
-          <dt>{copy.remaining}</dt>
-          <dd>
-            {progress.estimatedRemaining
-              ? formatDurationRange(progress.estimatedRemaining, locale)
-              : copy.noEstimate}
-          </dd>
-          <dt>{copy.effectiveConcurrency}</dt>
-          <dd>{progress.effectiveConcurrency ?? copy.notReported}</dd>
-          <dt>{copy.serverConcurrency}</dt>
-          <dd>{progress.serverConcurrency ?? copy.notReported}</dd>
-          <dt>{copy.processed}</dt>
-          <dd>{progress.processedItems}</dd>
-          <dt>{copy.completed}</dt>
-          <dd>{progress.successfulItems}</dd>
-          <dt>{copy.active}</dt>
-          <dd>{progress.activeItems}</dd>
-          <dt>{copy.failed}</dt>
-          <dd>{progress.failedItems}</dd>
-          <dt>{copy.attention}</dt>
-          <dd>{progress.attentionItems}</dd>
-          <dt>{copy.cancelled}</dt>
-          <dd>{progress.cancelledItems}</dd>
-        </dl>
-      </details>
+    </section>
+  );
+}
+
+function ProgressDetails({
+  copy,
+  locale,
+  progress,
+}: {
+  copy: Copy;
+  locale: Locale;
+  progress: BatchProgressState;
+}) {
+  return (
+    <section aria-label={copy.progress}>
+      <p>{copy.progressSummary(progress)}</p>
+      <dl className="guided-onboarding__repository-meta">
+        <dt>{copy.elapsed}</dt>
+        <dd>{formatDuration(progress.elapsedSeconds, locale)}</dd>
+        <dt>{copy.remaining}</dt>
+        <dd>
+          {progress.estimatedRemaining
+            ? formatDurationRange(progress.estimatedRemaining, locale)
+            : copy.noEstimate}
+        </dd>
+        <dt>{copy.effectiveConcurrency}</dt>
+        <dd>{progress.effectiveConcurrency ?? copy.notReported}</dd>
+        <dt>{copy.serverConcurrency}</dt>
+        <dd>{progress.serverConcurrency ?? copy.notReported}</dd>
+        <dt>{copy.processed}</dt>
+        <dd>{progress.processedItems}</dd>
+        <dt>{copy.completed}</dt>
+        <dd>{progress.successfulItems}</dd>
+        <dt>{copy.active}</dt>
+        <dd>{progress.activeItems}</dd>
+        <dt>{copy.failed}</dt>
+        <dd>{progress.failedItems}</dd>
+        <dt>{copy.attention}</dt>
+        <dd>{progress.attentionItems}</dd>
+        <dt>{copy.cancelled}</dt>
+        <dd>{progress.cancelledItems}</dd>
+      </dl>
     </section>
   );
 }
@@ -1189,65 +1355,59 @@ function BatchControls({
   onResume: (batchId: string) => void;
   onRetry: (batchId: string) => void;
 }) {
-  const controls: Array<{
+  const allControls: Array<{
     action: BatchAction;
     label: string;
     available: boolean;
-    unavailable: string;
     onClick: () => void;
   }> = [
     {
       action: "pause",
       label: copy.pause,
       available: availability.pause,
-      unavailable: copy.pauseUnavailable,
       onClick: () => onPause(job.id),
     },
     {
       action: "resume",
       label: copy.resume,
       available: availability.resume,
-      unavailable: copy.resumeUnavailable,
       onClick: () => onResume(job.id),
     },
     {
       action: "cancel",
       label: copy.cancel,
       available: availability.cancel,
-      unavailable: copy.cancelUnavailable,
       onClick: () => onCancel(job.id),
     },
     {
       action: "retry",
       label: copy.retry,
       available: availability.retry,
-      unavailable: batchMutationResultUnknown(actions)
-        ? copy.resultUnknown
-        : actions.pending === "retry"
-          ? copy.actionPending("retry")
-          : isTerminalJob(job.status)
-            ? copy.noRetryItems
-            : copy.retryUnavailable,
       onClick: () => onRetry(job.id),
     },
   ];
+  const controls = allControls.filter(
+    (control) => control.available || actions.pending === control.action,
+  );
+
+  if (controls.length === 0) return null;
 
   return (
     <section
       aria-labelledby="batch-controls-heading"
       className="guided-onboarding__analysis-action batch-analysis-panel__controls"
     >
-      <h4 id="batch-controls-heading">{copy.actionHeading}</h4>
+      <h4 className="visually-hidden" id="batch-controls-heading">
+        {copy.actionHeading}
+      </h4>
       {controls.map((control) => {
         const pending = actions.pending === control.action;
-        const reasonId = `batch-${control.action}-reason`;
-        const disabled = !control.available;
         return (
           <div key={control.action}>
             <button
+              className="px-button px-button--secondary"
               aria-busy={pending || undefined}
-              aria-describedby={disabled ? reasonId : undefined}
-              disabled={disabled}
+              disabled={!control.available}
               onClick={control.onClick}
               type="button"
             >
@@ -1256,11 +1416,6 @@ function BatchControls({
             {pending && (
               <p className="guided-onboarding__busy" role="status">
                 {copy.actionPending(control.action)}
-              </p>
-            )}
-            {disabled && (
-              <p className="guided-onboarding__disabled-reason" id={reasonId}>
-                {control.unavailable}
               </p>
             )}
           </div>
@@ -1273,35 +1428,43 @@ function BatchControls({
 function RepositoryList({
   actions,
   batchId,
+  compact = false,
   copy,
+  idPrefix = "batch-repository-",
   items,
   locale,
   onReanalyze,
   onReanalyzeCurrent,
+  showReanalyze = true,
 }: {
   actions: BatchActionState;
   batchId: string;
+  compact?: boolean;
   copy: Copy;
+  idPrefix?: string;
   items: readonly BatchRepositoryItem[];
   locale: Locale;
   onReanalyze: (batchId: string, itemId: string) => void;
   onReanalyzeCurrent?: (batchId: string, itemId: string) => void;
+  showReanalyze?: boolean;
 }) {
   return (
-    <section aria-labelledby="batch-repository-progress-heading">
-      <h4 id="batch-repository-progress-heading">{copy.repositoryHeading}</h4>
+    <section aria-labelledby={`${idPrefix}progress-heading`}>
+      <h4 className="visually-hidden" id={`${idPrefix}progress-heading`}>
+        {copy.repositoryHeading}
+      </h4>
       <ul>
         {items.map((item) => {
           const itemId = item.slug.replaceAll(/[^a-zA-Z0-9_-]+/g, "-");
           return (
             <li
-              aria-labelledby={`batch-repository-${itemId}`}
+              aria-labelledby={`${idPrefix}${itemId}`}
               className="guided-onboarding__repository"
               data-repository-state={item.state}
               key={item.slug}
             >
               <div className="guided-onboarding__repository-header">
-                <h5 id={`batch-repository-${itemId}`}>{item.slug}</h5>
+                <h5 id={`${idPrefix}${itemId}`}>{item.slug}</h5>
                 <p className="px-badge">
                   {item.supersededAt
                     ? copyFor(
@@ -1312,62 +1475,66 @@ function RepositoryList({
                     : repositoryStateLabel(item, locale)}
                 </p>
               </div>
-              <dl className="guided-onboarding__repository-meta">
-                <dt>{copy.stage}</dt>
-                <dd>{repositoryStageLabel(item.stage, locale)}</dd>
-                {item.supersededAt && (
-                  <>
-                    <dt>{copyFor(locale, "取代時間", "Replacement time")}</dt>
-                    <dd>
-                      <time dateTime={item.supersededAt}>
-                        {new Date(item.supersededAt).toLocaleString(locale)}
-                      </time>
-                    </dd>
-                  </>
-                )}
-                {item.cacheReused && (
-                  <>
-                    <dt>
-                      {copyFor(
-                        locale,
-                        "沿用上次的分析結果",
-                        "Reused the previous analysis result",
-                      )}
-                    </dt>
-                    <dd>
-                      {item.cachedResultAt && (
-                        <time dateTime={item.cachedResultAt}>
-                          {new Date(item.cachedResultAt).toLocaleString(locale)}
-                        </time>
-                      )}
-                    </dd>
-                  </>
-                )}
-                {!item.cacheReused &&
-                  typeof item.executionElapsedSeconds === "number" && (
+              {!compact && (
+                <dl className="guided-onboarding__repository-meta">
+                  <dt>{copy.stage}</dt>
+                  <dd>{repositoryStageLabel(item.stage, locale)}</dd>
+                  {item.supersededAt && (
                     <>
-                      <dt>{copy.activeTime}</dt>
+                      <dt>{copyFor(locale, "取代時間", "Replacement time")}</dt>
                       <dd>
-                        {formatDuration(item.executionElapsedSeconds, locale)}
+                        <time dateTime={item.supersededAt}>
+                          {new Date(item.supersededAt).toLocaleString(locale)}
+                        </time>
                       </dd>
                     </>
                   )}
-                {typeof item.executionBudgetSeconds === "number" && (
-                  <>
-                    <dt>{copy.executionBudget}</dt>
-                    <dd>
-                      {formatDuration(item.executionBudgetSeconds, locale)}
-                    </dd>
-                  </>
-                )}
-                {!item.cacheReused &&
-                  typeof item.generationAttemptCount === "number" && (
+                  {item.cacheReused && (
                     <>
-                      <dt>{copy.generationAttempts}</dt>
-                      <dd>{item.generationAttemptCount}</dd>
+                      <dt>
+                        {copyFor(
+                          locale,
+                          "沿用上次的分析結果",
+                          "Reused the previous analysis result",
+                        )}
+                      </dt>
+                      <dd>
+                        {item.cachedResultAt && (
+                          <time dateTime={item.cachedResultAt}>
+                            {new Date(item.cachedResultAt).toLocaleString(
+                              locale,
+                            )}
+                          </time>
+                        )}
+                      </dd>
                     </>
                   )}
-              </dl>
+                  {!item.cacheReused &&
+                    typeof item.executionElapsedSeconds === "number" && (
+                      <>
+                        <dt>{copy.activeTime}</dt>
+                        <dd>
+                          {formatDuration(item.executionElapsedSeconds, locale)}
+                        </dd>
+                      </>
+                    )}
+                  {typeof item.executionBudgetSeconds === "number" && (
+                    <>
+                      <dt>{copy.executionBudget}</dt>
+                      <dd>
+                        {formatDuration(item.executionBudgetSeconds, locale)}
+                      </dd>
+                    </>
+                  )}
+                  {!item.cacheReused &&
+                    typeof item.generationAttemptCount === "number" && (
+                      <>
+                        <dt>{copy.generationAttempts}</dt>
+                        <dd>{item.generationAttemptCount}</dd>
+                      </>
+                    )}
+                </dl>
+              )}
               {item.error && (
                 <div className="guided-onboarding__disabled-reason">
                   <p>
@@ -1379,7 +1546,7 @@ function RepositoryList({
                         ? ` ${copy.retryAfter(item.error.retryAfterSeconds)}`
                         : ""}
                   </p>
-                  {item.error.code !== "EMPTY_REPOSITORY" && (
+                  {!compact && item.error.code !== "EMPTY_REPOSITORY" && (
                     <dl className="guided-onboarding__repository-meta">
                       <dt>{copy.repositoryErrorCode}</dt>
                       <dd>{safeRepositoryErrorCode(item.error.code)}</dd>
@@ -1403,12 +1570,13 @@ function RepositoryList({
                   )}
                 </div>
               )}
-              {item.reanalyzable && (
+              {showReanalyze && item.reanalyzable && (
                 <div className="guided-onboarding__analysis-action">
                   <p className="guided-onboarding__disabled-reason">
                     {copy.reanalyzeUnavailable(item.retryBlocker)}
                   </p>
                   <button
+                    className="px-button px-button--secondary"
                     aria-busy={actions.pending === "reanalyze" || undefined}
                     disabled={
                       actions.pending !== null ||
@@ -1421,6 +1589,7 @@ function RepositoryList({
                   </button>
                   {onReanalyzeCurrent && (
                     <button
+                      className="px-button px-button--secondary"
                       aria-busy={actions.pending === "reanalyze" || undefined}
                       disabled={
                         actions.pending !== null ||
@@ -1546,16 +1715,16 @@ export function repositoryErrorMessage(
       MODEL_UNAVAILABLE: "分析所需的模型目前無法使用。",
       GITHUB_ERROR: "無法從 GitHub 取得此專案。",
       EMPTY_REPOSITORY:
-        "這個 GitHub repository 是空專案，沒有內容可以分析。請改選其他專案。",
+        "這個 GitHub 專案是空的，沒有內容可以分析。請改選其他專案。",
       GITHUB_TIMEOUT: "等了太久，GitHub 還沒有傳回專案資料。",
       GITHUB_RATE_LIMITED: "GitHub 目前限制新的請求。",
       RATE_LIMITED: "模型服務目前限制新的請求。",
       CONCURRENCY_LIMIT: "同時分析的專案數已達上限。",
       SERVICE_NOT_READY: "分析服務尚未就緒。",
       NOT_FOUND: "此專案不存在或目前無法存取。",
-      VALIDATION_ERROR: "分析輸入未通過驗證。",
+      VALIDATION_ERROR: "分析設定未通過檢查。請確認已選專案與選項後再試。",
       GENERATION_DISPATCHED_INTERRUPTED:
-        "請模型分析後連線中斷。請先確認，再重試。",
+        "送出分析給模型後連線中斷，無法確認模型是否已經做完。重試會再送一次，使用收費服務時可能再次計費。",
       CANCELLED: "已取消",
       ANALYSIS_FAILED: "分析未完成；請依錯誤代碼檢查設定後重試。",
     },
@@ -1576,7 +1745,7 @@ export function repositoryErrorMessage(
         "A model required for analysis is currently unavailable.",
       GITHUB_ERROR: "RepoNPC could not retrieve this project from GitHub.",
       EMPTY_REPOSITORY:
-        "This GitHub repository is an empty project, so there is nothing to analyze. Choose another project.",
+        "This GitHub project is empty, so there is nothing to analyze. Choose another project.",
       GITHUB_TIMEOUT: "GitHub took too long to send the project data.",
       GITHUB_RATE_LIMITED: "GitHub is currently limiting new requests.",
       RATE_LIMITED: "The model service is currently limiting new requests.",
@@ -1584,9 +1753,10 @@ export function repositoryErrorMessage(
         "The limit for projects analyzed at the same time has been reached.",
       SERVICE_NOT_READY: "The analysis service is not ready.",
       NOT_FOUND: "This project does not exist or is currently inaccessible.",
-      VALIDATION_ERROR: "The analysis input did not pass validation.",
+      VALIDATION_ERROR:
+        "The analysis settings did not pass checks. Review your selected projects and options, then try again.",
       GENERATION_DISPATCHED_INTERRUPTED:
-        "The request was interrupted after it was sent to the model. Confirm before retrying.",
+        "The connection dropped after the request was sent, so it is unclear whether the model finished. Retrying sends it again, and a paid service may charge again.",
       CANCELLED: "Cancelled",
       ANALYSIS_FAILED:
         "Analysis did not complete. Check the error code and settings, then try again.",

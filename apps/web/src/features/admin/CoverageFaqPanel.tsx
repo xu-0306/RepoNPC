@@ -218,15 +218,19 @@ export function CoverageFaqPanel({
     setNotice(
       copyFor(
         locale,
-        "涵蓋檢查已完成；建議 FAQ 可逐題生成與審核。",
-        "Coverage checked. Generate and review suggested FAQ entries individually.",
+        "問答檢查完成；可以逐題產生與審核。",
+        "Questions checked. Generate and review answers one by one.",
       ),
     );
   }
   return (
     <section className="coverage-faq px-panel" aria-labelledby="faq-heading">
       <h2 id="faq-heading">
-        {copyFor(locale, "涵蓋檢查與 FAQ 審核", "Coverage and FAQ review")}
+        {copyFor(
+          locale,
+          "檢查問答與審核",
+          "Check and review questions and answers",
+        )}
       </h2>
       <details className="publication-info px-info">
         <summary>
@@ -235,15 +239,15 @@ export function CoverageFaqPanel({
         <p>
           {copyFor(
             locale,
-            "檢查目前已準備的本機版本，會使用已選模型。缺口不會阻擋發布。FAQ 只有核准後才提供給訪客。",
-            "Check the prepared local version using your selected models. Gaps never block publication. Visitors receive only approved FAQ answers.",
+            "檢查目前已準備的本機版本，會使用已選模型。缺口不會阻擋發布。問答只有核准後才提供給訪客。",
+            "Check the prepared local version using your selected models. Gaps never block publication. Visitors receive only approved answers.",
           )}
         </p>
         <p>
           {copyFor(
             locale,
-            "改寫會開啟貢獻編輯器。儲存陳述並更新 NPC 後，請重新生成及審核 FAQ。新回答不保證引用這段陳述。",
-            "Rewrite opens the contribution editor. Save the statement and update the NPC. Then regenerate and review the FAQ. The new answer may not cite this statement.",
+            "改寫會開啟貢獻編輯頁。儲存說明並更新 NPC 後，請重新產生並審核問答。新回答不保證會引用這段說明。",
+            "Rewrite opens the contribution editor. Save your note and update the NPC, then regenerate and review the answer. The new answer may not quote this note.",
           )}
         </p>
       </details>
@@ -274,7 +278,7 @@ export function CoverageFaqPanel({
         disabled={busy}
         onClick={() => void run(refresh)}
       >
-        {copyFor(locale, "重新整理審核佇列", "Refresh review queue")}
+        {copyFor(locale, "重新整理清單", "Refresh list")}
       </button>
       <button
         className="px-button px-button--secondary"
@@ -301,7 +305,7 @@ export function CoverageFaqPanel({
         {copyFor(locale, "下載已核准 FAQ JSON", "Download approved FAQ JSON")}
       </button>
       <label htmlFor="faq-repository">
-        {copyFor(locale, "補充陳述的專案", "Project for the new statement")}
+        {copyFor(locale, "要補充說明的專案", "Project to add a note to")}
       </label>
       <select
         className="px-field"
@@ -351,8 +355,8 @@ export function CoverageFaqPanel({
             <p>
               {copyFor(
                 locale,
-                "版本已變更，需要重新生成與確認；目前不提供給訪客。",
-                "The version changed. Regenerate and reconfirm; visitors cannot receive this answer.",
+                "網站資料已更新，需要重新產生並確認；目前不會顯示給訪客。",
+                "The website data changed. Regenerate and confirm again; visitors cannot see this answer yet.",
               )}
             </p>
           )}
@@ -380,8 +384,8 @@ export function CoverageFaqPanel({
               <summary>
                 {copyFor(
                   locale,
-                  "僅作者可見的略過段落原因",
-                  "Owner-only dropped segment reasons",
+                  "只有你看得到：哪些段落沒採用",
+                  "Only you can see this: parts that were skipped",
                 )}
               </summary>
               <ul>
@@ -454,7 +458,7 @@ export function CoverageFaqPanel({
               })
             }
           >
-            {copyFor(locale, "使用模型重新生成", "Regenerate with models")}
+            {copyFor(locale, "使用模型重新產生", "Regenerate with models")}
           </button>
           <button
             className="px-button px-button--secondary"
@@ -539,7 +543,7 @@ export function CoverageFaqPanel({
               onAddClaim(repository || repositories[0], entry.claim_kind)
             }
           >
-            {copyFor(locale, "改寫為我的自述", "Rewrite as my statement")}
+            {copyFor(locale, "改寫為我的說明", "Rewrite as my note")}
           </button>
           {entry.coverage_status !== "answered" && entry.topic && (
             <button
@@ -550,7 +554,7 @@ export function CoverageFaqPanel({
                 onAddClaim(repository || repositories[0], entry.claim_kind)
               }
             >
-              {copyFor(locale, "補一段自述", "Add my statement to fill gap")}
+              {copyFor(locale, "補一段說明", "Add a note to fill this gap")}
             </button>
           )}
         </article>

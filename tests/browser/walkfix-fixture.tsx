@@ -117,7 +117,7 @@ function AdminFixture() {
     step: view === "retry" ? "analysis" : view,
     locales: { default: "zh-TW", supported: ["zh-TW", "en"] },
     selectionConfirmed: true,
-    profileConfirmed: view === "review",
+    profileConfirmed: view === "draft",
     profile:
       view === "profile"
         ? {
@@ -164,7 +164,7 @@ function AdminFixture() {
         ownerStatement: "I maintained data preparation",
         proposal,
         previousContribution: null,
-        confirmedContribution: view === "review" ? proposal : null,
+        confirmedContribution: view === "draft" ? proposal : null,
       }),
     ),
   }));

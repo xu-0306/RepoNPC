@@ -1,5 +1,10 @@
 import { adminCopy } from "../../i18n/adminChrome";
-import { LANGUAGES, endonym, type LanguageTag } from "../../i18n/languages";
+import {
+  LANGUAGES,
+  chromeLocale,
+  endonym,
+  type LanguageTag,
+} from "../../i18n/languages";
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
@@ -119,6 +124,7 @@ export interface AdminWorkspaceProps {
   publicationView?: ReactNode;
   maintenanceView?: ReactNode;
   activeCharacter?: PublicProfile["character"] | null;
+  guidedRoute?: "ai" | "manual";
   workspaceMode?: AdminWorkspaceMode;
   onWorkspaceModeChange?: (mode: AdminWorkspaceMode) => void;
 }
@@ -130,6 +136,21 @@ const COPY = {
     subtitle: "像素工坊",
     publishMode: "預覽與分享",
     help: "使用說明",
+    helpAiLead: "AI 路線步驟",
+    helpManualLead: "手動路線步驟",
+    helpAiSteps: [
+      ["準備 AI", "連上 Ollama 或雲端 AI，並準備找專案內容的模型。"],
+      ["探索與選擇", "挑選要展示的公開 GitHub 專案。"],
+      ["分析", "讓 AI 整理各專案重點，供你參考。"],
+      ["確認貢獻", "寫下並確認你在每個專案做的事。"],
+      ["基本資料", "填寫公開名稱與簡介，完成後準備名片與網站。"],
+    ] as const,
+    helpManualSteps: [
+      ["探索與選擇", "挑選要展示的公開 GitHub 專案。"],
+      ["確認貢獻", "手動寫下你在每個專案做的事。"],
+      ["基本資料", "填寫公開名稱與簡介；之後準備 AI 就能建立網站。"],
+    ] as const,
+    helpShareGuide: "查看分享步驟圖解說明",
     administrator: "管理員",
     language: "介面語言",
     displaySettings: "顯示設定",
@@ -141,7 +162,7 @@ const COPY = {
     },
     authRequired: "請先登入管理員工作階段，才能編輯公開設定。",
     draftHeading: "公開設定草稿",
-    draftLabel: "reponpc.yml settings file",
+    draftLabel: "設定檔內容（reponpc.yml）",
     draftHelp: "先驗證並預覽這份草稿，再到分享工作區儲存在本機。",
     validate: "驗證設定",
     preview: "預覽變更",
@@ -183,6 +204,39 @@ const COPY = {
     subtitle: "Pixel Workshop",
     publishMode: "Preview & share",
     help: "Setup guide",
+    helpAiLead: "AI route steps",
+    helpManualLead: "Manual route steps",
+    helpAiSteps: [
+      [
+        "Prepare AI",
+        "Connect Ollama or cloud AI, and prepare the content finder.",
+      ],
+      [
+        "Discover and select",
+        "Pick the public GitHub projects you want to show.",
+      ],
+      ["Analyze", "Let AI summarize each project for your review."],
+      [
+        "Confirm contribution",
+        "Write and confirm what you did in each project.",
+      ],
+      [
+        "Basic profile",
+        "Add your public name and intro to finish your card and site.",
+      ],
+    ] as const,
+    helpManualSteps: [
+      [
+        "Discover and select",
+        "Pick the public GitHub projects you want to show.",
+      ],
+      ["Confirm contribution", "Write what you did in each project yourself."],
+      [
+        "Basic profile",
+        "Add your public name and intro; prepare AI later to build the website.",
+      ],
+    ] as const,
+    helpShareGuide: "Open the sharing step picture guide",
     administrator: "Administrator",
     language: "Interface language",
     displaySettings: "Display settings",
@@ -296,6 +350,7 @@ export function AdminWorkspace({
   publicationView,
   maintenanceView,
   activeCharacter,
+  guidedRoute = "ai",
   workspaceMode = guidedView ? "guided" : "advanced",
   onWorkspaceModeChange,
 }: AdminWorkspaceProps) {
@@ -481,13 +536,40 @@ export function AdminWorkspace({
               </Dialog>
             </Popover>
           </DialogTrigger>
-          <a
-            className="admin-workspace__help"
-            href={`#${WORKSPACE_HEADINGS[workspaceMode]}`}
-          >
-            <span aria-hidden="true">?</span>
-            <span className="admin-workspace__utility-label">{copy.help}</span>
-          </a>
+          <details className="admin-workspace__help">
+            <summary aria-label={copy.help}>
+              <span aria-hidden="true">?</span>
+              <span className="admin-workspace__utility-label">
+                {copy.help}
+              </span>
+            </summary>
+            <div className="admin-workspace__help-panel px-panel">
+              <p className="admin-workspace__help-lead">
+                {guidedRoute === "manual"
+                  ? copy.helpManualLead
+                  : copy.helpAiLead}
+              </p>
+              <ol className="admin-workspace__help-steps">
+                {(guidedRoute === "manual"
+                  ? copy.helpManualSteps
+                  : copy.helpAiSteps
+                ).map(([name, summary]) => (
+                  <li key={name}>
+                    <strong>{name}</strong>
+                    {chromeLocale(locale) === "zh-TW" ? "：" : ": "}
+                    {summary}
+                  </li>
+                ))}
+              </ol>
+              <a
+                href="/admin/share-guide"
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                {copy.helpShareGuide}
+              </a>
+            </div>
+          </details>
           {authenticated && (
             <>
               <span

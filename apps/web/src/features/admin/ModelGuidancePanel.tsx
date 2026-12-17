@@ -67,14 +67,16 @@ const COPY = {
     vram: "GPU 記憶體",
     freeVram: "可用 GPU 記憶體",
     estimate:
-      "模型參數量 × 每個參數的位元數 ÷ 8 只能估算權重大小。實際執行還需要額外記憶體。這不是速度、效能或能否執行的保證。",
+      "這裡的容量只是估算，實際執行還需要額外記憶體，這不是速度、效能或能否執行的保證。",
+    estimateFormulaSummary: "查看權重大小估算方式",
+    estimateFormula: "模型參數量 × 每個參數的位元數 ÷ 8 只能估算權重大小。",
     compare: "在 canirun.ai 查看模型與裝置估算（外部網站）",
     empty:
       "目前沒有通過完整驗證的推薦回答模型。你可以自行準備 Ollama 或相容 API 服務，在「分析與回答模型」新增、測試並選用；單次連線測試不代表回答品質已通過完整驗證。",
     beforeCheck:
       "「檢查這台主機」只讀取容量資訊；若有已驗證的模型項目，才會顯示估算。你仍需自行準備回答模型服務。",
     manual:
-      "還沒有模型服務？可選「先不用 AI，自己寫草稿」，完成內容、預覽、儲存與備份設定。準備 NPC 和實際試聊仍需要已測試並選用的回答模型及資料查找模型。",
+      "還沒有模型服務？可選「先不用 AI，自己寫草稿」，完成內容、預覽、儲存與備份設定。準備 NPC 和實際試聊仍需要已測試並選用的回答模型及找專案內容的模型。",
     catalog: "可參考的模型項目數",
     suitable: "適合（容量估算）",
     marginal: "勉強可用（餘裕有限）",
@@ -103,7 +105,7 @@ const COPY = {
     evidence:
       "清單項目仍須核對實機測試證據與你的裝置；項目數不代表適合或速度保證。",
     disclosure:
-      "內建本機內容查找模型會在這台主機處理向量。設定的外部模型服務（包括雲端服務）會收到所選文字或提示詞。使用前請確認各服務的授權、隱私與資料處理條款。",
+      "內建本機「找專案內容的模型」會在這台電腦上把專案內容整理成可搜尋的資料，不會送到外部。設定的外部模型服務（包括雲端服務）會收到你選的專案文字與問題，服務商可能收費。使用前請確認各服務的授權、隱私與資料處理條款。",
     error: "未能取得裝置資訊。請確認本機服務可用後再檢查。",
   },
   en: {
@@ -120,7 +122,10 @@ const COPY = {
     vram: "GPU VRAM",
     freeVram: "Available GPU VRAM",
     estimate:
-      "Parameter count × bits per parameter ÷ 8 estimates only weight size. Running a model needs additional memory. This does not guarantee speed, performance, or that the model will run.",
+      "Capacity numbers here are estimates only. Running a model needs additional memory. This does not guarantee speed, performance, or that the model will run.",
+    estimateFormulaSummary: "How weight size is estimated",
+    estimateFormula:
+      "Parameter count × bits per parameter ÷ 8 estimates only weight size.",
     compare: "Compare model and device estimates on canirun.ai (external site)",
     empty:
       "No recommended answer model has passed the complete verification yet. You can bring your own Ollama or compatible API service, then add, test and select it under Analysis and answer model. A connection test alone does not establish verified answer quality.",
@@ -157,7 +162,7 @@ const COPY = {
     evidence:
       "Check live test evidence and your device for each entry. The entry count does not guarantee suitability or speed.",
     disclosure:
-      "The built-in local content finder computes embeddings on this host. Configured external model services, including cloud services, receive selected text or prompts. Confirm each service's license, privacy, and data processing terms before use.",
+      "The built-in local content finder prepares searchable project data on this computer and does not send it externally. Configured external model services, including cloud services, receive selected project text and questions, and may charge fees. Confirm each service's license, privacy, and data processing terms before use.",
     error:
       "Device information could not be read. Check that the local service is available, then try again.",
   },
@@ -272,6 +277,10 @@ export function ModelGuidancePanel({
         ))}
       </dl>
       <p>{copy.estimate}</p>
+      <details className="model-guidance__formula">
+        <summary>{copy.estimateFormulaSummary}</summary>
+        <p>{copy.estimateFormula}</p>
+      </details>
       <a href="https://canirun.ai/" target="_blank" rel="noopener noreferrer">
         {copy.compare}
       </a>

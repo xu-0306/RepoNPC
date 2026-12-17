@@ -89,7 +89,7 @@ async (page) => {
       await button(zh ? "預覽與分享" : "Preview & share").click();
       await focusAt("local-publication-heading");
       const prepare = button(
-        zh ? "檢查專案並更新 NPC" : "Check projects and update NPC",
+        zh ? "儲存並更新 NPC" : "Save and update NPC",
       );
       verify(
         await prepare.isDisabled(),

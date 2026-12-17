@@ -104,6 +104,12 @@ describe("P4 w3 pixel publication", () => {
         markup.indexOf('id="visitor-gateway-heading"'),
       );
       expect(markup).toContain(
+        locale === "zh-TW" ? "儲存並準備 NPC" : "Save and prepare NPC",
+      );
+      expect(markup).toContain(
+        locale === "zh-TW" ? "只儲存草稿" : "Save draft only",
+      );
+      expect(markup).not.toContain(
         locale === "zh-TW" ? "預覽作品集與卡片" : "Preview portfolio and card",
       );
       expect(markup).not.toMatch(/style="[^"]*(?:color|background)/);

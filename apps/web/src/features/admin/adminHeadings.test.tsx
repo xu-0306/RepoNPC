@@ -55,7 +55,6 @@ it.each(["zh-TW", "en"] as const)(
           "analysis",
           "contributions",
           "profile",
-          "review",
           "draft",
         ] as const
       ).map((step) => (

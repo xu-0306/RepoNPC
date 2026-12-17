@@ -67,7 +67,6 @@ describe("P6 pixel UI contracts", () => {
       "guided-analysis-heading",
       "guided-contributions-heading",
       "guided-profile-heading",
-      "guided-review-heading",
       "guided-draft-heading",
     ])
       expect(guided).toContain(`id="${id}"`);
@@ -183,4 +182,11 @@ describe("P6 pixel UI contracts", () => {
         expect(declarations["white-space"]).toBe("nowrap");
     }
   });
+});
+
+it("uses the body font for pixel buttons in every language", () => {
+  expect(pixel).toMatch(
+    /\.px-chip\.px-chip,\s*\.px-button\.px-button,\s*\.px-button\.px-button--body\s*\{\s*font-family: var\(--px-font-body\);/,
+  );
+  expect(pixel).not.toContain(".px-button.px-button:lang(en)");
 });

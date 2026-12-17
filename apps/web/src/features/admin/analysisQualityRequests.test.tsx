@@ -116,7 +116,7 @@ afterEach(() => {
 
 async function batchFixture(
   status: BatchJobStatus = "completed",
-  restoreBeforeAnalysis = false,
+  restoreBeforeAnalysis: boolean | "analysis" = false,
   recovery:
     | "reanalyze"
     | "retry"
@@ -137,8 +137,8 @@ async function batchFixture(
     "aurora/wave-reader",
   ];
   const saved = initialGuidedOnboardingState(false, "en");
-  saved.step = restoreBeforeAnalysis ? "repositories" : "analysis";
-  saved.selectionConfirmed = !restoreBeforeAnalysis;
+  saved.step = restoreBeforeAnalysis === true ? "repositories" : "analysis";
+  saved.selectionConfirmed = restoreBeforeAnalysis !== true;
   saved.modelsConfigured = true;
   saved.repositories = [
     {
@@ -392,11 +392,7 @@ async function batchFixture(
           ),
         });
       }
-      if (
-        persistedStep === "analysis" ||
-        persistedStep === "contributions" ||
-        persistedStep === "review"
-      ) {
+      if (persistedStep === "analysis" || persistedStep === "contributions") {
         return response({
           selection: [
             { slug, ref: "trunk", include: ["src/**"], exclude: ["dist/**"] },
@@ -627,7 +623,6 @@ describe("guided onboarding reopens with only server evidence (AC-160)", () => {
     "analysis",
     "contributions",
     "profile",
-    "review",
     "draft",
   ] as const)(
     "recovers the available progress after closing at %s",
@@ -641,7 +636,7 @@ describe("guided onboarding reopens with only server evidence (AC-160)", () => {
       );
       try {
         const { state } = fixture.guided();
-        expect(state.step).toBe(step === "review" ? "contributions" : step);
+        expect(state.step).toBe(step);
         if (["analysis", "contributions", "profile", "draft"].includes(step)) {
           expect(state.selectionConfirmed).toBe(true);
           expect(state.repositories[0]).toMatchObject({
@@ -737,45 +732,32 @@ describe("next batch preflight integration (AC-111)", () => {
     },
   );
 
-  it.each([false, true])(
-    "uses the latest success even when recovery includes an older failure (start at repositories: %s)",
-    async (startAtRepositories) => {
-      const fixture = await batchFixture(
-        "completed",
-        startAtRepositories,
-        "superseded",
-      );
-      try {
-        if (startAtRepositories) {
-          fixture.guided().onAction({ type: "CONFIRM_SELECTION" });
-          await fixture.draw();
-        }
-        expect(fixture.guided().state.repositories[0]).toMatchObject({
-          analysisStatus: "complete",
-          analysisErrorCode: undefined,
-        });
-        expect(
-          (
-            fixture.guided().batchAnalysisView as ReactElement<{
-              job: { items: unknown[] };
-            }>
-          ).props.job.items[0],
-        ).toMatchObject({
-          state: "failed",
-          supersededAt: "2026-11-22T00:00:00Z",
-          retryable: false,
-          reanalyzable: false,
-        });
-      } finally {
-        fixture.cleanup();
-      }
-    },
-  );
-  it("restores an unchanged batch on the first visit and shows diagnostics from the successor retry", async () => {
-    const fixture = await batchFixture("completed", true);
+  it("uses the latest success even when recovery includes an older failure on analysis revisit", async () => {
+    const fixture = await batchFixture("completed", false, "superseded");
     try {
-      fixture.guided().onAction({ type: "CONFIRM_SELECTION" });
-      await fixture.draw();
+      expect(fixture.guided().state.repositories[0]).toMatchObject({
+        analysisStatus: "complete",
+        analysisErrorCode: undefined,
+      });
+      expect(
+        (
+          fixture.guided().batchAnalysisView as ReactElement<{
+            job: { items: unknown[] };
+          }>
+        ).props.job.items[0],
+      ).toMatchObject({
+        state: "failed",
+        supersededAt: "2026-11-22T00:00:00Z",
+        retryable: false,
+        reanalyzable: false,
+      });
+    } finally {
+      fixture.cleanup();
+    }
+  });
+  it("restores an unchanged batch on visit and shows diagnostics from the successor retry", async () => {
+    const fixture = await batchFixture("completed", "analysis");
+    try {
       expect(fixture.guided().state.repositories[0].analysisErrorCode).toBe(
         "PROVIDER_PERSONAL_INFERENCE_REJECTED",
       );
@@ -823,10 +805,8 @@ describe("next batch preflight integration (AC-111)", () => {
     }
   });
   it("retries the existing round and updates the card and diagnostics through its event stream", async () => {
-    const fixture = await batchFixture("completed", true, "retry");
+    const fixture = await batchFixture("completed", "analysis", "retry");
     try {
-      fixture.guided().onAction({ type: "CONFIRM_SELECTION" });
-      await fixture.draw();
       const { metadata } = fixture.guided().state.repositories[0];
       fixture.guided().onAnalyze(metadata.slug);
       await fixture.draw();
@@ -863,10 +843,9 @@ describe("next batch preflight integration (AC-111)", () => {
   });
 
   it("carries the earlier result time until a single-project analysis starts", async () => {
-    const fixture = await batchFixture("completed", true, "successor");
+    const fixture = await batchFixture("completed", "analysis", "successor");
     try {
       const { slug } = fixture.guided().state.repositories[0].metadata;
-      fixture.guided().onAction({ type: "CONFIRM_SELECTION" });
       await fixture.draw("zh-TW");
       expect(fixture.guided().analysisRunTimes?.get(slug)).toEqual({
         kind: "earlier",
@@ -944,10 +923,13 @@ describe("next batch preflight integration (AC-111)", () => {
   it.each(["retry", "reanalyze", "successor"] as const)(
     "keeps a failed %s request on the affected card",
     async (recovery) => {
-      const fixture = await batchFixture("completed", true, recovery, "http");
+      const fixture = await batchFixture(
+        "completed",
+        "analysis",
+        recovery,
+        "http",
+      );
       try {
-        fixture.guided().onAction({ type: "CONFIRM_SELECTION" });
-        await fixture.draw();
         const { slug } = fixture.guided().state.repositories[0].metadata;
         fixture.guided().onAnalyze(slug);
         await fixture.draw();
@@ -983,10 +965,13 @@ describe("next batch preflight integration (AC-111)", () => {
     },
   );
   it("keeps a retry transport error on the card when refreshing still shows the failed item", async () => {
-    const fixture = await batchFixture("completed", true, "retry", "network");
+    const fixture = await batchFixture(
+      "completed",
+      "analysis",
+      "retry",
+      "network",
+    );
     try {
-      fixture.guided().onAction({ type: "CONFIRM_SELECTION" });
-      await fixture.draw();
       const { slug } = fixture.guided().state.repositories[0].metadata;
       fixture.guided().onAnalyze(slug);
       await fixture.draw();
@@ -1127,6 +1112,158 @@ describe("next batch preflight integration (AC-111)", () => {
       await fixture.draw();
       expect(fixture.planCount()).toBe(1);
       expect(fixture.creates).toHaveLength(1);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("starts analysis on one click with the NEW selection and exactly one preflight and one create", async () => {
+    const fixture = await batchFixture("completed", false);
+    try {
+      // Run an initial batch for the old selection so a terminal snapshot exists.
+      fixture.guided().onCreateBatch!();
+      await fixture.draw();
+      expect(fixture.planCount()).toBe(1);
+      expect(fixture.creates).toHaveLength(1);
+      expect(fixture.creates[0].selections.map(({ slug }) => slug)).toEqual([
+        "aurora/harbor-metrics",
+      ]);
+
+      // Go back, add a new repository, unselect the old one, and click Analyze.
+      fixture.guided().onAction({ type: "GO_BACK" });
+      await fixture.draw();
+      fixture.guided().onAction({
+        type: "ADD_REPOSITORY",
+        repository: {
+          slug: "aurora/new-project",
+          name: "new-project",
+          description: null,
+          primary_language: "TypeScript",
+          default_branch: "main",
+          is_fork: false,
+          is_archived: false,
+          updated_at: null,
+          html_url: "https://github.com/aurora/new-project",
+        },
+      });
+      await fixture.draw();
+      fixture.guided().onAction({
+        type: "TOGGLE_REPOSITORY",
+        slug: "aurora/harbor-metrics",
+      });
+      await fixture.draw();
+      fixture.guided().onAction({
+        type: "TOGGLE_REPOSITORY",
+        slug: "aurora/new-project",
+      });
+      await fixture.draw();
+
+      const preflightCallsBefore = fixture.fetchMock.mock.calls.filter(
+        ([path]) => path === "/api/admin/onboarding/analysis-batches/preflight",
+      ).length;
+      const createCallsBefore = fixture.creates.length;
+
+      fixture.guided().onAction({ type: "CONFIRM_SELECTION" });
+      await fixture.draw();
+
+      const preflightCalls = fixture.fetchMock.mock.calls.filter(
+        ([path]) => path === "/api/admin/onboarding/analysis-batches/preflight",
+      );
+      expect(preflightCalls.length - preflightCallsBefore).toBe(1);
+      expect(
+        JSON.parse(String(preflightCalls[preflightCalls.length - 1][1]?.body))
+          .selections,
+      ).toEqual([
+        {
+          slug: "aurora/new-project",
+          ref: null,
+          include: [],
+          exclude: [],
+          confirmed: true,
+        },
+      ]);
+      expect(fixture.creates.length - createCallsBefore).toBe(1);
+      expect(
+        fixture.creates[fixture.creates.length - 1].selections.map(
+          ({ slug }) => slug,
+        ),
+      ).toEqual(["aurora/new-project"]);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("never starts analysis on mount, Back, return from model setup, or unchanged finished selection", async () => {
+    const fixture = await batchFixture("completed", false);
+    try {
+      // Mount/reload on analysis starts nothing.
+      expect(fixture.planCount()).toBe(0);
+      expect(fixture.creates).toHaveLength(0);
+
+      // Complete analysis for the current selection with a real analysis result.
+      fixture.guided().onCreateBatch!();
+      await fixture.draw();
+      fixture.guided().onAction({
+        type: "ANALYSIS_COMPLETED",
+        slug: "aurora/harbor-metrics",
+        analysis: {
+          repository: {
+            slug: "aurora/harbor-metrics",
+            commit_sha: "a".repeat(40),
+            default_branch: "trunk",
+            html_url: "https://github.com/aurora/harbor-metrics",
+          },
+          facts: [],
+          inferences: [],
+          skipped_summary: { count: 0, reasons: [] },
+        },
+      });
+      await fixture.draw();
+      expect(fixture.planCount()).toBe(1);
+      expect(fixture.creates).toHaveLength(1);
+
+      // Back to repositories starts nothing.
+      fixture.guided().onAction({ type: "GO_BACK" });
+      await fixture.draw();
+      expect(fixture.planCount()).toBe(1);
+      expect(fixture.creates).toHaveLength(1);
+
+      // Unchanged finished selection: Continue starts nothing.
+      fixture.guided().onAction({ type: "CONFIRM_SELECTION" });
+      await fixture.draw();
+      expect(fixture.guided().state.step).toBe("analysis");
+      expect(fixture.planCount()).toBe(1);
+      expect(fixture.creates).toHaveLength(1);
+
+      // Returning from model setup starts nothing.
+      fixture.guided().onAction({ type: "OPEN_PUBLICATION_MODEL_SETUP" });
+      await fixture.draw();
+      fixture.guided().onAction({ type: "COMPLETE_MODEL_SETUP" });
+      await fixture.draw();
+      expect(fixture.guided().state.step).toBe("analysis");
+      expect(fixture.planCount()).toBe(1);
+      expect(fixture.creates).toHaveLength(1);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("leaves a usable Start analysis button when one-click start is blocked and starts once cleared", async () => {
+    const fixture = await batchFixture("completed", true);
+    try {
+      fixture.mode("blocked");
+      fixture.guided().onAction({ type: "CONFIRM_SELECTION" });
+      await fixture.draw();
+      expect(fixture.guided().state.step).toBe("analysis");
+      expect(fixture.guided().batchPreflight?.status).toBe("blocked");
+      expect(fixture.creates).toHaveLength(0);
+
+      // Clear the blocker and click the normal Start analysis button (no separate prepare button).
+      fixture.mode("ready");
+      fixture.guided().onCreateBatch!();
+      await fixture.draw();
+      expect(fixture.creates).toHaveLength(1);
+      expect(fixture.guided().batchAnalysisTerminal).toBe(true);
     } finally {
       fixture.cleanup();
     }

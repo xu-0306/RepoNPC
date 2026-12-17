@@ -47,18 +47,25 @@ describe("chat answer settings", () => {
 
   it("explains both controls in plain language in each language", () => {
     const zh = render("zh-TW");
-    expect(zh).toContain("每題提供給模型的資料塊數量");
-    expect(zh).toContain("資料塊是");
+    expect(zh).toContain("每題給 AI 看幾段專案內容");
+    expect(zh).toContain("切成一小段一小段");
     expect(zh).toContain("越慢");
-    expect(zh).toContain("讓模型回答前自己查程式（只讀）");
+    expect(zh).toContain("回答前讓 AI 先查看專案檔案");
+    expect(zh).toContain("只會讀取網站資料裡的內容");
     expect(zh).toContain("更久");
+    expect(zh).not.toMatch(/只讀(?!取)/);
     expect(zh).toContain('type="checkbox"');
     expect(zh).toMatch(/<input[^>]*checked/);
     const en = render("en");
-    expect(en).toContain("Data blocks given to the model per question");
-    expect(en).toContain("A data block is");
-    expect(en).toContain("read-only");
-    expect(en).toContain("slower");
+    expect(en).toContain(
+      "How many passages of project content to give the AI per question",
+    );
+    expect(en).toContain("small passages");
+    expect(en).toContain(
+      "Let the AI look through project files before answering",
+    );
+    expect(en).toContain("only read what is in the website data");
+    expect(en).toContain("more slowly");
   });
 
   it("disables saving and explains an invalid chunk count", () => {

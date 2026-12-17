@@ -97,7 +97,6 @@ it.each(["zh-TW", "en"] as const)(
       "analysis",
       "contributions",
       "profile",
-      "review",
       "draft",
     ] as const) {
       const header = markup(step, locale).match(
@@ -112,8 +111,8 @@ it.each(["zh-TW", "en"] as const)(
       expect(header).not.toContain("<details");
       expect(header).toMatch(
         locale === "en"
-          ? /<button class="px-button px-button--danger"[^>]*>Start over<\/button>/
-          : /<button class="px-button px-button--danger"[^>]*>重新開始<\/button>/,
+          ? /<button class="px-button px-button--quiet"[^>]*>Start over<\/button>/
+          : /<button class="px-button px-button--quiet"[^>]*>重新開始<\/button>/,
       );
       expect(header).not.toMatch(/Edit project selection|編輯專案選擇/);
       expect(header).not.toMatch(/style=/);
@@ -151,7 +150,7 @@ it.each(["zh-TW", "en"] as const)(
     expect(
       html.match(/class="p5-contribution__claim px-panel px-panel--inset"/g),
     ).toHaveLength(4);
-    expect(html.match(/class="px-button px-button--quiet"/g)).toHaveLength(4);
+    expect(html.match(/class="px-button px-button--quiet"/g)).toHaveLength(5);
     expect(html).toContain(
       'aria-labelledby="guided-claims-heading-example-parser"',
     );
@@ -209,7 +208,7 @@ it.each(["zh-TW", "en"] as const)(
             "再次確認哪些文字會進入設定草稿",
             "可按「補齊空白欄位」翻譯或轉換。",
           ];
-    for (const step of ["models", "analysis", "profile", "review"] as const) {
+    for (const step of ["models", "analysis", "profile"] as const) {
       const html = markup(step, locale);
       for (const sentence of removed) expect(html).not.toContain(sentence);
     }

@@ -1,7 +1,13 @@
-import { copyFor } from "../../i18n/adminChrome";
-import { type LanguageTag } from "../../i18n/languages";
+import { adminTemplate, copyFor } from "../../i18n/adminChrome";
+import { chromeLocale, type LanguageTag } from "../../i18n/languages";
 import { pagesShareErrorMessage } from "./pagesShareError";
-import { githubAccount, pagesSite, shareGuideHref } from "./sharing";
+import {
+  githubAccount,
+  pagesDownloadLabel,
+  pagesSite,
+  prepareNpcLabel,
+  shareGuideHref,
+} from "./sharing";
 import { sectionRef, sectionTitle } from "./sharingSections";
 import "../../p4-w3.css";
 import "./realUseFlow.css";
@@ -63,6 +69,7 @@ export function PagesSharePanel({
   const controller = useRef<AbortController | null>(null);
   const urlDirty = useRef(false);
   const sourceIdentity = pagesSourceIdentity(observedState);
+  const publishedIdentity = useRef<string | null>(null);
   const previousLocale = useRef(locale);
 
   useEffect(() => {
@@ -78,6 +85,10 @@ export function PagesSharePanel({
   useEffect(() => {
     const localeChanged = previousLocale.current !== locale;
     previousLocale.current = locale;
+    // The panel's own save comes back as observed state. It must not cancel the
+    // download that the same click is still running.
+    if (!localeChanged && publishedIdentity.current === sourceIdentity) return;
+    publishedIdentity.current = null;
     operationGeneration.current += 1;
     controller.current?.abort();
     controller.current = null;
@@ -99,6 +110,7 @@ export function PagesSharePanel({
   }, [observedState, suggestedUrl]);
 
   function publishState(value: PagesSharingState | null) {
+    publishedIdentity.current = pagesSourceIdentity(value);
     setState(value);
     onStateChange(value);
     if (value && !urlDirty.current)
@@ -108,6 +120,7 @@ export function PagesSharePanel({
   interface OperationContext {
     signal: AbortSignal;
     isCurrent: () => boolean;
+    keepStateOnError: () => void;
   }
 
   async function run(operation: (context: OperationContext) => Promise<void>) {
@@ -119,10 +132,14 @@ export function PagesSharePanel({
     const currentGeneration = ++operationGeneration.current;
     const requestController = new AbortController();
     controller.current = requestController;
+    let preserveStateOnError = false;
     const context: OperationContext = {
       signal: requestController.signal,
       isCurrent: () =>
         mounted.current && operationGeneration.current === currentGeneration,
+      keepStateOnError: () => {
+        preserveStateOnError = true;
+      },
     };
     try {
       await operation(context);
@@ -132,7 +149,7 @@ export function PagesSharePanel({
         context.isCurrent() &&
         mounted.current
       ) {
-        publishState(null);
+        if (!preserveStateOnError) publishState(null);
         setNotice(pagesShareErrorMessage(locale, error));
       }
     } finally {
@@ -158,27 +175,80 @@ export function PagesSharePanel({
     publishState(value);
   }
 
-  async function savePagesUrl(context: OperationContext) {
-    if (!pagesUrl.trim()) return;
-    const value = await request<PagesSharingState>("/api/admin/sharing/pages", {
-      method: "PUT",
-      body: JSON.stringify({ pages_url: pagesUrl.trim() }),
+  const trimmedUrl = pagesUrl.trim();
+  const needsSave =
+    !state?.configured || trimmedUrl !== (state.pages_url ?? "");
+  const site = pagesSite(trimmedUrl);
+  const rootAccount =
+    site && site.repository === `${site.login}.github.io` ? site.login : null;
+  const saved = Boolean(state?.configured && !needsSave);
+  const ready = saved && npcPrepared;
+
+  async function saveAndDownload(context: OperationContext) {
+    if (!npcPrepared || !trimmedUrl) return;
+    const saving = needsSave;
+    if (saving) {
+      context.keepStateOnError();
+      const value = await request<PagesSharingState>(
+        "/api/admin/sharing/pages",
+        {
+          method: "PUT",
+          body: JSON.stringify({ pages_url: trimmedUrl }),
+          signal: context.signal,
+        },
+      );
+      requireCurrent(context);
+      urlDirty.current = false;
+      publishState(value);
+    }
+    context.keepStateOnError();
+    const response = await fetch("/api/admin/sharing/export", {
+      credentials: "same-origin",
+      cache: "no-store",
       signal: context.signal,
     });
     requireCurrent(context);
-    urlDirty.current = false;
-    publishState(value);
+    if (!response.ok) {
+      let code = "SHARING_EXPORT_UNAVAILABLE";
+      try {
+        const failure = await response.json();
+        if (typeof failure?.error?.code === "string") code = failure.error.code;
+      } catch {
+        /* Non-JSON error body uses the generic export failure code. */
+      }
+      throw new Error(code);
+    }
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().startsWith("application/zip")) {
+      throw new Error("SHARING_EXPORT_INVALID");
+    }
+    const file = await response.blob();
+    requireCurrent(context);
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "reponpc-site.zip";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     setNotice(
-      copyFor(
-        locale,
-        "Pages 網址已儲存。上傳網站後，按「核對 Pages 網站」。",
-        "Pages URL saved. After uploading the site, select Check Pages site.",
-      ),
+      saving
+        ? copyFor(
+            locale,
+            "Pages 網址已儲存，正在下載 reponpc-site.zip。解壓縮並上傳網站後，按「核對 Pages 網站」。",
+            "Pages URL saved and downloading reponpc-site.zip. Extract and upload the site, then select Check Pages site.",
+          )
+        : copyFor(
+            locale,
+            "正在下載 reponpc-site.zip。解壓縮並上傳網站後，按「核對 Pages 網站」。",
+            "Downloading reponpc-site.zip. Extract and upload the site, then select Check Pages site.",
+          ),
     );
   }
 
   async function verifySite(context: OperationContext) {
-    if (!state?.configured || urlChanged || !npcPrepared) return;
+    if (!ready) return;
     const value = await request<PagesSharingState>(
       "/api/admin/sharing/verify",
       {
@@ -203,25 +273,26 @@ export function PagesSharePanel({
     );
   }
 
-  const urlChanged = Boolean(state && pagesUrl.trim() !== state.pages_url);
-  const site = pagesSite(pagesUrl.trim());
-  const saved = Boolean(state?.configured && !urlChanged);
-  const ready = saved && npcPrepared;
+  const zh = chromeLocale(locale) === "zh-TW";
   const t = (chinese: string, english: string) =>
     copyFor(locale, chinese, english);
-  const download = t("下載網站 ZIP 檔", "Download website ZIP file");
+  const download = pagesDownloadLabel(locale, needsSave);
+  const saveAndDownloadLabel = pagesDownloadLabel(locale, true);
   const guide = t("看圖解步驟", "See the picture guide");
   const prepareSection = sectionRef(locale, "prepare");
+  const prepareButton = prepareNpcLabel(locale);
   const blocked = !npcPrepared
-    ? t(
-        `先到${prepareSection}按「準備 NPC 並套用」。完成後才能下載和核對網站。`,
-        `First select Prepare and apply NPC in ${prepareSection}. Then you can download and check the site.`,
-      )
+    ? zh
+      ? adminTemplate(
+          locale,
+        )`先到${prepareSection}按「${prepareButton}」。完成後才能下載和核對網站。`
+      : `First select ${prepareButton} in ${prepareSection}. Then you can download and check the site.`
     : !saved
-      ? t(
-          "先按「儲存」。儲存後才能下載和核對網站。",
-          "Select Save first. Then you can download and check the site.",
-        )
+      ? zh
+        ? adminTemplate(
+            locale,
+          )`先按「${saveAndDownloadLabel}」。儲存網址並上傳網站後才能核對。`
+        : `Select ${saveAndDownloadLabel} first. Then you can check the site after uploading it.`
       : "";
   return (
     <section
@@ -240,7 +311,11 @@ export function PagesSharePanel({
         <input
           className="px-field"
           autoComplete="url"
-          aria-describedby="pages-share-url-help"
+          aria-describedby={
+            rootAccount
+              ? "pages-share-url-help pages-share-root-warning"
+              : "pages-share-url-help"
+          }
           disabled={pending}
           id="pages-share-url"
           inputMode="url"
@@ -253,21 +328,38 @@ export function PagesSharePanel({
           value={pagesUrl}
         />
       </label>
+      {rootAccount && (
+        <p id="pages-share-root-warning" className="publication-notice">
+          {zh
+            ? adminTemplate(
+                locale,
+              )`這個網址如果已經有你的網站，上傳會蓋掉它。請改用 https://${rootAccount}.github.io/portfolio/。`
+            : `If you already have a website at this address, uploading will overwrite it. Use https://${rootAccount}.github.io/portfolio/ instead.`}
+        </p>
+      )}
       <p id="pages-share-url-help">
         {t(
           "填網站網址，結尾是 .github.io/ 或 .github.io/名稱/。不是 github.com 的網址。",
           "Enter the website URL. It ends with .github.io/ or .github.io/name/. It is not a github.com URL.",
         )}
       </p>
-      <button
-        className={`px-button px-button--${saved ? "secondary" : "primary"}`}
-        disabled={pending || !pagesUrl.trim() || !urlChanged}
-        onClick={() => void run(savePagesUrl)}
-        type="button"
-      >
-        {t("儲存", "Save")}
-      </button>
       <div className="publication-actions">
+        <button
+          aria-describedby={
+            !npcPrepared
+              ? "pages-share-blocked"
+              : !trimmedUrl
+                ? "pages-share-url-help"
+                : undefined
+          }
+          className={`px-button px-button--${saved ? "secondary" : "primary"}`}
+          data-testid="pages-site-download"
+          disabled={pending || !npcPrepared || !trimmedUrl}
+          onClick={() => void run(saveAndDownload)}
+          type="button"
+        >
+          {download}
+        </button>
         {site ? (
           <a
             className={`px-button px-button--${saved ? "primary" : "secondary"}`}
@@ -286,25 +378,6 @@ export function PagesSharePanel({
             type="button"
           >
             {guide}
-          </button>
-        )}
-        {ready ? (
-          <a
-            className="px-button px-button--secondary"
-            data-testid="pages-site-download"
-            download="reponpc-site.zip"
-            href="/api/admin/sharing/export"
-          >
-            {download}
-          </a>
-        ) : (
-          <button
-            aria-describedby={blocked ? "pages-share-blocked" : undefined}
-            className="px-button px-button--secondary"
-            disabled
-            type="button"
-          >
-            {download}
           </button>
         )}
         <button

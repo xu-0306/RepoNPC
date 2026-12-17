@@ -280,7 +280,6 @@ it("accepts SET_LOCALES in repositories and profile and rejects every other step
     "models",
     "analysis",
     "contributions",
-    "review",
     "draft",
   ] as const) {
     expect(() =>

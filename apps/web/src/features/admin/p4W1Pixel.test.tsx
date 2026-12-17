@@ -99,12 +99,13 @@ it.each(["en", "zh-TW"] as const)(
         {...props}
         locale={locale}
         state={{ ...props.state, step: "analysis" }}
-        batchAnalysisTerminal
-        batchAnalysisView={<p>Batch details</p>}
+        analysisCleanup={<span>Clear marker</span>}
       />,
     );
     expect(analysis).toMatch(
-      /<details class="p4-w1-diagnostics"><summary>[^<]+<\/summary><p>Batch details<\/p><\/details>/,
+      new RegExp(
+        `<details class="p4-w1-diagnostics"><summary>${locale === "zh-TW" ? "詳細資訊" : "Details"}</summary>`,
+      ),
     );
     expect(analysis).toContain('<footer class="guided-analysis__actions">');
     for (const markup of [intro, repositories, analysis])
@@ -150,7 +151,8 @@ it("keeps aggregate progress values and announcements in the pixel progressbar",
   expect(markup).toContain(
     'class="px-progress" role="progressbar" aria-label="Overall progress" aria-valuemin="0" aria-valuemax="7" aria-valuenow="3"',
   );
-  expect(markup).toContain("Batch progress: 3 of 7 processed.");
+  expect(markup).toContain("3/7 done · Elapsed 12s · 1 failed");
+  expect(markup).toContain("Analysis progress: 3 of 7 processed.");
   expect(markup).not.toContain("<progress");
 });
 
@@ -212,7 +214,10 @@ it("keeps 17 repository choices compact while retaining their options, safety an
     expect(details).toContain(`id="guided-include-owner-project-${index}"`);
   });
   expect(rows[16]).toContain(
-    '<input disabled="" id="guided-repository-owner-project-16" type="checkbox"/>',
+    '<input aria-describedby="guided-archived-owner-project-16" disabled="" id="guided-repository-owner-project-16" type="checkbox"/>',
+  );
+  expect(rows[16]).toContain(
+    '<p class="px-meta" id="guided-archived-owner-project-16">Archived, can&#x27;t be selected</p>',
   );
   expect(rows[16]).toContain(" · archived");
   expect(rows[15]).toContain("fork");

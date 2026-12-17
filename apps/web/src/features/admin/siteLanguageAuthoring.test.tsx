@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { chromeText } from "../../i18n/adminChrome";
 import {
   LANGUAGES,
   chromeLocale,
@@ -168,26 +169,31 @@ describe.each(ADMIN_CHROMES)("site authoring with %s chrome", (locale) => {
       incomplete.repositories[0].proposal!.claims[0].statement[
         supported[supported.length - 1]
       ] = "";
-      const incompleteContribution = view(locale, incomplete);
-      expect(incompleteContribution).toContain(
+      const missingTag = supported[supported.length - 1];
+      const expectedMissing =
         chromeLocale(locale) === "en"
-          ? "Complete the role, summary, and contribution descriptions in every site language before accepting."
-          : "請完成所有網站語言的角色、摘要及貢獻描述後才能接受。",
-      );
+          ? supported.length === 1
+            ? "Still missing: Contribution descriptions."
+            : `Still missing: Contribution descriptions (${endonym(missingTag)}).`
+          : supported.length === 1
+            ? chromeText(locale, "還缺少：貢獻描述。")
+            : `${chromeText(locale, "還缺少：貢獻描述（")}${endonym(missingTag)}）。`;
+      const incompleteContribution = view(locale, incomplete);
+      expect(incompleteContribution).toContain(expectedMissing);
       expect(incompleteContribution).toMatch(
         /<button(?=[^>]*aria-describedby="guided-proposal-reason-public-owner-another-project")(?=[^>]*disabled="")[^>]*>/,
       );
-      state.step = "review";
-      const review = view(locale, state);
+      state.step = "draft";
+      const draft = view(locale, state);
       expect(
-        [...review.matchAll(/<dt>[^<(]*\(([^)]+)\)<\/dt>/g)].map(
+        [...draft.matchAll(/<dt>[^<(]*\(([^)]+)\)<\/dt>/g)].map(
           (match) => match[1],
         ),
       ).toEqual(
         supported.flatMap((tag) => PROFILE_FIELDS.map(() => endonym(tag))),
       );
       expect(
-        [...review.matchAll(/class="ux-review-item" lang="([^"]+)"/g)].map(
+        [...draft.matchAll(/class="ux-review-item" lang="([^"]+)"/g)].map(
           (match) => match[1],
         ),
       ).toEqual(supported);

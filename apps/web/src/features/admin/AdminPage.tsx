@@ -128,6 +128,7 @@ import {
   parseGuidedOnboarding,
   profileIsComplete,
   selectedRepositories,
+  selectionAlreadyAnalyzed,
   serializeGuidedOnboarding,
   type ContributionProposal,
   type GuidedOnboardingAction,
@@ -1508,6 +1509,8 @@ export function AdminPage({
   const batchSnapshotGeneration = useRef(0);
   const contributionRequestGeneration = useRef(0);
   const contributionRequestPending = useRef<number | null>(null);
+  const draftRequestGeneration = useRef(0);
+  const draftRequestPending = useRef<number | null>(null);
   const [contributionPendingSlug, setContributionPendingSlug] = useState<
     string | null
   >(null);
@@ -1538,11 +1541,19 @@ export function AdminPage({
     }
   }, []);
 
+  const invalidateDraftRequest = useCallback((releaseBusy: boolean) => {
+    const ownedBusyState = draftRequestPending.current !== null;
+    draftRequestGeneration.current += 1;
+    draftRequestPending.current = null;
+    if (releaseBusy && ownedBusyState) setBusy(false);
+  }, []);
+
   useEffect(
     () => () => {
       invalidateContributionRequest(false);
+      invalidateDraftRequest(false);
     },
-    [invalidateContributionRequest],
+    [invalidateContributionRequest, invalidateDraftRequest],
   );
 
   const sendAdminRequest = useCallback(
@@ -2965,6 +2976,7 @@ export function AdminPage({
       // Only an accepted transition invalidates the active request. This also
       // releases its busy ownership so a newer request is not blocked by an
       // older promise's delayed finally callback.
+      invalidateDraftRequest(true);
       if (
         !contributionPendingSlug ||
         !("slug" in action) ||
@@ -2995,6 +3007,10 @@ export function AdminPage({
         setBatchActions({ pending: null, error: null });
         setCompletedSingleAnalysisSlug(null);
       }
+      const shouldStartAnalysis =
+        action.type === "CONFIRM_SELECTION" &&
+        guidedState.route === "ai" &&
+        !selectionAlreadyAnalyzed(guidedState);
       if (
         guidedState.modelSetupReturn &&
         !nextState.modelSetupReturn &&
@@ -3006,6 +3022,21 @@ export function AdminPage({
       setGuidedState(nextState);
       if (action.type === "SET_MODE") setCharacterWorkspaceOpen(false);
       dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
+      if (shouldStartAnalysis) {
+        const nextSelections: BatchSelectionBody[] = selectedRepositories(
+          nextState,
+        ).map((repository) => ({
+          slug: repository.metadata.slug,
+          ref: repository.ref,
+          include: repository.include,
+          exclude: repository.exclude,
+          confirmed: true,
+        }));
+        void createAnalysisBatch(false, {
+          selections: nextSelections,
+          clearedBatch: invalidatesBatch,
+        });
+      }
     } catch (transitionError) {
       const code =
         transitionError instanceof Error
@@ -3057,11 +3088,12 @@ export function AdminPage({
     });
   }
 
-  function markBatchAnalysisStarted() {
+  function markBatchAnalysisStarted(slugs?: readonly string[]) {
     clearAnalysisRunTimes(
-      selectedRepositories(guidedState).map(
-        (repository) => repository.metadata.slug,
-      ),
+      slugs ??
+        selectedRepositories(guidedState).map(
+          (repository) => repository.metadata.slug,
+        ),
     );
     setGuidedState((current) => {
       if (current.step !== "analysis") return current;
@@ -3076,13 +3108,23 @@ export function AdminPage({
     });
   }
 
-  async function createAnalysisBatch(preflightOnly = false) {
+  async function createAnalysisBatch(
+    preflightOnly = false,
+    explicit?: {
+      selections: BatchSelectionBody[];
+      clearedBatch: boolean;
+    },
+  ) {
+    const cleared = explicit?.clearedBatch === true;
+    const selections = explicit?.selections ?? batchSelections;
+    const hasSnapshot = !cleared && batchSnapshot !== null;
+    const unknownResult = !cleared && batchMutationResultUnknown(batchActions);
     if (
       !authenticated ||
       !activeBatchLoaded ||
       busy ||
-      (batchSnapshot !== null && !isTerminalBatch(batchSnapshot.status)) ||
-      batchMutationResultUnknown(batchActions) ||
+      (hasSnapshot && !isTerminalBatch(batchSnapshot.status)) ||
+      unknownResult ||
       batchMutationPending.current
     )
       return;
@@ -3092,7 +3134,7 @@ export function AdminPage({
     setBatchActions({ pending: null, error: null });
     try {
       let plan = batchPlanRef.current;
-      if (preflightOnly || batchSnapshot !== null) {
+      if (preflightOnly || hasSnapshot) {
         plan = null;
         setBatchPlan(null);
         batchPlanRef.current = null;
@@ -3133,7 +3175,10 @@ export function AdminPage({
           lastEventId: null,
         });
       }
-      if (plan !== null && !isBatchPlanFresh(plan)) {
+      if (
+        plan !== null &&
+        (!isBatchPlanFresh(plan) || preflightState(plan).status !== "ready")
+      ) {
         plan = null;
         setBatchPlan(null);
         batchPlanRef.current = null;
@@ -3145,7 +3190,7 @@ export function AdminPage({
           "/api/admin/onboarding/analysis-batches/preflight",
           {
             method: "POST",
-            body: JSON.stringify({ selections: batchSelections }),
+            body: JSON.stringify({ selections }),
           },
         );
         if (generation !== batchSnapshotGeneration.current) return;
@@ -3173,14 +3218,14 @@ export function AdminPage({
           method: "POST",
           body: JSON.stringify({
             plan_id: plan.plan_id,
-            selections: batchSelections,
+            selections,
             idempotency_key: idempotencyKey,
           }),
         },
       );
       if (generation !== batchSnapshotGeneration.current) return;
       batchSnapshotGeneration.current += 1;
-      markBatchAnalysisStarted();
+      markBatchAnalysisStarted(selections.map((item) => item.slug));
       setBatchRecovery(false);
       applyBatchSnapshot(result.batch);
     } catch (error) {
@@ -3788,47 +3833,82 @@ export function AdminPage({
       dispatchAdminError({ type: "SET_GUIDED_ERROR", code: "CONFIG_INVALID" });
       return;
     }
-    await performGuided(async () => {
-      let result = await requestOnboardingDraft<OnboardingDraftBody>(
-        request,
-        guidedState,
-        baseConfig,
-      );
-      if (characterSprite) {
-        const applied = await request<LocalDraftBody>(
-          "/api/admin/portfolio/character",
-          {
-            method: "POST",
-            body: JSON.stringify({
-              content: result.content,
-              sprite_base64: characterSprite,
-            }),
-          },
+    if (draftRequestPending.current !== null) return;
+    const generation = ++draftRequestGeneration.current;
+    draftRequestPending.current = generation;
+    const isCurrent = () => draftRequestGeneration.current === generation;
+    const startingState = guidedState;
+    const startingSprite = characterSprite;
+    const startingBaseConfig = baseConfig;
+    await performGuided(
+      async () => {
+        if (
+          startingState.step === "profile" &&
+          !profileIsComplete(
+            startingState.profile,
+            startingState.locales.supported,
+          )
+        ) {
+          throw new Error("ONBOARDING_PROFILE_REQUIRED");
+        }
+        let result = await requestOnboardingDraft<OnboardingDraftBody>(
+          request,
+          startingState,
+          startingBaseConfig,
         );
-        result = { ...result, content: applied.content };
-      }
-      setDraft(result.content);
-      setPreview(null);
-      setPublicationOpen(false);
-      setCharacterWorkspaceOpen(false);
-      setValidation(result.validation);
-      setGuidedState((current) =>
-        guidedOnboardingReducer(current, { type: "DRAFT_READY" }),
-      );
-      try {
-        setPreview(
-          await request<AdminPreview>("/api/admin/config/preview", {
-            method: "POST",
-            body: JSON.stringify({ content: result.content }),
-          }),
+        if (!isCurrent()) return;
+        if (startingSprite) {
+          const applied = await request<LocalDraftBody>(
+            "/api/admin/portfolio/character",
+            {
+              method: "POST",
+              body: JSON.stringify({
+                content: result.content,
+                sprite_base64: startingSprite,
+              }),
+            },
+          );
+          if (!isCurrent()) return;
+          result = { ...result, content: applied.content };
+        }
+        setDraft(result.content);
+        setPreview(null);
+        setPublicationOpen(true);
+        setCharacterWorkspaceOpen(false);
+        setMaintenanceOpen(false);
+        setValidation(result.validation);
+        setGuidedState((current) =>
+          current.step === "profile" || current.step === "draft"
+            ? guidedOnboardingReducer(current, { type: "DRAFT_READY" })
+            : { ...current, step: "draft", profileConfirmed: true },
         );
-      } catch {
-        dispatchAdminError({
-          type: "SET_GUIDED_ERROR",
-          code: "REQUEST_FAILED",
-        });
-      }
-    });
+        try {
+          const nextPreview = await request<AdminPreview>(
+            "/api/admin/config/preview",
+            {
+              method: "POST",
+              body: JSON.stringify({ content: result.content }),
+            },
+          );
+          if (isCurrent()) setPreview(nextPreview);
+        } catch {
+          if (isCurrent()) {
+            dispatchAdminError({
+              type: "SET_GUIDED_ERROR",
+              code: "REQUEST_FAILED",
+            });
+          }
+        }
+      },
+      {
+        isCurrent,
+        onFinish: () => {
+          if (draftRequestPending.current === generation) {
+            draftRequestPending.current = null;
+          }
+        },
+      },
+    );
   }
 
   async function copyGuidedDraft() {
@@ -3848,13 +3928,18 @@ export function AdminPage({
     URL.revokeObjectURL(url);
   }
 
-  async function performGuided(operation: () => Promise<void>) {
+  async function performGuided(
+    operation: () => Promise<void>,
+    guard?: { isCurrent: () => boolean; onFinish?: () => void },
+  ) {
+    const isCurrent = guard?.isCurrent ?? (() => true);
     setBusy(true);
     dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
     setGuidedErrorFields([]);
     try {
       await operation();
     } catch (guidedError) {
+      if (!isCurrent()) return;
       const code =
         guidedError instanceof TypeError
           ? "REQUEST_FAILED"
@@ -3888,7 +3973,8 @@ export function AdminPage({
         });
       }
     } finally {
-      setBusy(false);
+      guard?.onFinish?.();
+      if (isCurrent()) setBusy(false);
     }
   }
 
@@ -3988,6 +4074,7 @@ export function AdminPage({
     setSetupPassword("");
     setSetupPasswordConfirmation("");
     setDraft("");
+    invalidateDraftRequest(true);
     setLocalRevision(null);
     storedDraft.current = { content: "", sprite_base64: null };
     activeCharacterGeneration.current += 1;
@@ -4362,6 +4449,7 @@ export function AdminPage({
         contentLocale={guidedState.locales.default}
         authenticated
         activeCharacter={activeCharacter}
+        guidedRoute={guidedState.route}
         questRail={
           workspaceMode === "publish" ? null : (
             <OnboardingStepper
@@ -4524,10 +4612,19 @@ export function AdminPage({
             batchAnalysisTerminal={
               batchSnapshot !== null && isTerminalBatch(batchSnapshot.status)
             }
+            batchStatus={batchSnapshot?.status ?? null}
             batchAnalysisView={
               batchPreflight.status !== "idle" || batchSnapshot !== null ? (
                 <BatchAnalysisPanel
                   actions={batchActions}
+                  cleanup={
+                    <BatchCleanupAction
+                      actions={batchActions}
+                      locale={locale}
+                      onClearOld={() => void clearOldAnalysisBatches()}
+                      result={clearOldResult}
+                    />
+                  }
                   preflightPending={batchCreatePending}
                   job={batchSnapshot}
                   locale={locale}
@@ -4637,6 +4734,7 @@ export function AdminPage({
           void navigator.clipboard.writeText(snippet?.markdown ?? "")
         }
         onDraftChange={(value) => {
+          invalidateDraftRequest(true);
           setDraft(value);
           setValidation(null);
           setPreview(null);
@@ -4649,6 +4747,7 @@ export function AdminPage({
         }}
         onLogout={() => void logout()}
         onWorkspaceModeChange={(mode) => {
+          invalidateDraftRequest(true);
           if (contributionBatchAbort.current)
             invalidateContributionRequest(true);
           setMaintenanceOpen(mode === "maintenance");

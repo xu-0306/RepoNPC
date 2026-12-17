@@ -67,13 +67,11 @@ const AI_STEPS: readonly GuidedStep[] = [
   "analysis",
   "contributions",
   "profile",
-  "review",
 ];
 const MANUAL_STEPS: readonly GuidedStep[] = [
   "repositories",
   "contributions",
   "profile",
-  "review",
 ];
 
 export function onboardingProgress(state: GuidedOnboardingState) {
@@ -217,7 +215,6 @@ export type GuidedStep =
   | "analysis"
   | "contributions"
   | "profile"
-  | "review"
   | "draft";
 
 export interface GuidedOnboardingState {
@@ -330,6 +327,7 @@ export interface GuidedOnboardingViewProps {
   >;
   batchAnalysisTerminal?: boolean;
   batchAnalysisActive?: boolean;
+  batchStatus?: import("./BatchAnalysisPanel").BatchJobStatus | null;
   batchCanCreate?: boolean;
   batchCreatePending?: boolean;
   batchPreflight?: import("./BatchAnalysisPanel").BatchPreflightState;
@@ -388,7 +386,6 @@ const STEPS: readonly GuidedStep[] = [
   "analysis",
   "contributions",
   "profile",
-  "review",
   "draft",
 ];
 
@@ -559,6 +556,22 @@ export function selectedRepositories(
 ): GuidedRepository[] {
   return state.repositories.filter(
     (repository) => repository.selected && !repository.metadata.is_archived,
+  );
+}
+
+export function selectionAlreadyAnalyzed(
+  state: GuidedOnboardingState,
+): boolean {
+  const selected = selectedRepositories(state);
+  return (
+    selected.length > 0 &&
+    selected.every(
+      (repository) =>
+        repository.analysisStatus === "complete" &&
+        repository.analysis !== null &&
+        repository.confirmedSelectionFingerprint ===
+          selectionFingerprint(repository),
+    )
   );
 }
 
@@ -756,10 +769,8 @@ export function guidedOnboardingReducer(
           };
         case "profile":
           return { ...state, step: "contributions", profileConfirmed: false };
-        case "review":
-          return { ...state, step: "profile", profileConfirmed: false };
         case "draft":
-          return { ...state, step: "review" };
+          return { ...state, step: "profile", profileConfirmed: false };
         case "intro":
           throw new Error("ONBOARDING_ILLEGAL_TRANSITION");
       }
@@ -1056,10 +1067,12 @@ export function guidedOnboardingReducer(
       if (!profileIsComplete(state.profile, state.locales.supported)) {
         throw new Error("ONBOARDING_PROFILE_REQUIRED");
       }
-      return { ...state, step: "review", profileConfirmed: true };
+      return { ...state, profileConfirmed: true };
     case "DRAFT_READY":
-      requireStep(state, "review");
-      return { ...state, step: "draft" };
+      if (state.step !== "profile" && state.step !== "draft") {
+        throw new Error("ONBOARDING_ILLEGAL_TRANSITION");
+      }
+      return { ...state, step: "draft", profileConfirmed: true };
     case "SET_MODE":
       if (action.mode === "guided" && state.rawYamlHasUnmappedChanges) {
         throw new Error("ONBOARDING_RAW_YAML_UNMAPPED");
@@ -1140,7 +1153,8 @@ export function parseGuidedOnboarding(
   try {
     const value: unknown = JSON.parse(content);
     if (!isRecord(value) || value.version !== 1) return null;
-    if (!isGuidedStep(value.step) || typeof value.githubAccount !== "string")
+    const restoredStep = value.step === "review" ? "profile" : value.step;
+    if (!isGuidedStep(restoredStep) || typeof value.githubAccount !== "string")
       return null;
     const locales = parseSiteLocales(
       value.locales,
@@ -1194,7 +1208,7 @@ export function parseGuidedOnboarding(
       });
     }
     return {
-      step: value.step,
+      step: restoredStep,
       mode: "guided",
       githubAccount: value.githubAccount,
       discoveryPage: value.discoveryPage,
@@ -1206,7 +1220,8 @@ export function parseGuidedOnboarding(
       sharedRole: parseSharedRole(value.sharedRole),
       profile,
       locales,
-      profileConfirmed: value.profileConfirmed,
+      profileConfirmed:
+        value.step === "review" ? false : value.profileConfirmed,
       rawYamlHasUnmappedChanges: false,
       modelsConfigured: value.modelsConfigured === true,
       route: value.route === "manual" ? "manual" : "ai",
@@ -1223,8 +1238,8 @@ export function guidedErrorMessage(
   code: string,
   step?: GuidedStep,
   repositories: readonly GuidedRepository[] = [],
+  creatingDraft = false,
 ): string {
-  const creatingDraft = step === "review";
   if (
     creatingDraft &&
     (code === "VALIDATION_ERROR" || code === "CONFIG_INVALID")
@@ -1292,23 +1307,21 @@ export function guidedErrorMessage(
     },
     NOT_FOUND: {
       "zh-TW":
-        "找不到這個公開 GitHub 帳戶或 repository。請檢查名稱，或改用 repository 網址。",
-      en: "This public GitHub account or repository was not found. Check the name or use a repository URL.",
+        "找不到這個公開 GitHub 帳號或專案。請檢查名稱，或改貼專案的 GitHub 網址。",
+      en: "This public GitHub account or project was not found. Check the name or paste the project's GitHub URL.",
     },
     RATE_LIMITED: {
       "zh-TW":
-        "GitHub 暫時限制查詢頻率。你的選擇已保留，請稍後重試或手動加入 repository。",
-      en: "GitHub temporarily limited requests. Your selection is preserved; retry later or add a repository manually.",
+        "GitHub 暫時限制查詢次數。你的選擇已保留，請稍後重試，或改用手動加入專案。",
+      en: "GitHub temporarily limited requests. Your selection is preserved; retry later or add a project manually.",
     },
     GITHUB_ERROR: {
-      "zh-TW":
-        "目前無法連線 GitHub。請檢查網路後重試，或改用手動加入 repository。",
-      en: "GitHub could not be reached. Check the network and retry, or add a repository manually.",
+      "zh-TW": "目前連不上 GitHub。請檢查網路後重試，或改用手動加入專案。",
+      en: "GitHub could not be reached. Check the network and retry, or add a project manually.",
     },
     EMPTY_REPOSITORY: {
-      "zh-TW":
-        "這個 GitHub repository 是空專案，沒有內容可以分析。請改選其他專案。",
-      en: "This GitHub repository is an empty project, so there is nothing to analyze. Choose another project.",
+      "zh-TW": "這個 GitHub 專案是空的，沒有內容可以分析。請改選其他專案。",
+      en: "This GitHub project is empty, so there is nothing to analyze. Choose another project.",
     },
     VALIDATION_ERROR: {
       "zh-TW":
@@ -1356,13 +1369,13 @@ export function guidedErrorMessage(
     },
     CONTRIBUTION_CONTEXT_INVALID: {
       "zh-TW":
-        "目前模型的內容空間不足以安全處理完整說明與提案格式。請精簡說明、調整模型設定，或改為手動填寫。",
-      en: "The current model does not have enough context space for the complete description and proposal format. Shorten the description, adjust the model, or continue manually.",
+        "這份貢獻說明對目前模型來說太長了。請精簡說明、調整模型設定，或改為手動填寫。",
+      en: "This contribution description is too long for the current model. Shorten the description, adjust the model, or continue manually.",
     },
     NO_ELIGIBLE_CONTENT: {
       "zh-TW":
-        "這個 repository 沒有可安全分析的內容。請調整包含／排除路徑，或繼續手動填寫。",
-      en: "This repository has no content eligible for safe analysis. Adjust include/exclude paths or continue manually.",
+        "這個專案沒有可安全分析的內容。請調整包含／排除路徑，或繼續手動填寫。",
+      en: "This project has no content eligible for safe analysis. Adjust include/exclude paths or continue manually.",
     },
     CONCURRENCY_LIMIT: {
       "zh-TW":
@@ -1376,13 +1389,13 @@ export function guidedErrorMessage(
     },
     ONBOARDING_MODELS_REQUIRED: {
       "zh-TW":
-        "請先完成分析與回答模型、資料查找模型的測試與確認；也可以改走手動流程。",
+        "請先完成分析與回答模型、找專案內容的模型的測試與確認；也可以改走手動流程。",
       en: "Test and select both the analysis/chat model and content finder first, or continue manually.",
     },
     ONBOARDING_RAW_YAML_UNMAPPED: {
       "zh-TW":
-        "草稿含有引導設定無法回填的內容（例如套用的外觀或編輯過的 raw YAML），內容都已保留。請在進階模式繼續編輯與驗證；若要重新開始引導設定，請先複製或下載草稿。",
-      en: "Your draft includes settings guided setup cannot fill in (such as applied appearance changes or edited raw YAML); all content is kept. Continue editing and validating in advanced mode, or copy or download the draft before restarting guided setup.",
+        "草稿含有這個表單無法回填的設定（例如套用的外觀或手動修改的設定檔），內容都已保留。請到「進階：編輯設定檔」繼續編輯與驗證；若要重新開始引導設定，請先複製或下載草稿。",
+      en: "Your draft includes settings guided setup cannot fill in (such as applied appearance changes or manual edits to the settings file); all content is kept. Continue editing and validating in “Advanced: edit the settings file”, or copy or download the draft before restarting guided setup.",
     },
   };
   return (
@@ -1784,4 +1797,24 @@ function parseRepositoryMetadata(value: unknown): RepositoryMetadata | null {
     html_url: value.html_url,
     ...(value.size_kb !== undefined ? { size_kb: value.size_kb } : {}),
   };
+}
+
+export function activeAnalysisHeading(
+  status: import("./BatchAnalysisPanel").BatchJobStatus | null | undefined,
+  count: number,
+  locale: Locale,
+): string {
+  if (status === "paused") {
+    return copyFor(locale, "分析已暫停", "Analysis paused");
+  }
+  if (status === "cancelling") {
+    return copyFor(locale, "正在取消分析", "Cancelling analysis");
+  }
+  if (chromeLocale(locale) === "zh-TW") {
+    return count > 0
+      ? adminTemplate(locale)`正在分析 ${count} 個專案`
+      : copyFor(locale, "正在分析專案", "Analyzing projects");
+  }
+  if (count === 1) return "Analyzing 1 project";
+  return count > 0 ? `Analyzing ${count} projects` : "Analyzing projects";
 }

@@ -523,6 +523,7 @@
   margin-top: 20px;
   padding-top: 20px;
 }
+.coverage-faq > button,
 .coverage-faq__entry > button {
   margin: 6px 12px 6px 0;
 }
@@ -607,12 +608,16 @@
   min-width: 0;
   width: 100%;
 }
-.scene-preview .px-button[aria-pressed="true"] {
+.scene-preview
+  .px-button[aria-pressed="true"]:not(:disabled):not([aria-disabled="true"]) {
   background: var(--px-accent);
   border-color: var(--px-line);
   color: var(--px-accent-ink);
 }
-.scene-preview .px-button[aria-pressed="true"]:hover {
+.scene-preview
+  .px-button[aria-pressed="true"]:hover:not(:disabled):not(
+    [aria-disabled="true"]
+  ) {
   background: var(--px-accent);
   color: var(--px-accent-ink);
 }

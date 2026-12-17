@@ -53,7 +53,8 @@ const open = async (view, width, locale = "zh-TW") => {
 try {
   result.review = [];
   for (const width of [1440, 768, 375]) {
-    await open("review", width);
+    await open("draft", width);
+    await page.locator("details > summary", { hasText: "檢視已確認內容" }).click();
     const values = await page
       .locator(".p4-w2__review-profile dl > div dd")
       .evaluateAll((nodes) =>

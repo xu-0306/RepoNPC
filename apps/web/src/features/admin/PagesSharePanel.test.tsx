@@ -51,10 +51,14 @@ describe("PagesSharePanel", () => {
     );
     expect(html).not.toContain('aria-current="step"');
     expect(html).toContain("See the picture guide");
-    expect(html).toContain("Download website ZIP file");
+    expect(html).toContain(
+      observedState.configured
+        ? "Download website ZIP file"
+        : "Save URL and download website ZIP",
+    );
     expect(html).toContain("Check Pages site");
   });
-  it("before a site is known, guesses nothing and disables guide and download", () => {
+  it("before a site is known, guesses nothing and disables guide, download and verify", () => {
     const html = renderToStaticMarkup(
       <PagesSharePanel
         locale="en"
@@ -69,9 +73,9 @@ describe("PagesSharePanel", () => {
     expect(html).not.toContain("/admin/share-guide");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>See the picture guide</);
     expect(html).toMatch(
-      /<button[^>]*aria-describedby="pages-share-blocked"[^>]*disabled=""[^>]*>Download website ZIP file</,
+      /<button[^>]*data-testid="pages-site-download"[^>]*disabled=""[^>]*>Save URL and download website ZIP</,
     );
-    expect(html).toContain("Select Save first.");
+    expect(html).toContain("Select Save URL and download website ZIP first.");
   });
 
   // The export is built from the applied NPC; without one the browser only
@@ -90,18 +94,19 @@ describe("PagesSharePanel", () => {
         />,
       );
       expect(html).not.toContain("/api/admin/sharing/export");
-      for (const label of ["Download website ZIP file", "Check Pages site"])
+      const downloadLabel = observedState.configured
+        ? "Download website ZIP file"
+        : "Save URL and download website ZIP";
+      for (const label of [downloadLabel, "Check Pages site"])
         expect(html).toMatch(
           new RegExp(`<button[^>]*disabled=""[^>]*>${label}<`),
         );
-      expect(html).toContain(
-        "First select Prepare and apply NPC in section 1.",
-      );
+      expect(html).toContain("First select Save and prepare NPC in section 1.");
       expect(html).toContain('href="#local-publication-heading"');
     },
   );
 
-  it("fills the account's website URL, still unsaved, when none is saved", () => {
+  it("fills the account's website URL, still unsaved, with overwrite warning and enabled save+download button", () => {
     const html = renderToStaticMarkup(
       <PagesSharePanel
         locale="en"
@@ -114,14 +119,17 @@ describe("PagesSharePanel", () => {
       />,
     );
     expect(html).toContain('value="https://fixture.github.io/"');
-    const save = html.match(/<button\b[^>]*>Save<\/button>/)?.[0];
-    expect(save).toBeDefined();
-    expect(save).not.toContain("disabled");
+    expect(html).toContain("https://fixture.github.io/portfolio/");
+    const action = html.match(
+      /<button\b[^>]*>Save URL and download website ZIP<\/button>/,
+    )?.[0];
+    expect(action).toBeDefined();
+    expect(action).not.toContain("disabled");
     expect(html).not.toContain("/api/admin/sharing/export");
   });
 
   it.each(["zh-TW", "en"] as const)(
-    "%s allows Pages editing and keeps the empty URL save guard",
+    "%s allows Pages editing and keeps the empty URL guard",
     (locale) => {
       const request = vi.fn(async () => {
         throw new Error("Unexpected Pages request");
@@ -145,11 +153,15 @@ describe("PagesSharePanel", () => {
         expect(input).toContain('aria-describedby="pages-share-url-help"');
         expect(markup).not.toMatch(/試用|trial|正式模式|production mode/i);
         expect(markup).not.toContain("pages-share-local-note");
-        const save = locale === "zh-TW" ? "儲存" : "Save";
-        const saveButton = markup.match(
-          new RegExp(`<button\\b[^>]*>${save}</button>`),
+        const downloadButton = markup.match(
+          /<button\b[^>]*data-testid="pages-site-download"[^>]*>[^<]+<\/button>/,
         )?.[0];
-        expect(saveButton).toContain('disabled=""');
+        expect(downloadButton).toBeDefined();
+        if (observedState.configured) {
+          expect(downloadButton).not.toContain('disabled=""');
+        } else {
+          expect(downloadButton).toContain('disabled=""');
+        }
       }
       expect(request).not.toHaveBeenCalled();
     },
@@ -205,7 +217,7 @@ describe("PagesSharePanel", () => {
     );
 
     expect(markup).toContain(
-      '<a class="px-button px-button--secondary" data-testid="pages-site-download" download="reponpc-site.zip" href="/api/admin/sharing/export">Download website ZIP file</a>',
+      '<button class="px-button px-button--secondary" data-testid="pages-site-download" type="button">Download website ZIP file</button>',
     );
     expect(markup).toContain(
       'class="px-button px-button--primary" data-testid="pages-share-guide-link" href="/admin/share-guide#https%3A%2F%2Ffixture.github.io%2Fproject%2F" rel="noopener noreferrer" target="_blank"',
@@ -215,7 +227,7 @@ describe("PagesSharePanel", () => {
   });
 
   it.each(["zh-TW", "en"] as const)(
-    "%s renders accessible URL help and the native export link",
+    "%s renders accessible URL help and the download button",
     (locale) => {
       const request = vi.fn(
         async <T,>(): Promise<T> => null as T,
@@ -235,11 +247,8 @@ describe("PagesSharePanel", () => {
       expect(markup).toContain('id="pages-share-url-help"');
       expect(markup).not.toContain("A1");
       expect(markup).toContain('download="PAGES_SHARING_GUIDE.md"');
-      expect(markup).toMatch(
-        /<a\b(?=[^>]*href="\/api\/admin\/sharing\/export")(?=[^>]*download="reponpc-site\.zip")[^>]*>/,
-      );
+      expect(markup).toContain('data-testid="pages-site-download"');
       expect(markup).toContain(`value="${configuredState.pages_url}"`);
-      expect(markup).not.toContain("createObjectURL");
       expect(request).not.toHaveBeenCalled();
     },
   );

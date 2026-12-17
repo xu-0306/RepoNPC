@@ -150,8 +150,9 @@ describe("repository size", () => {
       const message = guidedErrorMessage(
         locale,
         "CONFIG_INVALID",
-        "review",
+        "profile",
         repositories,
+        true,
       );
       expect(message).toContain("octocat/alpha");
       expect(message).toContain("octocat/bravo");
@@ -221,11 +222,11 @@ describe("guided onboarding errors", () => {
   it.each([
     [
       "zh-TW",
-      "草稿含有引導設定無法回填的內容（例如套用的外觀或編輯過的 raw YAML），內容都已保留。請在進階模式繼續編輯與驗證；若要重新開始引導設定，請先複製或下載草稿。",
+      "草稿含有這個表單無法回填的設定（例如套用的外觀或手動修改的設定檔），內容都已保留。請到「進階：編輯設定檔」繼續編輯與驗證；若要重新開始引導設定，請先複製或下載草稿。",
     ],
     [
       "en",
-      "Your draft includes settings guided setup cannot fill in (such as applied appearance changes or edited raw YAML); all content is kept. Continue editing and validating in advanced mode, or copy or download the draft before restarting guided setup.",
+      "Your draft includes settings guided setup cannot fill in (such as applied appearance changes or manual edits to the settings file); all content is kept. Continue editing and validating in “Advanced: edit the settings file”, or copy or download the draft before restarting guided setup.",
     ],
   ] as const)(
     "explains unmapped draft settings without blaming YAML edits in %s",
@@ -238,7 +239,7 @@ describe("guided onboarding errors", () => {
 
   it("explains GitHub connectivity and input failures without a generic fallback", () => {
     expect(guidedErrorMessage("zh-TW", "GITHUB_ERROR")).toContain(
-      "無法連線 GitHub",
+      "目前連不上 GitHub",
     );
     expect(guidedErrorMessage("en", "GITHUB_ERROR")).toContain(
       "GitHub could not be reached",
@@ -250,7 +251,7 @@ describe("guided onboarding errors", () => {
       "configuration is invalid",
     );
     expect(guidedErrorMessage("en", "CONTRIBUTION_CONTEXT_INVALID")).toContain(
-      "context space",
+      "too long for the current model",
     );
   });
 });
@@ -519,7 +520,7 @@ describe("profile editing and confirmation", () => {
         },
         { type: "CONFIRM_PROFILE" },
       );
-      expect(confirmed.step).toBe("review");
+      expect(confirmed.step).toBe("profile");
       expect(confirmed.profileConfirmed).toBe(true);
       for (const field of ["displayName", "githubLogin"] as const)
         expect(profileIsComplete({ ...profile, [field]: "" })).toBe(false);
@@ -851,8 +852,11 @@ describe("guidedOnboardingReducer", () => {
     state = guidedOnboardingReducer(state, { type: "CONTINUE_TO_PROFILE" });
     state = guidedOnboardingReducer(state, { type: "SET_PROFILE", profile });
     expect(
-      guidedOnboardingReducer(state, { type: "CONFIRM_PROFILE" }).step,
-    ).toBe("review");
+      guidedOnboardingReducer(state, { type: "CONFIRM_PROFILE" }),
+    ).toMatchObject({ step: "profile", profileConfirmed: true });
+    expect(
+      guidedOnboardingReducer(state, { type: "DRAFT_READY" }),
+    ).toMatchObject({ step: "draft", profileConfirmed: true });
   });
 
   it("supports a manual contribution after analysis or model unavailability", () => {
@@ -1537,7 +1541,13 @@ describe("guided draft recovery", () => {
     "distinguishes service, input and connection failures in %s",
     (locale) => {
       const zh = locale === "zh-TW";
-      const service = guidedErrorMessage(locale, "SERVICE_NOT_READY", "review");
+      const service = guidedErrorMessage(
+        locale,
+        "SERVICE_NOT_READY",
+        "profile",
+        [],
+        true,
+      );
       expect(service).toContain(
         zh ? "草稿建立服務尚未就緒" : "draft creation service is not ready",
       );
@@ -1548,7 +1558,7 @@ describe("guided draft recovery", () => {
       );
       expect(service).not.toContain(zh ? "設定模型" : "Set up models");
       for (const code of ["VALIDATION_ERROR", "CONFIG_INVALID"]) {
-        const message = guidedErrorMessage(locale, code, "review");
+        const message = guidedErrorMessage(locale, code, "profile", [], true);
         expect(message).toContain(zh ? "確認狀態" : "confirmations");
         expect(message).toContain(zh ? "輸入仍保留" : "input is kept");
         expect(message).not.toContain("https://github.com/username");
@@ -1556,9 +1566,9 @@ describe("guided draft recovery", () => {
       expect(
         guidedErrorMessage(locale, "VALIDATION_ERROR", "repositories"),
       ).toContain("https://github.com/username");
-      expect(guidedErrorMessage(locale, "REQUEST_FAILED", "review")).toContain(
-        zh ? "網路連線" : "network connection",
-      );
+      expect(
+        guidedErrorMessage(locale, "REQUEST_FAILED", "profile", [], true),
+      ).toContain(zh ? "網路連線" : "network connection");
       const provider = guidedErrorMessage(locale, "PROVIDER_ERROR");
       expect(provider).not.toContain(zh ? "本機服務" : "local service");
       expect(provider).toContain(
@@ -1569,7 +1579,9 @@ describe("guided draft recovery", () => {
       const unknown = guidedErrorMessage(
         locale,
         "private-response-canary",
-        "review",
+        "profile",
+        [],
+        true,
       );
       expect(unknown).toContain(zh ? "無法確認原因" : "cause is unknown");
       expect(unknown).not.toContain("private-response-canary");

@@ -8,19 +8,25 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalPublishingWorkspace } from "./LocalPublishingWorkspace";
 import { CoverageFaqPanel } from "./CoverageFaqPanel";
-import { chromeLocale, endonym, type LanguageTag } from "../../i18n/languages";
+import { endonym, type LanguageTag } from "../../i18n/languages";
 import { ADMIN_CHROMES, SITE_SETS } from "./__fixtures__/siteLanguages";
 import { LANGUAGES } from "../../i18n/languages";
 import { publicationMessages } from "../../i18n/publicationMessages";
 
 // The suite uses Node; retain hook state while exercising the real component's
 // event handlers and element tree, without mounting unrelated polling panels.
-const hooks = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0 }));
+const hooks = vi.hoisted(() => ({
+  values: [] as unknown[],
+  cursor: 0,
+  effects: [] as Array<{ fn: () => unknown; deps?: unknown[] }>,
+}));
 vi.mock("react", async (importOriginal) => {
   const react = await importOriginal<typeof import("react")>();
   return {
     ...react,
-    useEffect: vi.fn(),
+    useEffect: (fn: () => unknown, deps?: unknown[]) => {
+      hooks.effects.push({ fn, deps });
+    },
     useState: (initial: unknown) => {
       const index = hooks.cursor++;
       if (!(index in hooks.values)) hooks.values[index] = initial;
@@ -40,6 +46,13 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
+function runPreviewEffect() {
+  const entry = [...hooks.effects]
+    .reverse()
+    .find((item) => item.deps && item.deps.length === 4);
+  entry?.fn();
+}
+
 function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
   return Children.toArray(node).flatMap((child) =>
     isValidElement<Record<string, unknown>>(child)
@@ -51,6 +64,7 @@ function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
 beforeEach(() => {
   hooks.values = [];
   hooks.cursor = 0;
+  hooks.effects = [];
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -393,19 +407,13 @@ it.each(
     (select().props.onChange as (event: unknown) => void)({
       target: { value: chosen as LanguageTag },
     });
-    const preview = render().find(
-      (node) =>
-        node.type === "button" &&
-        node.props.children ===
-          (chromeLocale(locale) === "en"
-            ? "Preview portfolio and card"
-            : "預覽作品集與卡片"),
-    )!;
-    (preview.props.onClick as () => void)();
-    await vi.waitFor(() => expect(guide().props.busy).toBe(false));
-    expect(request).toHaveBeenCalledWith(
-      `/api/admin/portfolio/preview?locale=${chosen}`,
-      expect.objectContaining({ method: "POST" }),
+    render();
+    runPreviewEffect();
+    await vi.waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        `/api/admin/portfolio/preview?locale=${chosen}`,
+        expect.objectContaining({ method: "POST" }),
+      ),
     );
     const faq = render().find((node) => node.type === CoverageFaqPanel)!;
     expect(faq.props.contentLocale).toBe(chosen);
@@ -555,7 +563,7 @@ describe("local publication operation feedback", () => {
           ),
         );
         expect(guide().props.notice).toContain(
-          locale === "zh-TW" ? "準備 NPC" : "Prepare NPC",
+          locale === "zh-TW" ? "儲存並準備 NPC" : "Save and prepare NPC",
         );
         expect(guide().props.notice).not.toContain(
           locale === "zh-TW" ? "重新上傳" : "upload the current site",
@@ -659,7 +667,7 @@ describe("local publication operation feedback", () => {
         expect(input.content).toBe("unchanged public draft");
       };
 
-      click(zh ? "儲存本機草稿" : "Save local draft");
+      click(zh ? "只儲存草稿" : "Save draft only");
       await expectLocal(zh ? "已儲存在本機" : "Saved locally");
       expect(localAlerts()[0].props.role).toBe("status");
       expect(localAlerts()[0].props.className).toBeUndefined();
@@ -669,14 +677,14 @@ describe("local publication operation feedback", () => {
       ]);
 
       failure = "/api/admin/portfolio";
-      click(zh ? "儲存本機草稿" : "Save local draft");
+      click(zh ? "只儲存草稿" : "Save draft only");
       await expectLocal(zh ? "操作未完成" : "Could not complete");
       expect(localAlerts()[0].props.role).toBe("alert");
       expect(localAlerts()[0].props.className).toBe("publication-notice");
       expect(onStored).toHaveBeenCalledTimes(1);
 
       failure = "/api/admin/portfolio/prepare";
-      click(zh ? "準備 NPC 並套用" : "Prepare and apply NPC");
+      click(zh ? "儲存並準備 NPC" : "Save and prepare NPC");
       await expectLocal(zh ? "草稿已儲存在本機" : "draft was saved locally");
       expect(localAlerts()[0].props.children).toContain(
         zh ? "尚無法確認" : "could not be confirmed",
@@ -684,8 +692,36 @@ describe("local publication operation feedback", () => {
       expect(onStored).toHaveBeenCalledTimes(2);
 
       failure = `/api/admin/portfolio/preview?locale=${locale}`;
-      click(zh ? "預覽作品集與卡片" : "Preview portfolio and card");
-      await expectLocal(zh ? "操作未完成" : "Could not complete");
+      render();
+      runPreviewEffect();
+      await vi.waitFor(() => {
+        const retry = render().find(
+          (node) =>
+            node.type === "button" &&
+            node.props.children === (zh ? "重新預覽" : "Retry preview"),
+        );
+        expect(retry).toBeDefined();
+      });
+      expect(
+        localAlerts().some((node) =>
+          String(node.props.children).includes(
+            zh ? "操作未完成" : "Could not complete",
+          ),
+        ),
+      ).toBe(true);
+      // Clear preview error before checking unrelated share copy notice.
+      failure = "";
+      render();
+      runPreviewEffect();
+      await vi.waitFor(() =>
+        expect(
+          render().find(
+            (node) =>
+              node.type === "button" &&
+              node.props.children === (zh ? "重新預覽" : "Retry preview"),
+          ),
+        ).toBeUndefined(),
+      );
 
       const writeText = vi.fn().mockResolvedValue(undefined);
       vi.stubGlobal("navigator", { clipboard: { writeText } });
@@ -771,7 +807,7 @@ it.each(["zh-TW", "en"] as const)(
         }),
     );
     const view = workspace(locale, request as <T>() => Promise<T>);
-    const label = locale === "zh-TW" ? "儲存本機草稿" : "Save local draft";
+    const label = locale === "zh-TW" ? "只儲存草稿" : "Save draft only";
     const original = view.button(label);
     const click = original.props.onClick as () => void;
     click();
@@ -815,19 +851,27 @@ const publicationErrors = [
   ["GITHUB_ERROR", "GitHub 暫時無法使用", "GitHub is temporarily unavailable"],
   [
     "EMPTY_REPOSITORY",
-    "這個 GitHub repository 是空專案，沒有內容可以分析。請改選其他專案。",
-    "This GitHub repository is an empty project, so there is nothing to analyze. Choose another project.",
+    "這個 GitHub 專案是空的，沒有內容可以分析。請改選其他專案。",
+    "This GitHub project is empty, so there is nothing to analyze. Choose another project.",
   ],
   [
     "GITHUB_TIMEOUT",
     "GitHub 暫時無法使用",
     "GitHub is temporarily unavailable",
   ],
-  ["NOT_FOUND", "找不到 repository", "Repository not found"],
-  ["ARCHIVED_NOT_ALLOWED", "repository 已封存", "repository is archived"],
-  ["ARCHIVE_TOO_LARGE", "封存檔超過大小限制", "archive exceeds the size limit"],
-  ["ARCHIVE_INVALID", "封存檔無效", "archive is invalid"],
-  ["ARCHIVE_UNSAFE", "未通過安全檢查", "archive failed safety checks"],
+  ["NOT_FOUND", "找不到這個專案", "Project not found"],
+  ["ARCHIVED_NOT_ALLOWED", "這個專案已封存", "project is archived"],
+  ["ARCHIVE_TOO_LARGE", "超過大小限制", "archive exceeds the size limit"],
+  [
+    "ARCHIVE_INVALID",
+    "無法讀取 GitHub 提供的專案壓縮檔",
+    "Could not read the project archive",
+  ],
+  [
+    "ARCHIVE_UNSAFE",
+    "無法安全使用的路徑或檔案",
+    "archive failed safety checks",
+  ],
   ["PORTFOLIO_CONFLICT", "核對最新草稿", "compare the latest draft"],
   ["PORTFOLIO_BUSY", "取消準備", "cancel preparation"],
   ["PORTFOLIO_MODEL_CHANGED", "重新測試", "retest"],
@@ -841,7 +885,11 @@ const publicationErrors = [
   ["EMBEDDING_REINDEX_CANCELLED", "重新開始", "start again"],
   ["EMBEDDING_REINDEX_TIMEOUT", "電腦資源", "computer resources"],
   ["PORTFOLIO_PREPARE_FAILED", "維護", "Maintenance"],
-  ["EMBEDDING_REINDEX_FAILED", "準備 NPC", "Prepare NPC"],
+  [
+    "EMBEDDING_REINDEX_FAILED",
+    "已完成的程式碼說明會保留",
+    "reuse completed code descriptions",
+  ],
   ["SERVICE_NOT_READY", "維護", "Maintenance"],
   ["REQUEST_FAILED", "網路連線", "network connection"],
   ["untrusted-runtime-canary", "無法確認原因", "cause is unknown"],
@@ -895,6 +943,17 @@ describe.each(["zh-TW", "en"] as const)(
             )
             .join("");
           expect(text).toContain(locale === "zh-TW" ? zh : en);
+          if (code === "EMBEDDING_REINDEX_FAILED") {
+            expect(text).toContain(
+              mode === "status"
+                ? locale === "zh-TW"
+                  ? "儲存並更新 NPC"
+                  : "Save and update NPC"
+                : locale === "zh-TW"
+                  ? "儲存並準備 NPC"
+                  : "Save and prepare NPC",
+            );
+          }
           expect(text).not.toContain(code);
           if (code === "EMPTY_REPOSITORY") {
             expect(text).not.toMatch(
@@ -908,7 +967,7 @@ describe.each(["zh-TW", "en"] as const)(
           expect(view.input.content).toBe("retained draft");
         };
         (
-          view.button(locale === "zh-TW" ? "儲存本機草稿" : "Save local draft")
+          view.button(locale === "zh-TW" ? "只儲存草稿" : "Save draft only")
             .props.onClick as () => void
         )();
         await expectRecovery();
@@ -916,7 +975,7 @@ describe.each(["zh-TW", "en"] as const)(
         mode = "prepare";
         (
           view.button(
-            locale === "zh-TW" ? "準備 NPC 並套用" : "Prepare and apply NPC",
+            locale === "zh-TW" ? "儲存並準備 NPC" : "Save and prepare NPC",
           ).props.onClick as () => void
         )();
         await expectRecovery();
@@ -927,7 +986,7 @@ describe.each(["zh-TW", "en"] as const)(
         mode = "status";
         (
           view.button(
-            locale === "zh-TW" ? "準備 NPC 並套用" : "Prepare and apply NPC",
+            locale === "zh-TW" ? "儲存並準備 NPC" : "Save and prepare NPC",
           ).props.onClick as () => void
         )();
         await expectRecovery();
@@ -945,13 +1004,13 @@ it("maps a native network failure without showing the exception", async () => {
   const view = workspace("en", async () => {
     throw new TypeError("private-network-detail");
   });
-  (view.button("Save local draft").props.onClick as () => void)();
+  (view.button("Save draft only").props.onClick as () => void)();
   await vi.waitFor(() => {
     const alert = view.render().find((node) => node.props.role === "alert")!;
     expect(alert.props.children).toContain("network connection");
     expect(alert.props.children).not.toContain("private-network-detail");
   });
-  expect(view.button("Save local draft").props["aria-disabled"]).toBe(false);
+  expect(view.button("Save draft only").props["aria-disabled"]).toBe(false);
 });
 
 it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
@@ -1062,7 +1121,7 @@ it.each(["zh-TW", "en"] as const)(
       const button = render().find(
         (node) =>
           node.type === "button" &&
-          node.props.children === (zh ? "儲存本機草稿" : "Save local draft"),
+          node.props.children === (zh ? "只儲存草稿" : "Save draft only"),
       )!;
       (button.props.onClick as () => void)();
       let message = "";

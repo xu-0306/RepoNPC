@@ -161,9 +161,7 @@ it.each(["zh-TW", "en"])(
     expect(markup).toContain('class="px-badge"');
     expect(markup).toContain('class="px-button px-button--danger"');
     expect(markup).toContain(
-      locale === "en"
-        ? "replaces the current SQLite settings"
-        : "取代目前的 SQLite 設定",
+      locale === "en" ? "replaces the current settings" : "取代目前的設定",
     );
     expect(markup).toContain(locale === "en" ? "same host" : "同一台主機");
     expect(markup).toContain(

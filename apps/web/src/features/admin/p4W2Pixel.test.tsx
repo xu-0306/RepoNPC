@@ -42,14 +42,9 @@ function markup(step: GuidedStep, locale: LanguageTag) {
 }
 
 it.each(["zh-TW", "en"] as const)(
-  "keeps the four w2 steps semantic and pixel styled in %s",
+  "keeps the three w2 steps semantic and pixel styled in %s",
   (locale) => {
-    for (const step of [
-      "contributions",
-      "profile",
-      "review",
-      "draft",
-    ] as const) {
+    for (const step of ["contributions", "profile", "draft"] as const) {
       const html = markup(step, locale);
       expect(html).toContain(`aria-labelledby="guided-${step}-heading"`);
       expect(html).toContain(`id="guided-${step}-heading"`);

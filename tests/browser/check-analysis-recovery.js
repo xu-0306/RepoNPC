@@ -169,6 +169,15 @@ export async function checkAnalysisRecovery(tab, options = {}) {
       ),
     "fault injection service worker",
   );
+  const account = tab.playwright.getByRole("textbox", {
+    name: "GitHub 使用者名稱或個人檔案 URL",
+    exact: true,
+  });
+  await waitFor(
+    async () => (await account.count()) === 1,
+    "resumed repository discovery",
+  );
+  await button("返回").click();
   await waitFor(
     async () => (await button("製作 GitHub 名片").count()) === 1,
     "intro",
@@ -189,10 +198,6 @@ export async function checkAnalysisRecovery(tab, options = {}) {
   );
   await button("使用這兩項，去選專案").click();
 
-  const account = tab.playwright.getByRole("textbox", {
-    name: "GitHub 使用者名稱或個人檔案 URL",
-    exact: true,
-  });
   await waitFor(
     async () => (await account.count()) === 1,
     "repository discovery",
@@ -206,16 +211,7 @@ export async function checkAnalysisRecovery(tab, options = {}) {
       .getByRole("checkbox", { name: new RegExp(escaped + "$") })
       .check();
   }
-  await button("確認選取並繼續分析").click();
-  await waitFor(
-    async () => (await button("開始批次分析").count()) === 1,
-    "preflight",
-  );
-  await button("開始批次分析").click();
-  await waitForText(
-    "已處理 3/3；成功 2；進行中 0；失敗 1",
-    "initial partial result",
-  );
+  await button("分析這 3 個專案").click();
   const diagnostics = tab.playwright.locator("details.p4-w1-diagnostics");
   // The batch panel remounts (for example after 返回) with diagnostics closed again.
   const openDiagnostics = async () => {
@@ -226,7 +222,19 @@ export async function checkAnalysisRecovery(tab, options = {}) {
       await diagnostics.locator(":scope > summary").click();
     }
   };
+  await waitFor(
+    async () => (await currentBatchStatus()) === "completed_with_errors",
+    "initial partial batch completion",
+  );
+  verify(
+    !(await diagnostics.evaluate((node) => node.open)),
+    "details disclosure starts closed on completed batch",
+  );
   await openDiagnostics();
+  await waitForText(
+    "已處理 3/3；成功 2；進行中 0；失敗 1",
+    "initial partial result",
+  );
   const evidencePresentation = async () => {
     const highlights = tab.playwright.locator(
       '.guided-analysis__toggle[aria-expanded="false"]',
@@ -338,7 +346,7 @@ export async function checkAnalysisRecovery(tab, options = {}) {
     "production analysis payload omits excerpt keys per ADR-060",
   );
 
-  await button("重試需要確認的項目").click();
+  await button("重試所有可重試的專案").click();
   await waitForText(
     "伺服器可能已接受操作，但目前無法確認結果",
     "unknown retry result",
@@ -353,13 +361,13 @@ export async function checkAnalysisRecovery(tab, options = {}) {
       .length === 1,
     "unknown retry did not send a second POST",
   );
-  const retryControl = button("重試需要確認的項目");
-  const reconcileControl = button("重新檢查批次狀態");
+  const retryControl = button("重試所有可重試的專案");
+  const reconcileControl = button("重新檢查狀態");
   verify(
-    (await buttonUnavailable("重試需要確認的項目")) &&
+    (await buttonUnavailable("重試所有可重試的專案")) &&
       (await buttonUnavailable("重新分析此專案")) &&
       (await buttonUnavailable("使用目前模型重新分析")) &&
-      !(await buttonUnavailable("重新檢查批次狀態")),
+      !(await buttonUnavailable("重新檢查狀態")),
     "unknown result disables mutations and leaves reconciliation enabled",
   );
   try {
@@ -391,7 +399,7 @@ export async function checkAnalysisRecovery(tab, options = {}) {
     if (releaseStaleSnapshot) {
       await waitForText("即時進度已連接。", "running stream connected");
       await button("Arm stale batch request").click();
-      await button("暫停批次").click();
+      await button("暫停").click();
       await waitFor(
         async () => (await currentBatchStatus()) === "paused",
         "paused snapshot applied",
@@ -400,7 +408,7 @@ export async function checkAnalysisRecovery(tab, options = {}) {
         const current = await state();
         return current.discarded.stale_get_captured === 1;
       }, "old AdminPage batch GET captured");
-      await button("繼續批次").click();
+      await button("繼續").click();
       await waitFor(
         async () => (await currentBatchStatus()) === "running",
         "newer running snapshot applied",
@@ -463,11 +471,13 @@ export async function checkAnalysisRecovery(tab, options = {}) {
     (item) =>
       item.slug === "fixture/fails-once" && item.source_item_id === null,
   );
+  await openDiagnostics();
   const failedUiBefore = await tab.playwright.evaluate(
     () =>
-      Array.from(document.querySelectorAll("li")).find((item) =>
-        item.textContent?.includes("fixture/fails-once"),
-      )?.textContent,
+      Array.from(
+        document.querySelectorAll("details.p4-w1-diagnostics li"),
+      ).find((item) => item.textContent?.includes("fixture/fails-once"))
+        ?.textContent,
   );
   await new Promise((resolve) => setTimeout(resolve, 1100));
   const secondTerminalResponse = await captureBatchSnapshot();
@@ -476,9 +486,10 @@ export async function checkAnalysisRecovery(tab, options = {}) {
   );
   const failedUiAfter = await tab.playwright.evaluate(
     () =>
-      Array.from(document.querySelectorAll("li")).find((item) =>
-        item.textContent?.includes("fixture/fails-once"),
-      )?.textContent,
+      Array.from(
+        document.querySelectorAll("details.p4-w1-diagnostics li"),
+      ).find((item) => item.textContent?.includes("fixture/fails-once"))
+        ?.textContent,
   );
   const expectedFailedTime = (() => {
     const rounded = Math.max(
@@ -511,9 +522,7 @@ export async function checkAnalysisRecovery(tab, options = {}) {
   );
   const terminalDom = await snapshot();
   const progressText = await tab.playwright.evaluate(
-    () =>
-      document.querySelector('[aria-labelledby="batch-progress-heading"]')
-        ?.textContent,
+    () => document.querySelector("details.p4-w1-diagnostics")?.textContent,
   );
   verify(
     progressText.includes("目前無法提供預估時間"),
@@ -611,18 +620,27 @@ export async function checkAnalysisRecovery(tab, options = {}) {
     .getByRole("textbox", { name: "角色 (English)", exact: true })
     .fill("Maintainer");
   await tab.playwright
-    .getByRole("textbox", { name: "摘要 (繁體中文)", exact: true })
+    .getByRole("textbox", { name: "專案描述 (繁體中文)", exact: true })
     .fill("建立可重跑的恢復驗收");
   await tab.playwright
-    .getByRole("textbox", { name: "摘要 (English)", exact: true })
+    .getByRole("textbox", { name: "專案描述 (English)", exact: true })
     .fill("Built repeatable recovery acceptance");
   await button("確認這份貢獻").click();
   await waitForText("此專案的貢獻已由你確認", "contribution confirmed");
-  await button("產生可編輯建議").nth(0).click();
-  // GuidedOnboardingView.tsx:1485-1507: restore lives in the closed "其他操作" details.
+  const alphaDetails = tab.playwright.locator(
+    'details:has(> article[data-slug="fixture/alpha"])',
+  );
+  const ensureAlphaOpen = async () => {
+    if (!(await alphaDetails.evaluate((node) => node.open))) {
+      await alphaDetails.locator(":scope > summary").click();
+    }
+  };
+  await ensureAlphaOpen();
   const alphaEditor = tab.playwright.locator(
     'article[data-slug="fixture/alpha"]',
   );
+  await alphaEditor.getByRole("button", { name: "產生可編輯建議", exact: true }).click();
+  // GuidedOnboardingView.tsx:1485-1507: restore lives in the closed "其他操作" details.
   const restorePrevious = alphaEditor.getByRole("button", {
     name: "還原上一個已確認版本",
     exact: true,
@@ -638,21 +656,22 @@ export async function checkAnalysisRecovery(tab, options = {}) {
     return (await restorePrevious.count()) === 1;
   }, "previous confirmed contribution recovery");
   await restorePrevious.click();
-  await button("確認這份貢獻").click();
+  await alphaEditor.getByRole("button", { name: "確認這份貢獻", exact: true }).click();
   await waitForText(
     "此專案的貢獻已由你確認",
     "restored contribution reconfirmed",
   );
-  await button("編輯已確認內容").click();
-  await tab.playwright
-    .getByRole("textbox", { name: "摘要 (繁體中文)", exact: true })
+  await ensureAlphaOpen();
+  await alphaEditor.getByRole("button", { name: "編輯已確認內容", exact: true }).click();
+  await alphaEditor
+    .getByRole("textbox", { name: "專案描述 (繁體中文)", exact: true })
     .fill("建立可重跑的恢復驗收（已再次編輯）");
   const editedContribution = await snapshot();
   verify(
     !editedContribution.includes("此專案的貢獻已由你確認"),
     "editing a confirmed proposal requires confirmation again",
   );
-  await button("確認這份貢獻").click();
+  await alphaEditor.getByRole("button", { name: "確認這份貢獻", exact: true }).click();
   await waitForText(
     "此專案的貢獻已由你確認",
     "edited contribution reconfirmed",
@@ -879,10 +898,13 @@ export async function checkAnalysisRecovery(tab, options = {}) {
   ];
   // GuidedOnboardingView.tsx:1201-1218,2163-2164,2207-2233: closed editors and help details invalidate global indexes.
   for (const [slug, label] of remainingContributions) {
+    const details = tab.playwright.locator(
+      `details:has(> article[data-slug="${slug}"])`,
+    );
+    if (!(await details.evaluate((node) => node.open))) {
+      await details.locator(":scope > summary").click();
+    }
     const editor = tab.playwright.locator(`article[data-slug="${slug}"]`);
-    await tab.playwright
-      .locator(`details:has(> article[data-slug="${slug}"]) > summary`)
-      .click();
     await editor
       .getByRole("textbox", { name: "你的貢獻說明", exact: true })
       .fill(`我協助維護 ${label}`);
@@ -897,10 +919,10 @@ export async function checkAnalysisRecovery(tab, options = {}) {
       .getByRole("textbox", { name: "角色 (English)", exact: true })
       .fill("Contributor");
     await editor
-      .getByRole("textbox", { name: "摘要 (繁體中文)", exact: true })
+      .getByRole("textbox", { name: "專案描述 (繁體中文)", exact: true })
       .fill(`協助維護 ${label}`);
     await editor
-      .getByRole("textbox", { name: "摘要 (English)", exact: true })
+      .getByRole("textbox", { name: "專案描述 (English)", exact: true })
       .fill(`Helped maintain ${label}`);
     await editor
       .getByRole("button", { name: "確認這份貢獻", exact: true })
@@ -923,16 +945,14 @@ export async function checkAnalysisRecovery(tab, options = {}) {
   for (const [selector, value] of profileFields) {
     await tab.playwright.locator(selector).fill(value);
   }
-  await button("確認基本資料並檢閱草稿").click();
-  // GuidedOnboardingView.tsx:396,2664-2667: current label still creates the draft.
-  await button("完成內容").click();
+  await button("確認資料，看名片").click();
   await waitForText(
-    "草稿已準備好",
-    "confirmed contribution entered YAML draft",
+    "本機準備與試聊",
+    "confirmed contribution created draft and opened Preview & share",
   );
   verify(
-    (await snapshot()).includes("草稿已準備好"),
-    "confirmed contributions reached the YAML draft boundary",
+    (await snapshot()).includes("本機準備與試聊"),
+    "confirmed contributions created draft and reached Preview & share",
   );
 
   const browser = await tab.playwright.evaluate(

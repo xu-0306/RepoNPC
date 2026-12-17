@@ -182,10 +182,16 @@ describe("ModelGuidancePanel", () => {
     expect(markup).toContain(
       "Preparing the NPC and live chat still require tested, selected",
     );
-    expect(markup).toContain("Parameter count × bits per parameter ÷ 8");
+    expect(markup).toContain(
+      '<details class="model-guidance__formula"><summary>How weight size is estimated</summary><p>Parameter count × bits per parameter ÷ 8',
+    );
     expect(markup).toContain("does not guarantee speed, performance");
-    expect(markup).toContain("computes embeddings on this host");
-    expect(markup).toContain("receive selected text or prompts");
+    expect(markup).toContain(
+      "prepares searchable project data on this computer",
+    );
+    expect(markup).toContain(
+      "receive selected project text and questions, and may charge fees",
+    );
     expect(markup).toContain("privacy, and data processing terms before use");
     expect(markup).toContain(
       'href="https://canirun.ai/" target="_blank" rel="noopener noreferrer"',
@@ -272,8 +278,10 @@ describe("ModelGuidancePanel", () => {
     expect(markup).toContain("自行準備 Ollama 或相容 API 服務");
     expect(markup).toContain("完成內容、預覽、儲存與備份設定");
     expect(markup).toContain("不是速度、效能或能否執行的保證");
-    expect(markup).toContain("這台主機處理向量");
-    expect(markup).toContain("會收到所選文字或提示詞");
+    expect(markup).toContain("把專案內容整理成可搜尋的資料");
+    expect(markup).toContain("會收到你選的專案文字與問題，服務商可能收費");
+    expect(markup).not.toContain("處理向量");
+    expect(markup).not.toContain("提示詞");
     expect(markup).toContain("隱私與資料處理條款");
   });
 

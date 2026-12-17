@@ -7,6 +7,7 @@ import { Button, FileTrigger } from "react-aria-components";
 import type { PublicProfile, PublicScene } from "../../app/publicTypes";
 import type { ScenePreviewSettings, SceneSchemeOption } from "./ScenePreview";
 import { ScenePreview } from "./ScenePreview";
+import { saveDraftOnlyLabel } from "./sharing";
 import "./scene.css";
 import "../../p4-w3.css";
 
@@ -929,7 +930,7 @@ const appearanceCopy = {
     pixelated: "像素風格",
     preview: "預覽外觀",
     apply: "套用外觀",
-    saveDraftFirst: "請先儲存本機草稿，再套用外觀。",
+    saveDraftFirst: `請先按「${saveDraftOnlyLabel("zh-TW")}」，再套用外觀。`,
     reset: "還原預設值",
     cancel: "取消變更",
     cancelled: "變更已取消，私人圖片草稿已刪除；公開外觀沒有變更。",
@@ -1000,7 +1001,7 @@ const appearanceCopy = {
     pixelated: "Pixelated",
     preview: "Preview appearance",
     apply: "Apply appearance",
-    saveDraftFirst: "Save the local draft before applying appearance.",
+    saveDraftFirst: `Select ${saveDraftOnlyLabel("en")} before applying appearance.`,
     reset: "Reset to defaults",
     cancel: "Cancel changes",
     cancelled:

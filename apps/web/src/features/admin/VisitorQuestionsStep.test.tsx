@@ -4,14 +4,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoverageFaqPanel, type FaqEntry } from "./CoverageFaqPanel";
 import {
   approveVisitorAnswers,
-  generateVisitorAnswers,
+  generateVisitorAnswersForLanguages,
   isTicked,
   visitorQuestionEntries,
 } from "./visitorQuestions";
 import { VisitorQuestionsStep } from "./VisitorQuestionsStep";
 
 // `hooks.stub` renders a component by calling it, so its handlers can be pressed.
-const hooks = vi.hoisted(() => ({ stub: false, view: null as unknown }));
+const hooks = vi.hoisted(() => ({ stub: false, views: null as unknown }));
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
   return {
@@ -21,14 +21,20 @@ vi.mock("react", async (importOriginal) => {
     useEffect: (...args: Parameters<typeof actual.useEffect>) =>
       hooks.stub ? undefined : actual.useEffect(...args),
     useState: (initial: unknown) => {
-      if (initial === null && hooks.view) return [hooks.view, vi.fn()];
+      if (
+        typeof initial === "object" &&
+        initial !== null &&
+        Object.keys(initial).length === 0 &&
+        hooks.views
+      )
+        return [hooks.views, vi.fn()];
       return hooks.stub ? [initial, vi.fn()] : actual.useState(initial);
     },
   };
 });
 afterEach(() => {
   hooks.stub = false;
-  hooks.view = null;
+  hooks.views = null;
 });
 
 function entry(
@@ -98,9 +104,9 @@ describe("visitor questions", () => {
       ],
     });
     const progress = vi.fn();
-    await generateVisitorAnswers(
+    await generateVisitorAnswersForLanguages(
       request,
-      "en",
+      ["en"],
       ["o/a", "o/b", "o/c", "o/none"],
       progress,
       () => true,
@@ -112,10 +118,17 @@ describe("visitor questions", () => {
       "/api/admin/portfolio/faq/none/regenerate",
       "/api/admin/portfolio/faq/tech/regenerate",
     ]);
-    expect(progress.mock.calls.at(-1)).toEqual(["Question tech", 4, 4]);
+    expect(progress.mock.calls.at(-1)).toEqual(["en", "Question tech", 4, 4]);
 
     request.mockClear();
-    await generateVisitorAnswers(request, "en", ["o/b"], progress, () => false);
+    const active = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+    await generateVisitorAnswersForLanguages(
+      request,
+      ["en"],
+      ["o/b"],
+      progress,
+      active,
+    );
     expect(request).toHaveBeenCalledTimes(1);
   });
 
@@ -156,16 +169,18 @@ describe("visitor questions", () => {
     ["zh-TW", "核准勾選的 1 題", "先準備本機 NPC"],
     ["en", "Approve 1 selected", "Prepare the local NPC"],
   ] as const)("renders the step in %s", (locale, approve, prepare) => {
-    hooks.view = {
-      locale,
-      bundle_id: "bundle",
-      entries: [entry("a", "project:o/a"), entry("duration", "duration")],
+    hooks.views = {
+      [locale]: {
+        locale,
+        bundle_id: "bundle",
+        entries: [entry("a", "project:o/a"), entry("duration", "duration")],
+      },
     };
     const render = (bundleId: string | null) =>
       renderToStaticMarkup(
         <VisitorQuestionsStep
           locale={locale}
-          contentLocale={locale}
+          siteLanguages={[locale]}
           request={vi.fn()}
           repositories={["o/a"]}
           bundleId={bundleId}
@@ -180,10 +195,12 @@ describe("visitor questions", () => {
     expect(render(null)).not.toContain("<button");
 
     // An approved question keeps its text and loses the box.
-    hooks.view = {
-      locale,
-      bundle_id: "bundle",
-      entries: [entry("a", "project:o/a", { review_state: "approved" })],
+    hooks.views = {
+      [locale]: {
+        locale,
+        bundle_id: "bundle",
+        entries: [entry("a", "project:o/a", { review_state: "approved" })],
+      },
     };
     const done = render("bundle");
     expect(done).toContain("Question a");

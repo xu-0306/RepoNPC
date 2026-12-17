@@ -22,22 +22,23 @@ until verification passes.
 管理頁的 Pages 區塊填網站網址後，按**看圖解步驟**，另一個分頁會列出六個步驟與
 GitHub 連結，可全部展開或收合。網址通常是 `https://帳號.github.io/`，repository
 名稱就是 `帳號.github.io`。已經有同名網站時，改用另一個 repository，不要覆蓋。
-要先**準備 NPC** 並儲存網址，才能下載與核對網站。
+要先按**儲存並準備 NPC**，再按**儲存網址並下載網站 ZIP**（已儲存網址時為**下載網站 ZIP 檔**），上傳後才能按**核對 Pages 網站**。
 
 Enter the website URL in the Pages section, then select **See the picture
 guide**. A second tab lists six steps with GitHub links and can open or close
 them all. The URL is usually `https://<account>.github.io/`, so the repository is
 named `<account>.github.io`. If that site already exists, use another repository
-instead of overwriting it. Download and verification need a prepared NPC and a
-saved URL.
+instead of overwriting it. Select **Save and prepare NPC** first, then select
+**Save URL and download website ZIP** (or **Download website ZIP file** once saved);
+**Check Pages site** unlocks once the URL is saved and an NPC is prepared.
 
 1. 在私人管理頁填入一個 HTTPS Pages 完整網址，例如
    `https://example.github.io/` 或 `https://example.github.io/portfolio/`。
    不需要 Funnel、Tailscale 或其他網址；RepoNPC 會自己從這個網址取得網域。
-2. 檢查公開內容與 FAQ 核准，再按「下載靜態網站」原生下載連結，
+2. 檢查自動預覽的公開內容與所有語言的問答核准，再按「儲存網址並下載網站 ZIP」（網址已儲存時為「下載網站 ZIP 檔」），
    下載 `reponpc-site.zip`，確認下載完成並解壓縮。
    把匯出內容交給自己的專用 repository；包含 `.nojekyll`。
-3. 網站發布後回到 RepoNPC，按「核對 Pages」檢查入口頁與
+3. 網站發布後回到 RepoNPC，按「核對 Pages 網站」檢查入口頁與
    `export-manifest.json`。只有兩者都與本機重新建立的匯出內容逐位元組
    相符時，才會標示為已核對並提供 Pages 卡片連結。
 4. 核對成功後，「GitHub 個人頁」區塊會直接提供兩種做法：
@@ -52,11 +53,11 @@ saved URL.
    Cloudflare Tunnel，並照畫面上的步驟設定一次。 沒有自己的網域也可選 Cloudflare Workers，依畫面部署後使用免費的 workers.dev 網址；公開測試版的免費條件可能改變。
 
 Enter one full HTTPS Pages URL. No Funnel, Tailscale or second address is needed;
-RepoNPC takes the domain from the URL. Review the
-public content and approved FAQ, select the native Download static site link
+RepoNPC takes the domain from the URL. Review the automatically previewed
+public content and approved FAQ across all site languages, then select **Save URL and download website ZIP** (or **Download website ZIP file** if the URL is already saved)
 for `reponpc-site.zip`. Confirm the download completed and extract
 it. Upload the export to your dedicated repository, including `.nojekyll`. After
-publication, choose Verify Pages in RepoNPC. The entrance page and
+publication, choose **Check Pages site** in RepoNPC. The entrance page and
 `export-manifest.json` must both match the locally rebuilt export byte for byte
 before the page is marked verified and its card link is offered. After verification succeeds, the GitHub profile section offers two choices directly:
 if you already have a profile README, select Copy card and paste the snippet
@@ -85,8 +86,7 @@ downloaded copy. After a content change, the owner decides when to export,
 upload and verify again; local changes do not automatically clear an existing
 Pages verification.
 
-The export endpoint is a read-only authenticated `GET`, so the browser uses a
-native download rather than a Blob URL. Verification is an authenticated,
+The export endpoint is a read-only authenticated `GET` returning `application/zip`, fetched after any URL save succeeds so error responses show an actionable message instead of a failed browser download. Verification is an authenticated,
 CSRF-protected empty-body `POST`; it fetches only the configured Pages entrance
 and manifest. The separate readonly README endpoint also checks the fixed Pages
 GIF before returning the exact preview/download content. README failures explain

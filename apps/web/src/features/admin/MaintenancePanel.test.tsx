@@ -141,11 +141,13 @@ describe("MaintenancePanel", () => {
     expect(markup).toContain("<summary>Create a backup</summary>");
     expect(markup).toContain("<summary>Restore from a backup</summary>");
     expect(markup).not.toMatch(/<details[^>]+open/);
-    expect(markup).toContain("restores only SQLite settings on the same host");
+    expect(markup).toContain(
+      "restores only settings on the same host (draft, model connections, and site settings; it excludes model weights)",
+    );
     expect(markup).toContain("Keep the keys, website data, and images");
     expect(markup).toContain("excludes model weights");
     expect(markup).toContain("not a full migration tool");
-    expect(markup.indexOf("restores only SQLite")).toBeLessThan(
+    expect(markup.indexOf("restores only settings")).toBeLessThan(
       markup.indexOf("<form"),
     );
     expectAssociatedReferences(markup);
@@ -206,7 +208,7 @@ describe("MaintenancePanel", () => {
     expect(markup).toContain(
       "encrypted with the uploaded backup&#x27;s password",
     );
-    expect(markup).toContain("restoring replaces the current SQLite settings");
+    expect(markup).toContain("restoring replaces the current settings");
     expect(markup).not.toContain('checked=""');
     expectDisabledButton(markup, "Confirm settings restore");
     expect(markup).toContain("reopen the admin page and sign in");
@@ -244,9 +246,9 @@ describe("MaintenancePanel", () => {
     expect(markup).toContain("current-website-data");
     expect(markup).toContain("retained-website-data");
     expect(markup).toContain(`dateTime="${STATUS.last_backup_at}"`);
-    expect(markup).toContain("It does not restore SQLite settings");
+    expect(markup).toContain("It does not restore settings");
     expect(markup).not.toContain('checked=""');
-    expectDisabledButton(markup, "Restore retained website data");
+    expectDisabledButton(markup, "Return to previous website data");
   });
 
   it("keeps unknown status distinct from known unavailable operations", () => {
@@ -266,7 +268,7 @@ describe("MaintenancePanel", () => {
     expect(unavailable).toContain("No backup recorded yet");
     expect(unavailable).toContain("no retained previous website data");
     expect(unavailable).toContain("does not need stopping");
-    expectDisabledButton(unavailable, "Restore retained website data");
+    expectDisabledButton(unavailable, "Return to previous website data");
     expectAssociatedReferences(unavailable);
   });
 
@@ -274,10 +276,10 @@ describe("MaintenancePanel", () => {
     const markup = render();
     expect(markup).toContain("Run the newer installer");
     expect(markup).toContain("keep the original data directory");
-    expect(markup).toContain("does not disable Tailscale Funnel");
-    expect(markup).toContain(
-      "does not operate Tailscale or request its credentials",
-    );
+    expect(markup).toContain("does not turn off Tailscale Funnel");
+    expect(markup).toContain("Preview &amp; share");
+    expect(markup).toContain("Turn off live chat");
+    expect(markup).toContain("never asks for your Tailscale credentials");
     expect(markup).toContain(
       'href="https://tailscale.com/docs/features/tailscale-funnel"',
     );
@@ -289,21 +291,22 @@ describe("MaintenancePanel", () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-03T05:00:00Z"));
     const markup = render({ locale: "zh-TW", restorePreview: PREVIEW });
     for (const text of [
-      "只還原同一台主機的 SQLite 設定",
+      "只還原同一台主機的設定",
       "密鑰、網站資料與圖片",
       "不含模型權重",
       "建立備份",
       "從備份還原",
       "再次輸入備份密碼",
       "檢查備份",
-      "我了解還原會取代目前的 SQLite 設定",
+      "我了解還原會取代目前的設定",
       "剛上傳備份的密碼加密備份目前設定",
       "訪客連線會保持關閉",
       "重新開啟管理頁並登入",
-      "回復保留網站資料",
+      "回到上一份網站資料",
       "停止訪客",
       "執行較新版安裝程式",
-      "不會要求其憑證",
+      "關閉即時聊天",
+      "不會要求你的 Tailscale 憑證",
     ])
       expect(markup).toContain(text);
     expect(markup).not.toContain("訪客 gateway");
@@ -331,7 +334,7 @@ describe("MaintenancePanel", () => {
       "Inspect backup",
       "Cancel restore",
       "Confirm settings restore",
-      "Restore retained website data",
+      "Return to previous website data",
       "Stop visitor service",
     ])
       expectDisabledButton(markup, label);

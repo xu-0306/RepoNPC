@@ -260,9 +260,6 @@
   flex: 1 1 0;
   min-width: 0;
 }
-.p4-w2 .p4-w2__draft-confirm > .px-info {
-  flex: 0 0 auto;
-}
 @media (max-width: 760px) {
   .p4-w2.px-panel {
     gap: 8px;
@@ -312,8 +309,11 @@
   min-width: 44px;
   text-align: center;
 }
-.p4-w2 .px-button.px-button--primary,
-.p4-w2 .px-button.px-button--primary:hover:not(:disabled) {
+.p4-w2 .px-button.px-button--primary:not(:disabled):not([aria-disabled="true"]),
+.p4-w2
+  .px-button.px-button--primary:hover:not(:disabled):not(
+    [aria-disabled="true"]
+  ) {
   background: var(--px-accent);
   border-color: var(--px-line);
   color: var(--px-accent-ink);

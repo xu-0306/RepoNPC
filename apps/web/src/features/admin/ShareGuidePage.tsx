@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from "react";
-import { copyFor } from "../../i18n/adminChrome";
-import type { LanguageTag } from "../../i18n/languages";
-import { pagesSite } from "./sharing";
+import { adminTemplate, copyFor } from "../../i18n/adminChrome";
+import { chromeLocale, type LanguageTag } from "../../i18n/languages";
+import { pagesDownloadLabel, pagesSite } from "./sharing";
 import { sectionRef } from "./sharingSections";
 import "./shareGuide.css";
 
@@ -24,7 +24,10 @@ function siteFromHash(hash: string) {
 
 /** The pictures are drawings with GitHub's own English labels, not screenshots. */
 function steps(locale: LanguageTag, site: Site): Step[] {
-  const t = (zh: string, en: string) => copyFor(locale, zh, en);
+  const zh = chromeLocale(locale) === "zh-TW";
+  const t = (zhText: string, enText: string) => copyFor(locale, zhText, enText);
+  const saveAndDownload = pagesDownloadLabel(locale, true);
+  const downloadOnly = pagesDownloadLabel(locale, false);
   const { login, repository, url } = site;
   const repo = `https://github.com/${login}/${repository}`;
   const profile = `https://github.com/${login}/${login}`;
@@ -73,10 +76,11 @@ function steps(locale: LanguageTag, site: Site): Step[] {
     {
       title: t("下載網站，再解壓縮", "Download the site and extract it"),
       lines: [
-        t(
-          "回到 RepoNPC，按「下載網站 ZIP 檔」。",
-          "Return to RepoNPC. Select Download website ZIP file.",
-        ),
+        zh
+          ? adminTemplate(
+              locale,
+            )`回到 RepoNPC，按「${saveAndDownload}」（網址已儲存時會顯示「${downloadOnly}」）。`
+          : `Return to RepoNPC. Select ${saveAndDownload} (or ${downloadOnly} if the URL is already saved).`,
         t(
           "在下載的 ZIP 檔上按右鍵，選「解壓縮全部」。",
           "Right-click the downloaded ZIP file. Choose Extract All.",
@@ -228,7 +232,7 @@ export function ShareGuidePage({
   locale: LanguageTag;
   hash: string;
 }) {
-  const t = (zh: string, en: string) => copyFor(locale, zh, en);
+  const t = (zhText: string, enText: string) => copyFor(locale, zhText, enText);
   const list = useRef<HTMLOListElement>(null);
   const site = siteFromHash(hash);
   const setAll = (open: boolean) =>

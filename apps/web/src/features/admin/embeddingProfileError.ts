@@ -100,8 +100,8 @@ const MESSAGES: Record<string, Message> = {
     "RepoNPC could not retrieve this repository from GitHub; retry later.",
   ],
   EMPTY_REPOSITORY: [
-    "這個 GitHub repository 是空專案，沒有內容可以分析。請改選其他專案。",
-    "This GitHub repository is an empty project, so there is nothing to analyze. Choose another project.",
+    "這個 GitHub 專案是空的，沒有內容可以分析。請改選其他專案。",
+    "This GitHub project is empty, so there is nothing to analyze. Choose another project.",
   ],
   GITHUB_TIMEOUT: [
     "GitHub 在設定的無活動期限內沒有傳回資料，請重試。",
@@ -112,8 +112,8 @@ const MESSAGES: Record<string, Message> = {
     "This repository is archived; select one that is not archived.",
   ],
   ARCHIVE_TOO_LARGE: [
-    "Repository 封存檔超過安全上限，請改選較小的 repository。",
-    "The repository archive exceeded the safety limit; choose a smaller repository.",
+    "這個專案的下載檔太大，超過大小限制。請改選較小的專案。",
+    "This project archive exceeds the size limit. Choose a smaller project.",
   ],
   ARCHIVE_INVALID: [
     "GitHub 回傳的 repository 封存檔無法解析，請重試。",

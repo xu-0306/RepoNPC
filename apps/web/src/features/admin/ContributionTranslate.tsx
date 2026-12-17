@@ -209,63 +209,70 @@ export function ContributionTranslate({
     "aria-disabled": Boolean(reason) || pending,
     className: "px-button px-button--body px-button--secondary",
   };
+  const targetColumn =
+    targets.length === 1 ? (supported.indexOf(targets[0]) % 2) + 1 : undefined;
   return (
     <div
       aria-label={fieldLabel}
-      className="p4-w2__wide profile-translation__actions"
+      className="p4-w2__wide contribution-translate"
       data-field={field}
       role="group"
     >
-      {overwrite ? (
-        <ConfirmButton
-          {...actionProps}
-          locale={locale}
-          title={label}
-          description={
-            zh
-              ? tpl`會用譯文取代${names}目前的內容。翻完可以按「還原」。`
-              : `This replaces the current text in ${names}. You can restore it after translating.`
-          }
-          confirmLabel={copyFor(locale, "翻譯", "Translate")}
-          onClickCapture={(event) => {
-            if (reason || pending || !texts[source]?.trim()) {
-              event.stopPropagation();
-              void run();
-            }
-          }}
-          onConfirm={() => void run()}
-        >
-          {label}
-        </ConfirmButton>
-      ) : (
-        <button {...actionProps} onClick={() => void run()} type="button">
-          {label}
-        </button>
-      )}
-      {unreviewed.length > 0 && (
-        <button
-          className="px-button px-button--secondary"
-          onClick={() => {
-            onApply(
-              unreviewed.map((item) => ({
-                locale: item.locale,
-                text: item.previous,
-              })),
-            );
-            setApplied([]);
-          }}
-          type="button"
-        >
-          {copyFor(locale, "還原", "Restore")}
-        </button>
-      )}
-      <p
-        className="guided-onboarding__disabled-reason"
-        id={`${id}-status`}
-        role="status"
+      <div
+        className="profile-translation__actions"
+        data-target-column={targetColumn}
       >
-        {status || (reasonShownIn ? "" : reason)}
-      </p>
+        {overwrite ? (
+          <ConfirmButton
+            {...actionProps}
+            locale={locale}
+            title={label}
+            description={
+              zh
+                ? tpl`會用譯文取代${names}目前的內容。翻完可以按「還原」。`
+                : `This replaces the current text in ${names}. You can restore it after translating.`
+            }
+            confirmLabel={copyFor(locale, "翻譯", "Translate")}
+            onClickCapture={(event) => {
+              if (reason || pending || !texts[source]?.trim()) {
+                event.stopPropagation();
+                void run();
+              }
+            }}
+            onConfirm={() => void run()}
+          >
+            {label}
+          </ConfirmButton>
+        ) : (
+          <button {...actionProps} onClick={() => void run()} type="button">
+            {label}
+          </button>
+        )}
+        {unreviewed.length > 0 && (
+          <button
+            className="px-button px-button--secondary"
+            onClick={() => {
+              onApply(
+                unreviewed.map((item) => ({
+                  locale: item.locale,
+                  text: item.previous,
+                })),
+              );
+              setApplied([]);
+            }}
+            type="button"
+          >
+            {copyFor(locale, "還原", "Restore")}
+          </button>
+        )}
+        <p
+          className="guided-onboarding__disabled-reason"
+          id={`${id}-status`}
+          role="status"
+        >
+          {status || (reasonShownIn ? "" : reason)}
+        </p>
+      </div>
     </div>
   );
 }

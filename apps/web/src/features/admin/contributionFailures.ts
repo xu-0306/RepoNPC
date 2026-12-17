@@ -223,7 +223,7 @@ addCopy(
   ["prepare", "project"],
   ["model_not_ready"],
   [
-    "資料查找模型尚未就緒。請到「準備 AI」確認這個選擇。",
+    "找專案內容的模型尚未就緒。請到「準備 AI」確認這個選擇。",
     "The content finder is not ready. Check this selection in the “Prepare AI” step.",
   ],
   "content_finder",

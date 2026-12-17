@@ -1,6 +1,7 @@
 import { adminCopy } from "../../i18n/adminChrome";
 import { useEffect, useId, useRef, useState } from "react";
 import type { LanguageTag as Locale } from "../../i18n/languages";
+import { formatBundleDisplay } from "./bundleDisplay";
 import { CheckboxField } from "./CheckboxField";
 import "../../p4-w4.css";
 
@@ -46,7 +47,7 @@ const COPY = {
     statusGroup: "服務狀態",
     dataGroup: "網站資料",
     scope:
-      "此加密備份只還原同一台主機的 SQLite 設定。請保留原資料目錄內的密鑰、網站資料與圖片；備份不含模型權重，也不是完整搬移工具。",
+      "此加密備份只還原同一台主機的設定（包含草稿、模型連線與網站設定，不含模型權重）。請另外保留原資料目錄內的密鑰、網站資料與圖片；這不是完整搬移工具。",
     refresh: "更新狀態",
     local: "本機服務",
     gateway: "訪客連線設定",
@@ -61,6 +62,7 @@ const COPY = {
     active: "目前網站資料",
     previous: "保留的前一份網站資料",
     pinned: "固定使用的網站資料",
+    bundleId: "版本編號",
     none: "無",
     lastBackup: "上次備份時間",
     never: "尚無備份紀錄",
@@ -90,25 +92,27 @@ const COPY = {
     changed: "檔案或密碼已更改，請重新檢查備份。",
     autoBackup:
       "還原前會先以剛上傳備份的密碼加密備份目前設定，並保留在這台主機。還原後訪客連線會保持關閉。",
-    restoreConsent: "我了解還原會取代目前的 SQLite 設定。",
+    restoreConsent: "我了解還原會取代目前的設定。",
     restoreHelp: "請先確認上方還原範圍，再勾選確認。",
     confirmRestore: "確認還原設定",
     cancel: "取消還原",
     relogin:
       "還原完成後，請重新開啟管理頁並登入；本機安裝版可重新開啟 RepoNPC。",
-    pin: "回復保留網站資料",
-    pinHelp: "此操作會固定使用保留的前一份網站資料；不會還原 SQLite 設定。",
+    pin: "回到上一份網站資料",
+    pinHelp:
+      "此操作會改用保留的前一份網站資料，並固定使用這一份；不會還原設定。固定後，更新 NPC 的新資料不會套用，要用指令 reponpc bundle unpin 才能解除。",
     pinConsent: "我了解目前網站會改用上方保留的網站資料。",
-    noPrevious: "目前沒有可回復的保留網站資料。",
+    noPrevious: "目前沒有可切換的上一份網站資料。",
     stop: "停止訪客連線",
-    stopHelp: "停止本機訪客連線，不會關閉 Tailscale Funnel。",
+    stopHelp:
+      "只會停止這台電腦上的訪客服務，不會關閉 Tailscale Funnel。要關閉 Funnel，請到「預覽與分享」的「即時聊天」按「關閉即時聊天」。",
     noGateway: "尚未設定訪客連線，無需停止。",
     updateHeading: "更新 RepoNPC",
     update:
       "執行較新版安裝程式以更新 RepoNPC，並保留原資料目錄。更新前請先建立備份。",
     funnelHeading: "關閉 Tailscale Funnel",
     funnel:
-      "停止訪客連線後，請另外依 Tailscale 的官方流程關閉 Funnel。RepoNPC 不會操作 Tailscale，也不會要求其憑證。",
+      "要關閉 Tailscale Funnel，請到「預覽與分享」的「即時聊天」按「關閉即時聊天」。若需要手動關閉，請參考下方 Tailscale 官方說明；RepoNPC 不會要求你的 Tailscale 憑證。",
     funnelLink: "查看 Tailscale Funnel 官方說明（外部網站）",
     pending: "正在處理維護操作，請稍候。",
   },
@@ -117,7 +121,7 @@ const COPY = {
     statusGroup: "Service status",
     dataGroup: "Website data",
     scope:
-      "This encrypted backup restores only SQLite settings on the same host. Keep the keys, website data, and images in the original data directory. It excludes model weights and is not a full migration tool.",
+      "This encrypted backup restores only settings on the same host (draft, model connections, and site settings; it excludes model weights). Keep the keys, website data, and images in the original data directory. It is not a full migration tool.",
     refresh: "Refresh status",
     local: "Local service",
     gateway: "Visitor service settings",
@@ -132,6 +136,7 @@ const COPY = {
     active: "Current website data",
     previous: "Retained previous website data",
     pinned: "Pinned website data",
+    bundleId: "Version ID",
     none: "None",
     lastBackup: "Last backup time",
     never: "No backup recorded yet",
@@ -163,30 +168,30 @@ const COPY = {
     autoBackup:
       "Before restoring, your current settings are automatically backed up, encrypted with the uploaded backup's password, and retained on this host. The visitor service stays off after restoration.",
     restoreConsent:
-      "I understand that restoring replaces the current SQLite settings.",
+      "I understand that restoring replaces the current settings.",
     restoreHelp:
       "Review the restore scope above, then check the confirmation box.",
     confirmRestore: "Confirm settings restore",
     cancel: "Cancel restore",
     relogin:
       "After restoring, reopen the admin page and sign in. For a local installation, you can reopen RepoNPC.",
-    pin: "Restore retained website data",
+    pin: "Return to previous website data",
     pinHelp:
-      "This pins the retained previous website data. It does not restore SQLite settings.",
+      "This switches to the retained previous website data and keeps the site pinned to it. It does not restore settings. While pinned, NPC updates are not applied; only the command reponpc bundle unpin removes the pin.",
     pinConsent:
       "I understand that the website will use the retained data shown above.",
-    noPrevious: "There is no retained previous website data to restore.",
+    noPrevious: "There is no retained previous website data to switch back to.",
     stop: "Stop visitor service",
     stopHelp:
-      "This stops the local visitor service. It does not disable Tailscale Funnel.",
+      "This stops only the local visitor service on this computer; it does not turn off Tailscale Funnel. To turn off Funnel, open Preview & share → Live chat and select Turn off live chat.",
     noGateway:
       "The visitor service is not configured, so it does not need stopping.",
     updateHeading: "Update RepoNPC",
     update:
       "Run the newer installer to update RepoNPC and keep the original data directory. Create a backup before updating.",
-    funnelHeading: "Disable Tailscale Funnel",
+    funnelHeading: "Turn off Tailscale Funnel",
     funnel:
-      "After stopping the visitor service, separately follow Tailscale's official steps to turn off Funnel. RepoNPC does not operate Tailscale or request its credentials.",
+      "To turn off Tailscale Funnel, open Preview & share, go to Live chat, and select Turn off live chat. If you need to turn it off manually, use the official Tailscale instructions below; RepoNPC never asks for your Tailscale credentials.",
     funnelLink:
       "Read the official Tailscale Funnel documentation (external site)",
     pending: "A maintenance operation is in progress. Please wait.",
@@ -299,6 +304,22 @@ function MaintenanceContent({
       copy.unknown
     );
   };
+  const bundle = (value: string | null | undefined) => {
+    if (!value) return copy.none;
+    const display = formatBundleDisplay(value, locale);
+    if (!display.formatted) return display.raw;
+    return (
+      <>
+        <time dateTime={display.iso ?? undefined} title={display.raw}>
+          {display.label}
+        </time>
+        <details className="admin-maintenance__bundle-id">
+          <summary>{copy.bundleId}</summary>
+          <code>{display.raw}</code>
+        </details>
+      </>
+    );
+  };
 
   return (
     <section
@@ -369,15 +390,11 @@ function MaintenanceContent({
         </h2>
         <dl className="admin-maintenance__data">
           <dt>{copy.active}</dt>
-          <dd>
-            {status ? (status.active_bundle_id ?? copy.none) : copy.unknown}
-          </dd>
+          <dd>{status ? bundle(status.active_bundle_id) : copy.unknown}</dd>
           <dt>{copy.previous}</dt>
-          <dd>{status ? (previous ?? copy.none) : copy.unknown}</dd>
+          <dd>{status ? bundle(previous) : copy.unknown}</dd>
           <dt>{copy.pinned}</dt>
-          <dd>
-            {status ? (status.pinned_bundle_id ?? copy.none) : copy.unknown}
-          </dd>
+          <dd>{status ? bundle(status.pinned_bundle_id) : copy.unknown}</dd>
           <dt>{copy.lastBackup}</dt>
           <dd>
             {status

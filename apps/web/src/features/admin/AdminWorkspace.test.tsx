@@ -368,12 +368,13 @@ describe("AdminWorkspace", () => {
 });
 
 it.each(["guided", "advanced", "character", "publish", "maintenance"] as const)(
-  "links help to the rendered %s heading",
+  "renders the header help disclosure with route steps and share guide link in %s mode",
   (workspaceMode) => {
     const markup = renderToStaticMarkup(
       <AdminWorkspace
         {...props({
           workspaceMode,
+          guidedRoute: "ai",
           guidedView: <h2 id="guided-onboarding-heading">Guide</h2>,
           characterAssetView: (
             <h2 id="admin-character-converter-heading">Character</h2>
@@ -383,11 +384,17 @@ it.each(["guided", "advanced", "character", "publish", "maintenance"] as const)(
         })}
       />,
     );
-    const target = markup.match(
-      /class="admin-workspace__help" href="#([^"]+)"/,
-    )?.[1];
-    expect(target).toBeTruthy();
-    expect(markup).toContain('id="' + target + '"');
+    expect(markup).toContain('<details class="admin-workspace__help">');
+    expect(markup).toContain('href="/admin/share-guide"');
+    for (const step of [
+      "Prepare AI",
+      "Discover and select",
+      "Analyze",
+      "Confirm contribution",
+      "Basic profile",
+    ]) {
+      expect(markup).toContain(`<strong>${step}</strong>`);
+    }
   },
 );
 
@@ -495,7 +502,7 @@ it.each([
     );
     expect(header).toMatch(
       new RegExp(
-        `<a class="admin-workspace__help"[^>]*><span aria-hidden="true">\\?</span><span class="admin-workspace__utility-label">${help}</span></a>`,
+        `<details class="admin-workspace__help"><summary aria-label="${help}"><span aria-hidden="true">\\?</span><span class="admin-workspace__utility-label">${help}</span></summary>`,
       ),
     );
     expect(header).toContain(

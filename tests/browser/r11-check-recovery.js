@@ -45,20 +45,19 @@ export async function checkR11Recovery(tab) {
   await tab.playwright
     .getByRole("checkbox", { name: /fails-once fixture\/fails-once$/ })
     .check();
-  await button("確認選取並繼續分析").click();
-  await waitForText("開始批次分析", "analysis step");
+  await button("分析這 2 個專案").click();
+  await waitForText("開始分析", "analysis step");
 
-  // Confirmed selection clears only in-memory batch state. Reloading now
-  // exercises the authenticated active lookup and its recovery=true branch.
+  // Reloading exercises the authenticated active lookup and its recovery=true branch.
   await tab.reload();
-  await waitForText("可恢復的最近批次", "Chinese recovery after reload");
+  await waitForText("可恢復的最近分析", "Chinese recovery after reload");
   let dom = await snapshot();
   verify(dom.includes("重新分析此專案"), "Chinese reanalyze control");
   verify(dom.includes("使用目前模型重新分析"), "Chinese current-model control");
-  verify(dom.includes("重試需要確認的項目"), "Chinese retry control");
+  verify(dom.includes("重試所有可重試的專案"), "Chinese retry control");
 
   await button("English").click();
-  await waitForText("Recent recoverable batch", "English recovery");
+  await waitForText("Recent recoverable analysis", "English recovery");
   dom = await snapshot();
   verify(dom.includes("Reanalyze this project"), "English reanalyze control");
   verify(
@@ -66,28 +65,28 @@ export async function checkR11Recovery(tab) {
     "English current-model control",
   );
   verify(
-    dom.includes("Retry items that need confirmation"),
+    dom.includes("Retry all available projects"),
     "English retry control",
   );
 
   await button("繁體中文").click();
-  await waitForText("可恢復的最近批次", "Chinese recovery before reload");
+  await waitForText("可恢復的最近分析", "Chinese recovery before reload");
   await tab.reload();
-  await waitForText("可恢復的最近批次", "recovery after second reload");
+  await waitForText("可恢復的最近分析", "recovery after second reload");
   verify(
     (await snapshot()).includes("重新分析此專案"),
     "recovery actions survive second reload",
   );
 
-  await button("不再顯示這個批次").click();
+  await button("不再顯示這次分析").click();
   await waitFor(async () => {
     const current = await snapshot();
-    return !current.includes("可恢復的最近批次");
+    return !current.includes("可恢復的最近分析");
   }, "dismissed recovery");
   await tab.reload();
   await waitFor(async () => {
     const current = await snapshot();
-    return !current.includes("可恢復的最近批次");
+    return !current.includes("可恢復的最近分析");
   }, "dismissal after reload");
 
   const origin = new URL(await tab.url()).origin;
@@ -96,7 +95,7 @@ export async function checkR11Recovery(tab) {
   await tab.goto(`${origin}/admin`);
   await waitFor(async () => {
     const current = await snapshot();
-    return !current.includes("可恢復的最近批次");
+    return !current.includes("可恢復的最近分析");
   }, "dismissal on another page");
   verify(true, "dismissal remains absent on another page");
 

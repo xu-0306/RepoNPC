@@ -604,7 +604,8 @@ describe("MaintenanceSetup request boundary", () => {
       "/api/admin/maintenance/gateway/stop",
     );
     expect(request.mock.calls[2][1]?.body).toBe("{}");
-    expect(app.render().notice).toContain("separately follow Tailscale");
+    expect(app.render().notice).toContain("Turn off live chat");
+    expect(app.render().notice).toContain("official Tailscale instructions");
   });
 
   it("allows one operation at a time and ignores late completion after abort/unmount", async () => {

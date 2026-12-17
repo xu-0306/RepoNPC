@@ -41,8 +41,10 @@ import {
   githubAccount,
   pagesSite,
   pagesUrlOrigin,
+  prepareNpcLabel,
   previewInputsMatch,
   safeShareFields,
+  saveDraftOnlyLabel,
 } from "./sharing";
 import { sectionNumber, sectionRef, sectionTitle } from "./sharingSections";
 import { VisitorGatewayPanel } from "./VisitorGatewayPanel";
@@ -146,8 +148,10 @@ function publicationErrorMessage(
   locale: AdminLocale,
   error: unknown,
   retryAt: string | null = null,
+  indexReady = false,
 ): string {
   const zh = chromeLocale(locale) === "zh-TW";
+  const prepareButton = prepareNpcLabel(locale, indexReady);
   const code =
     error instanceof TypeError
       ? "REQUEST_FAILED"
@@ -177,32 +181,32 @@ function publicationErrorMessage(
     case "NOT_FOUND":
       return copyFor(
         locale,
-        "找不到 repository 或無法存取。",
-        "Repository not found or inaccessible.",
+        "找不到這個專案，或目前無法存取。請確認專案是公開的且網址正確。",
+        "Project not found or inaccessible. Check that it is public and the URL is right.",
       );
     case "ARCHIVED_NOT_ALLOWED":
       return copyFor(
         locale,
-        "repository 已封存，無法準備 NPC。",
-        "The repository is archived and cannot be used to prepare the NPC.",
+        "這個專案已封存，無法用來準備 NPC。請改選其他專案。",
+        "This project is archived and cannot be used to prepare the NPC. Choose another project.",
       );
     case "ARCHIVE_TOO_LARGE":
       return copyFor(
         locale,
-        "repository 封存檔超過大小限制。",
-        "The repository archive exceeds the size limit.",
+        "這個專案的下載檔太大，超過大小限制。請改選較小的專案。",
+        "This project archive exceeds the size limit. Choose a smaller project.",
       );
     case "ARCHIVE_INVALID":
       return copyFor(
         locale,
-        "repository 封存檔無效，請稍後再試。",
-        "The repository archive is invalid; try again later.",
+        "無法讀取 GitHub 提供的專案壓縮檔，請稍後再試。",
+        "Could not read the project archive from GitHub; try again later.",
       );
     case "ARCHIVE_UNSAFE":
       return copyFor(
         locale,
-        "repository 封存檔未通過安全檢查。",
-        "The repository archive failed safety checks.",
+        "專案壓縮檔含有無法安全使用的路徑或檔案，因此未採用。請檢查專案內容後再試。",
+        "The project archive failed safety checks because it contains an unsafe path or item. Check the project contents and try again.",
       );
     case "PORTFOLIO_CONFLICT":
       return copyFor(
@@ -219,8 +223,8 @@ function publicationErrorMessage(
       return zh
         ? adminTemplate(
             locale,
-          )`README 尚未取得。請先按「準備 NPC」。要下載時，再到${sectionRef("zh-TW", "pages")}確認 Pages 網址並核對網站。原有 README 不會被改動。`
-        : `README could not be retrieved. Select Prepare NPC first. To download it, check the Pages URL in ${sectionRef("en", "pages")} and verify the site. Your existing README is unchanged.`;
+          )`README 尚未取得。請先按「${prepareButton}」。要下載時，再到${sectionRef("zh-TW", "pages")}確認 Pages 網址並核對網站。原有 README 不會被改動。`
+        : `README could not be retrieved. Select ${prepareButton} first. To download it, check the Pages URL in ${sectionRef("en", "pages")} and verify the site. Your existing README is unchanged.`;
     case "SHARING_EXPORT_TOO_LARGE":
       return copyFor(
         locale,
@@ -274,11 +278,11 @@ function publicationErrorMessage(
       );
     case "EMBEDDING_REINDEX_CANCELLED":
     case "EMBEDDING_REINDEX_INTERRUPTED":
-      return copyFor(
-        locale,
-        "準備已取消或中斷。請確認本機服務與模型已就緒，再按「準備 NPC」重新開始。",
-        "Preparation was cancelled or interrupted. Check that the local service and models are ready, then select Prepare NPC to start again.",
-      );
+      return zh
+        ? adminTemplate(
+            locale,
+          )`準備已取消或中斷。請確認本機服務與模型已就緒，再按「${prepareButton}」重新開始。`
+        : `Preparation was cancelled or interrupted. Check that the local service and models are ready, then select ${prepareButton} to start again.`;
     case "EMBEDDING_REINDEX_TIMEOUT":
       return copyFor(
         locale,
@@ -286,11 +290,11 @@ function publicationErrorMessage(
         "Preparation timed out. Check model-service connectivity and computer resources, then retry preparation once the service has recovered.",
       );
     case "EMBEDDING_REINDEX_FAILED":
-      return copyFor(
-        locale,
-        "準備網站資料時中斷。請再按「準備 NPC」。已完成的程式碼說明會保留。",
-        "Preparing the website data stopped. Select Prepare NPC again. RepoNPC will reuse completed code descriptions.",
-      );
+      return zh
+        ? adminTemplate(
+            locale,
+          )`準備網站資料時中斷。請再按「${prepareButton}」。已完成的程式碼說明會保留。`
+        : `Preparing the website data stopped. Select ${prepareButton} again. RepoNPC will reuse completed code descriptions.`;
     case "PORTFOLIO_PREPARE_FAILED":
       return copyFor(
         locale,
@@ -392,15 +396,85 @@ export function LocalPublishingWorkspace({
   }, [pagesLogin]);
   const onActiveSceneChangeRef = useRef(onActiveSceneChange);
   onActiveSceneChangeRef.current = onActiveSceneChange;
+  const [previewPending, setPreviewPending] = useState(false);
+  const [previewError, setPreviewError] = useState<
+    ((locale: LanguageTag) => string) | null
+  >(null);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
+  const previewGeneration = useRef(0);
+  const contentLocaleRef = useRef(contentLocale);
+  contentLocaleRef.current = contentLocale;
+  const revisionRef = useRef(revision);
+  revisionRef.current = revision;
+  const requestRef = useRef(request);
+  requestRef.current = request;
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      previewGeneration.current += 1;
     };
   }, []);
   useEffect(() => {
+    const generation = ++previewGeneration.current;
+    const requestedContent = content;
+    const requestedSprite = spriteBase64;
+    const requestedLocale = contentLocale;
     setPreview(null);
-  }, [content, spriteBase64]);
+    setPreviewError(null);
+    if (!requestedContent) {
+      setPreviewPending(false);
+      return;
+    }
+    setPreviewPending(true);
+    void requestRef
+      .current<AdminPreview>(
+        `/api/admin/portfolio/preview?locale=${requestedLocale}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            content: requestedContent,
+            sprite_base64: requestedSprite,
+            expected_revision: revisionRef.current,
+          }),
+        },
+      )
+      .then((result) => {
+        if (
+          mounted.current &&
+          previewGeneration.current === generation &&
+          previewInputsMatch(
+            contentRef.current,
+            spriteRef.current,
+            requestedContent,
+            requestedSprite,
+          ) &&
+          contentLocaleRef.current === requestedLocale
+        ) {
+          setPreview(result);
+          setPreviewPending(false);
+        }
+      })
+      .catch((error) => {
+        if (
+          mounted.current &&
+          previewGeneration.current === generation &&
+          previewInputsMatch(
+            contentRef.current,
+            spriteRef.current,
+            requestedContent,
+            requestedSprite,
+          ) &&
+          contentLocaleRef.current === requestedLocale
+        ) {
+          setPreviewError(
+            () => (targetLocale: LanguageTag) =>
+              publicationErrorMessage(targetLocale, error),
+          );
+          setPreviewPending(false);
+        }
+      });
+  }, [content, spriteBase64, contentLocale, previewAttempt]);
   useEffect(() => {
     let closed = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -483,7 +557,13 @@ export function LocalPublishingWorkspace({
         setNotice({
           scope,
           error: true,
-          message: (locale) => publicationErrorMessage(locale, error),
+          message: (targetLocale) =>
+            publicationErrorMessage(
+              targetLocale,
+              error,
+              null,
+              Boolean(status?.index_ready),
+            ),
         });
     } finally {
       operationPending.current = false;
@@ -495,25 +575,6 @@ export function LocalPublishingWorkspace({
     sprite_base64: spriteBase64,
     expected_revision: revision,
   };
-  async function showPreview() {
-    const result = await request<AdminPreview>(
-      `/api/admin/portfolio/preview?locale=${contentLocale}`,
-      {
-        method: "POST",
-        body: JSON.stringify(body),
-      },
-    );
-    if (
-      mounted.current &&
-      previewInputsMatch(
-        contentRef.current,
-        spriteRef.current,
-        content,
-        spriteBase64,
-      )
-    )
-      setPreview(result);
-  }
   const doneWithMissing =
     status?.state === "ready" &&
     status.description_progress?.state === "done" &&
@@ -527,16 +588,10 @@ export function LocalPublishingWorkspace({
         entry.status != null ||
         entry.provider_message != null,
     );
-  const prepareLabelFor = (locale: LanguageTag) =>
+  const prepareLabelFor = (targetLocale: LanguageTag) =>
     doneWithMissing
-      ? publicationMessages[locale].live.publishAgain
-      : chromeLocale(locale) === "zh-TW"
-        ? status?.index_ready
-          ? chromeText(locale, "檢查專案並更新 NPC")
-          : chromeText(locale, "準備 NPC 並套用")
-        : status?.index_ready
-          ? "Check projects and update NPC"
-          : "Prepare and apply NPC";
+      ? publicationMessages[targetLocale].live.publishAgain
+      : prepareNpcLabel(targetLocale, Boolean(status?.index_ready));
   const prepareLabel = prepareLabelFor(locale);
   async function save(prepare: boolean) {
     const saved = await request<LocalDraftBody>("/api/admin/portfolio", {
@@ -564,12 +619,18 @@ export function LocalPublishingWorkspace({
           setNotice({
             scope: "local",
             error: true,
-            message: (locale) =>
+            message: (targetLocale) =>
               copyFor(
-                locale,
+                targetLocale,
                 "草稿已儲存在本機，但尚無法確認 NPC 準備結果。",
                 "The draft was saved locally, but NPC preparation could not be confirmed. ",
-              ) + publicationErrorMessage(locale, error),
+              ) +
+              publicationErrorMessage(
+                targetLocale,
+                error,
+                null,
+                Boolean(status?.index_ready),
+              ),
           });
       }
     } else
@@ -885,7 +946,11 @@ export function LocalPublishingWorkspace({
         </nav>
       </header>
       <label htmlFor="publication-content-language">
-        {copyFor(locale, "內容語言", "Content language")}
+        {copyFor(
+          locale,
+          "預覽與 README 的語言",
+          "Language of the preview and README",
+        )}
       </label>
       <select
         id="publication-content-language"
@@ -912,18 +977,18 @@ export function LocalPublishingWorkspace({
           )}
         </h2>
         <p>
-          {copyFor(
-            locale,
-            "先預覽作品集與卡片。儲存草稿。再準備 NPC。",
-            "Preview your portfolio and card. Save the draft. Then prepare the NPC.",
-          )}
+          {zh
+            ? adminTemplate(
+                locale,
+              )`下方會自動預覽名片與內容。確認後按「${prepareLabel}」。`
+            : `Your card and content preview automatically below. When ready, select ${prepareLabel}.`}
         </p>
         {!content && (
           <p>
             {copyFor(
               locale,
-              "尚未建立內容草稿。先完成內容確認，再開始預覽。",
-              "No content draft yet. Finish confirming your content before previewing.",
+              "尚未建立內容草稿。先確認基本資料，再開始預覽。",
+              "No content draft yet. Confirm your basic profile before previewing.",
             )}
           </p>
         )}
@@ -942,12 +1007,15 @@ export function LocalPublishingWorkspace({
         )}
         <div className="publication-actions publication-local__actions">
           <button
-            className="px-button px-button--primary"
+            className={`px-button px-button--${content ? "primary" : "secondary"}`}
             type="button"
-            disabled={pending || !content}
-            onClick={() => void run("local", showPreview)}
+            aria-describedby={
+              prepareReason ? "local-prepare-reason" : undefined
+            }
+            disabled={pending || preparing || !content || !selection?.eligible}
+            onClick={() => void run("local", () => save(true))}
           >
-            {copyFor(locale, "預覽作品集與卡片", "Preview portfolio and card")}
+            {prepareLabel}
           </button>
           <button
             className="px-button px-button--secondary"
@@ -958,18 +1026,7 @@ export function LocalPublishingWorkspace({
               if (content) void run("local", () => save(false));
             }}
           >
-            {copyFor(locale, "儲存本機草稿", "Save local draft")}
-          </button>
-          <button
-            className="px-button px-button--secondary"
-            type="button"
-            aria-describedby={
-              prepareReason ? "local-prepare-reason" : undefined
-            }
-            disabled={pending || preparing || !content || !selection?.eligible}
-            onClick={() => void run("local", () => save(true))}
-          >
-            {prepareLabel}
+            {saveDraftOnlyLabel(locale)}
           </button>
           {preparing && (
             <button
@@ -991,6 +1048,13 @@ export function LocalPublishingWorkspace({
             </button>
           )}
         </div>
+        <p className="px-meta">
+          {copyFor(
+            locale,
+            "會把草稿存在這台電腦，再用你選的 AI 整理專案，讓 NPC 能回答問題。雲端 AI 可能收費。還不會上傳到 GitHub。",
+            "Saves your draft on this computer, then uses your chosen AI to prepare the projects so the NPC can answer questions. Cloud AI providers may charge fees. Nothing is uploaded to GitHub yet.",
+          )}
+        </p>
         {notice?.scope === "local" && (
           <p
             className={notice.error ? "publication-notice" : undefined}
@@ -1073,6 +1137,7 @@ export function LocalPublishingWorkspace({
               locale,
               new Error(status.error_code),
               status.retry_at,
+              Boolean(status.index_ready),
             )}
           </p>
         )}
@@ -1093,8 +1158,8 @@ export function LocalPublishingWorkspace({
         <p className="publication-impact">
           {copyFor(
             locale,
-            "套用才會更新訪客看到的內容。",
-            "Applying updates visitor content.",
+            "準備完成後，這台電腦上的訪客頁才會換成新內容。",
+            "The visitor page on this computer changes only after preparation finishes.",
           )}
         </p>
         <details className="px-info publication-impact-details">
@@ -1114,6 +1179,54 @@ export function LocalPublishingWorkspace({
             )}
           </p>
         </details>
+        {previewError && (
+          <div className="publication-preview-error">
+            <p className="publication-notice" role="alert">
+              {previewError(locale)}
+            </p>
+            <button
+              className="px-button px-button--secondary"
+              type="button"
+              disabled={previewPending}
+              onClick={() => setPreviewAttempt((count) => count + 1)}
+            >
+              {copyFor(locale, "重新預覽", "Retry preview")}
+            </button>
+          </div>
+        )}
+        {selectedCard?.png_base64 && (
+          <Base64PngCanvas
+            width={600}
+            height={180}
+            pngBase64={selectedCard.png_base64}
+            pngUrl={selectedCard.png_url}
+            label={copyFor(
+              locale,
+              "GitHub 卡片靜態預覽（下載為 GIF）",
+              "Static GitHub card preview (GIF download)",
+            )}
+            failureText={copyFor(locale, "卡片預覽失敗", "Card preview failed")}
+          />
+        )}
+        {preview?.character?.png_base64 && (
+          <Base64PngCanvas
+            width={64}
+            height={64}
+            state="idle"
+            pngBase64={preview.character.png_base64}
+            pngUrl={preview.character.png_url}
+            label={copyFor(
+              locale,
+              "目前草稿角色動畫",
+              "Current draft character animation",
+            )}
+            failureText={copyFor(
+              locale,
+              "角色預覽失敗",
+              "Character preview failed",
+            )}
+          />
+        )}
         {profile && (
           <article>
             <h3>{profile.display_name}</h3>
@@ -1134,39 +1247,6 @@ export function LocalPublishingWorkspace({
             ))}
           </article>
         ))}
-        {preview?.character?.png_base64 && (
-          <Base64PngCanvas
-            width={64}
-            height={64}
-            state="idle"
-            pngBase64={preview.character.png_base64}
-            pngUrl={preview.character.png_url}
-            label={copyFor(
-              locale,
-              "目前草稿角色動畫",
-              "Current draft character animation",
-            )}
-            failureText={copyFor(
-              locale,
-              "角色預覽失敗",
-              "Character preview failed",
-            )}
-          />
-        )}
-        {selectedCard?.png_base64 && (
-          <Base64PngCanvas
-            width={600}
-            height={180}
-            pngBase64={selectedCard.png_base64}
-            pngUrl={selectedCard.png_url}
-            label={copyFor(
-              locale,
-              "GitHub 卡片靜態預覽（下載為 GIF）",
-              "Static GitHub card preview (GIF download)",
-            )}
-            failureText={copyFor(locale, "卡片預覽失敗", "Card preview failed")}
-          />
-        )}
       </section>
       <details
         id="publication-appearance"
@@ -1260,8 +1340,7 @@ export function LocalPublishingWorkspace({
         )}
       </details>
       <VisitorQuestionsStep
-        key={contentLocale}
-        contentLocale={contentLocale}
+        siteLanguages={siteLanguages}
         locale={locale}
         request={request}
         repositories={repositories}
@@ -1341,8 +1420,8 @@ export function LocalPublishingWorkspace({
         <summary>
           {copyFor(
             locale,
-            "選填：檢查涵蓋範圍與審核 FAQ",
-            "Optional: check coverage and review FAQ",
+            "進階：逐題管理問答",
+            "Advanced: manage questions and answers one by one",
           )}
         </summary>
         <CoverageFaqPanel
@@ -1393,8 +1472,8 @@ export function LocalPublishingWorkspace({
         <summary>
           {copyFor(
             locale,
-            "回答設定：資料塊數量與只讀查詢（選填）",
-            "Answer settings: data blocks and read-only lookup (optional)",
+            "進階：調整回答的詳細程度與速度",
+            "Advanced: adjust answer detail and speed",
           )}
         </summary>
         <ChatAnswerPanel locale={locale} request={request} />

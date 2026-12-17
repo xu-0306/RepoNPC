@@ -59,8 +59,8 @@ describe("README preview before the NPC is prepared", () => {
       );
       expect(html).toContain(
         locale === "zh-TW"
-          ? "先完成「準備 NPC」，才能預覽 README。"
-          : "Finish Prepare NPC first to preview the README.",
+          ? "先按「儲存並準備 NPC」，才能預覽 README。"
+          : "Select Save and prepare NPC first to preview the README.",
       );
     },
   );

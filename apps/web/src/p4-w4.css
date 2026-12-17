@@ -86,14 +86,25 @@
 }
 .admin-auth-card .admin-auth__form .px-button,
 .admin-auth-card .admin-auth__secondary-action {
-  background: var(--px-accent);
-  color: var(--px-accent-ink);
   font-weight: 400;
   margin: 4px 0;
   width: 100%;
 }
-.admin-auth-card .admin-auth__form .px-button:hover:not(:disabled),
-.admin-auth-card .admin-auth__secondary-action:hover:not(:disabled) {
+.admin-auth-card
+  .admin-auth__form
+  .px-button:not(:disabled):not([aria-disabled="true"]),
+.admin-auth-card
+  .admin-auth__secondary-action:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--px-accent);
+  color: var(--px-accent-ink);
+}
+.admin-auth-card
+  .admin-auth__form
+  .px-button:hover:not(:disabled):not([aria-disabled="true"]),
+.admin-auth-card
+  .admin-auth__secondary-action:hover:not(:disabled):not(
+    [aria-disabled="true"]
+  ) {
   background: var(--px-accent);
 }
 .admin-auth-card .admin-auth__privacy-note {
@@ -288,15 +299,18 @@
 .admin-maintenance label {
   font-size: max(14px, 0.875rem);
 }
-.admin-maintenance .px-button.px-button--primary {
+.admin-maintenance
+  .px-button.px-button--primary:not(:disabled):not([aria-disabled="true"]) {
   background: var(--px-accent);
   color: var(--px-accent-ink);
 }
-.admin-maintenance .px-button.px-button--secondary {
+.admin-maintenance
+  .px-button.px-button--secondary:not(:disabled):not([aria-disabled="true"]) {
   background: var(--px-surface-alt);
   color: var(--px-ink);
 }
-.admin-maintenance .px-button.px-button--danger {
+.admin-maintenance
+  .px-button.px-button--danger:not(:disabled):not([aria-disabled="true"]) {
   background: var(--px-danger);
   color: var(--px-danger-ink);
 }
@@ -436,6 +450,20 @@
   border-radius: 0;
   color: var(--px-ink);
   font-size: max(14px, 0.875rem);
+  word-break: keep-all;
+}
+.admin-maintenance__bundle-id {
+  font-size: max(13px, 0.8125rem);
+  margin-top: 4px;
+}
+.admin-maintenance__bundle-id > summary {
+  color: var(--px-muted);
+  cursor: pointer;
+}
+.admin-maintenance__bundle-id > code {
+  display: block;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
 }
 .admin-status-card .admin-status-card__badge--selected {
   background: var(--px-success-soft);

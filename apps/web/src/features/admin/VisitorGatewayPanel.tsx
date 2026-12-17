@@ -15,6 +15,7 @@ import {
   type ComponentProps,
 } from "react";
 import type { AdminLocale } from "./AdminWorkspace";
+import { formatBundleDisplay } from "./bundleDisplay";
 import { CloudflareGuide } from "./CloudflareGuide";
 import { CloudflareWorkerGuide } from "./CloudflareWorkerGuide";
 import { ModelSetupRequests } from "./modelSetupRequests";
@@ -985,12 +986,32 @@ export function VisitorGatewayPanel({
                         "No owner-reported external check is recorded.",
                       )}
               </p>
-              {status.active_bundle_id && (
-                <p>
-                  {copyFor(locale, "目前版本：", "Active bundle: ")}
-                  <code>{status.active_bundle_id}</code>
-                </p>
-              )}
+              {status.active_bundle_id &&
+                (() => {
+                  const bundle = formatBundleDisplay(
+                    status.active_bundle_id,
+                    locale,
+                  );
+                  return (
+                    <p>
+                      {copyFor(
+                        locale,
+                        "目前網站資料：",
+                        "Active website data: ",
+                      )}
+                      {bundle.formatted ? (
+                        <time
+                          dateTime={bundle.iso ?? undefined}
+                          title={bundle.raw}
+                        >
+                          {bundle.label}
+                        </time>
+                      ) : (
+                        <code>{bundle.raw}</code>
+                      )}
+                    </p>
+                  );
+                })()}
               <fieldset
                 className="visitor-gateway__checklist"
                 disabled={gateway.pending}

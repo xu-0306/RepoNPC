@@ -160,7 +160,7 @@
 }
 
 .px-chip.px-chip,
-.px-button.px-button:lang(en),
+.px-button.px-button,
 .px-button.px-button--body {
   font-family: var(--px-font-body);
 }

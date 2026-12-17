@@ -1388,9 +1388,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
   request, model call, attachment, publication or database change occurs. Missing/private
   access, invalid locale, unsafe source and final Markdown above 500 KiB fail safely.
   README/card download actions and formal visitor links remain unavailable until verification;
-  the existing verified digest/GIF/race checks remain unchanged. Draft completion leads with
-  its card and one next action; settings viewing/copy/download are retained in advanced
-  disclosure. Confirmed project summaries keep editing and all language versions available.
+  the existing verified digest/GIF/race checks remain unchanged. Draft completion (amended by ADR-131) serves as the guided resting page with its card, Preview & share, Edit content, closed overview disclosure, and advanced settings disclosure. Confirmed project summaries keep editing and all language versions available.
   The four website steps show one current panel. Measure baseline and final sharing-page
   height at 1440 px; verify no horizontal scroll at 390 px and 44 px control targets.
   Offline fixtures do not establish real GitHub upload, Pages/Funnel reachability or model quality.
@@ -1459,7 +1457,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **When** the batch locks Back, selection editing or Start over,
 - **Then** that step shows exactly one existing batch panel below the navigation
   explanation, using the same snapshot and action callbacks. Queued/running/paused
-  batches expose an enabled Cancel batch control. Submission shows pending feedback
+  batches expose an enabled Cancel analysis control (amended from Cancel batch by ADR-130 / AC-206; omitted rather than rendered disabled while cancelling). Submission shows pending feedback
   and prevents duplicate cancellation; the cancelling snapshot remains visible and
   politely announced. Safe actionable errors remain visible and allow retry or the
   existing exact-batch status check when the result is unknown. Only a terminal
@@ -1501,8 +1499,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Given** a completed, partially completed, failed or cancelled batch remains
   visible with a ready preflight,
 - **When** the owner returns to the analysis step,
-- **Then** an enabled “check again for a new batch” action appears outside
-  collapsed diagnostics and reuses the existing preflight flow. Recent
+- **Then** the preflight recheck lives inside closed Details and the primary Start analysis action re-runs preflight directly when needed (amended by ADR-130 / AC-206). Recent
   recoverable terminal results do not block rechecking; a genuinely active batch
   is restored instead. A fresh selection-bound ready plan enables Start, while
   the latest project results and owner text remain available. Returning to analysis cannot restore a superseded attempt. Old preflight details identify
@@ -1511,8 +1508,9 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
   its existing behavior and does not expose a second refresh path. A plan whose
   `expires_at` has passed is never submitted; the next start attempt obtains a
   fresh plan first. Waiting plans expire visibly at their existing deadline;
-  malformed or already-expired replacement plans do not start work. Disabled
-  controls state their actual reason, including no retryable projects after a
+  malformed or already-expired replacement plans do not start work. Unusable
+  batch controls are omitted rather than shown disabled with explanatory
+  paragraphs (amended by ADR-130 / AC-206).
   terminal batch. Failed, blocked, expired and provider-unavailable preflight
   states retain actionable recovery and manual continuation.
 - All registered languages retain equivalent labels and semantics. Controls are
@@ -2226,13 +2224,13 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **When** the reply is produced
 - **Then** an `unrelated` decline says the site only answers questions about the owner's projects and invites one, and carries no project links even if the question names a project. An `implementation` decline keeps the code-detail wording and the active-index GitHub links. Both keep the same status, selected answer language and approved suggestions, and neither exposes the private scope.
 
-### AC-185 - The review step names the unreviewed fields
+### AC-185 - The profile step names the unreviewed fields (amended by ADR-131)
 
-**Maps to:** FR-025/054/055, NFR-009, AC-040/137–139/147, ADR-078/103/108/119
+**Maps to:** FR-025/054/055, NFR-009, AC-040/137–139/147, ADR-078/103/108/119/131
 
 - **Given** automatically filled profile fields still awaiting review
-- **When** the owner opens the Review step
-- **Then** the announced count equals the number of field and language pairs, and a short list shows each affected field once, with the label it has on the profile form and every affected language by its endonym. A field the owner has reviewed or edited leaves both the count and the list.
+- **When** the owner is on the Profile step (the review step was removed by ADR-131)
+- **Then** the announced count equals the number of field and language pairs, and a short list above the confirm button shows each affected field once, with the label it has on the profile form and every affected language by its endonym. A field the owner has reviewed or edited leaves both the count and the list.
 
 ### AC-186 - The analysis clock does not fall behind after the panel is reopened
 
@@ -2325,7 +2323,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 - **Given** an applied bundle with selected projects
 - **When** the owner uses the step before the site download
-- **Then** each selected project and the technologies question can be generated with one action, answers without citations cannot be approved and can be generated again, fully answered project answers start ticked, one action approves the ticked answers, and an approved question no longer shows a checkbox. Current approvals are not regenerated. The step does not block publication and tells the owner that each site language is done separately.
+- **Then** each selected project and the technologies question can be generated across every site language with one action (amended by ADR-131), answers without citations cannot be approved and can be generated again, fully answered project answers start ticked, one action approves the ticked answers across all languages, and an approved question no longer shows a checkbox. Current approvals are not regenerated. The step does not block publication.
 - **Verification:** `apps/web/src/features/admin/VisitorQuestionsStep.test.tsx`, `tests/integration/test_reviewed_faq.py`, `tests/integration/test_chat_site_languages.py`, and a real-browser run.
 
 ### AC-197 - Without anything to answer there is no ask area
@@ -2354,7 +2352,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 - **Given** the analysis step with finished or failed result cards
 - **When** results are restored, reused from the cache, or produced by a batch or a single-project analysis
-- **Then** each card with a known time shows one of earlier, reused (original time) or this run, in the page language; a card being analyzed again shows no old line. The cleanup action is below the list, outside collapsed details, and says it does not change result reuse. A cancelled item's card says only 「已取消」, "Cancelled" or "Cancelado", never a model failure.
+- **Then** each card with a known time shows one of earlier, reused (original time) or this run, in the page language; a card being analyzed again shows no old line. The cleanup action lives inside the closed Details disclosure in every state (amended from outside collapsed details by ADR-130 / AC-206) and says it does not change result reuse. A cancelled item's card says only 「已取消」, "Cancelled" or "Cancelado", never a model failure.
 - **Verification:** `apps/web/src/features/admin/analysisRunTimes.test.ts`, `GuidedOnboardingView.test.tsx`, `analysisQualityRequests.test.tsx`, `tests/unit/test_batch_runtime.py`, and a real-browser check of restored results at 1100 px and 375 px.
 
 ### AC-200 - A question that names no project can list every project
@@ -2396,7 +2394,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 - **Given** the preview-and-share page
 - **When** no NPC is prepared, or the Pages URL is not saved
-- **Then** Download website ZIP file and Check Pages site are disabled and the page says what to do first
+- **Then** before an NPC is prepared, both the save/download button and Check Pages site are disabled with the reason shown; once an NPC exists, Check Pages site stays disabled until the URL is stored while the labelled save-and-download button saves the URL and downloads the ZIP on one click (amended by ADR-131)
 - **And** with a known account and no saved URL, the field holds `https://<account>.github.io/` without saving it
 - **And** See the picture guide opens six steps whose GitHub links use only the account and repository named by that URL, with controls that open all and close all steps
 - **And** an unusable guide address shows an instruction and no link, and the guide never appears in the exported visitor site.
@@ -2432,3 +2430,34 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
   5. Before Pages verification passes, neither the snippet nor `README.md` download is available. After verification passes, both choices (existing profile README with snippet, Copy card / 複製名片, and profile repository link; no profile README yet with Download README.md, a link that creates the matching repository, and upload link) appear directly without opening a disclosure, while the manual image-upload section is labeled optional and has no duplicate copy box.
   6. Welcome copy, buttons (`製作 GitHub 名片` / `Make my GitHub card`, `先不用 AI，自己寫草稿` / `Draft without AI first`), post-copy guidance, and picture guide step 6 accurately describe the portfolio and approved Q&A without promising live chat by default.
 - **Verification:** `siteLanguages.test.tsx`, `GuidedOnboardingView.test.tsx`, `sharing.test.ts`, `GitHubShareGuide.test.tsx`, `ShareGuidePage.test.tsx`, `adminChromeViews.test.tsx`, and real-browser screenshots at 1280 px and 375 px (verified-Pages UI verified by unit/component tests because no real GitHub upload is performed).
+
+### AC-206 - One-click analysis start, calm progress page, and sequential contribution confirmation
+
+**Maps to:** FR-022, FR-025, FR-027, FR-028, FR-033, NFR-009, ADR-130.
+
+- **Given** the guided onboarding workflow on the AI and manual routes (project selection, analysis, and contribution steps) in supported admin locales at 1280×876 and 375×812
+- **When** the owner selects projects (including archived rows), starts analysis with one click, monitors running/paused/cancelling/terminal states, experiences blocked/failed/disconnected/unknown/rate-limited states, and confirms contributions one by one
+- **Then**:
+  1. On the AI route, the primary selection button reads 「分析這 N 個專案」 / "Analyze these N projects" (singular for 1) with the one-sentence GitHub-read and cloud-AI-cost notice underneath; one click confirms the selection and sends exactly one bounded preflight and one batch creation request carrying the newly selected repositories.
+  2. When every selected project already has a completed analysis for the exact unchanged selection fingerprint, the button reads 「繼續」 / "Continue" and starts nothing. Manual selection keeps its button and starts nothing. Reload, draft restore, Back/forward, returning from model setup, and React StrictMode double effects never start or repeat analysis.
+  3. When analysis cannot start (models not ready, GitHub limit, checks blocked, another batch active, or unknown result), the owner is on the analysis step, sees the reason outside closed Details, and has one usable 「開始分析」 / "Start analysis" button (the phrase 「開始批次分析」 / "Start batch analysis" does not appear).
+  4. While a batch is queued, running, paused, or cancelling, the analysis step shows in order: status-specific heading; progress bar with one live-ticking summary line (completed/total, elapsed time, estimate when available, and only non-zero failed/needs-confirmation/waiting-for-GitHub counts) plus the overdue notice when applicable and the calm waiting sentence; one project list with each project shown once (no second result-card list while running); only buttons usable now (Pause/Cancel when running, Resume/Cancel when paused, Cancel when queued, none when cancelling, Retry only when usable, with no disabled button + explanatory paragraph); and one closed 「詳細資訊」 / "Details" disclosure that preserves its open state across progress events and holds privacy text, preflight checks, live connection state, concurrency/server limit, all counters, per-project limits/attempts, and cleanup of old records.
+  5. Operation errors, unknown result + check status button, disconnected/error/reconnecting live-progress notices, GitHub wait times, and the recoverable-analysis box with its dismiss button stay visible outside Details. Model status appears outside Details only when models are not ready (otherwise inside Details); cleanup of old records stays inside Details in every state. When finished, result cards appear first, diagnostics stay closed, 「描述我的貢獻」 / "Describe my contribution" is primary (no auto-advance), and 「檢查更新並再分析」 / "Check for updates and analyze again" is secondary, because unchanged projects reuse their results. Visible text on the step avoids 「批次」 / "batch" outside Details and existing error sentences; screen-reader announcements keep their throttling; the pinned footer covers no list rows or buttons at 1280×876 or 375×812.
+  6. After the owner's click on 「確認這份貢獻」 / "Confirm contribution" succeeds, the confirmed project closes, the next unconfirmed project below (or the first unconfirmed from the top) opens, and focus moves to its `summary` and scrolls into view; after the last project, focus moves to the continue button. Non-click updates, reloads, and failed confirmations move nothing; failure auto-opening stays and manually opened projects stay open. Under the shared statement label, the question prompt appears as help and placeholder (and as placeholder on each project's own statement) without prefilled text; a disabled confirm button names the exact missing fields and languages in one short sentence.
+  7. Disabled primary buttons inside `.p4-w2` and sibling admin CSS scopes render visually disabled; header 「重新開始」 / "Start over" uses the quiet button style with its destructive confirm dialog unchanged; archived projects show 「已封存，不能選」 / "Archived, can't be selected" on the row linked to the checkbox via `aria-describedby`.
+- **Verification:** `analysisQualityRequests.test.tsx`, `stageCFlow.test.tsx`, `GuidedOnboardingView.test.tsx`, `BatchAnalysisPanel.test.tsx`, `p4W1Pixel.test.tsx`, `p5Guided.test.tsx`, `siteLanguageAuthoring.test.tsx`, updated browser recovery scripts, and real-browser screenshots at 1280×876 and 375×812.
+
+### AC-207 - Direct profile-to-share flow, automatic preview, all-language visitor questions, and one-click Pages save+download
+
+**Maps to:** FR-016, FR-022, FR-024, FR-025, FR-046, FR-055, NFR-009, ADR-131.
+
+- **Given** the guided profile/draft steps and the Preview & share workspace in supported admin locales at 1280×876 and 375×812
+- **When** the owner confirms basic profile information, previews and prepares the NPC, generates and approves visitor questions across site languages, and saves and downloads the Pages site
+- **Then**:
+  1. On the profile step, one click on 「確認資料，看名片」 / "Confirm and see my card" confirms the profile, creates the in-memory draft (no disk write, no model call), and opens Preview & share; failures keep the owner on `profile` with the existing error and field focus, preserving input and retryability; late async draft results after an owner edit or navigation are ignored.
+  2. The `review` step is absent from the flow, step counts (5 on AI, 3 on manual), reducer, and types; a stored legacy `review` state restores as `profile`. Above the profile button sit the unreviewed automatic-translation count/list and, when any project contribution is unconfirmed or incomplete, a reason naming those projects with 「回去確認貢獻」 / "Go back to contributions" while keeping confirmation disabled.
+  3. The `draft` resting page shows card preview, primary 「預覽與分享」 / "Preview & share", secondary 「修改內容」 / "Edit content" (returning to `profile`, then Back to `contributions`), a closed read-only overview disclosure with all languages and project details, and the closed advanced YAML disclosure.
+  4. Opening Preview & share with content automatically previews card, introduction, and projects via `POST /api/admin/portfolio/preview` once per content/sprite/language change, ignoring stale responses and placing the card image above texts; failures show the existing error and 「重新預覽」 / "Retry preview". Section 1 has strictly one primary-looking button (「儲存並準備 NPC」 / 「儲存並更新 NPC」 / English equivalents with its explanation line), secondary 「只儲存草稿」 / "Save draft only", and Cancel only while preparing; every UI message naming these buttons derives from one shared label source. The top selector is labelled 「預覽與 README 的語言」 / "Language of the preview and README".
+  5. `VisitorQuestionsStep` ignores the top language menu, shows every site language under its own endonym heading with the 「看回答」 / "Read answer" disclosure, and 「產生所有語言的問答」 / "Generate answers for every language" runs written languages before derived languages (`planLanguages` order, derived only when its source is also enabled). Progress names language and position; partial failure preserves generated answers, names the language and remaining count, and resumes only missing items on retry; approved answers are never regenerated and unmount stops the queue. One button approves ticked answers across all languages at each entry's revision, reloading all groups and reporting accurately on halfway failure.
+  6. In the Pages section, one button saves a changed URL (`PUT /api/admin/sharing/pages`) and downloads `reponpc-site.zip` (`/api/admin/sharing/export`) only after save succeeds (or downloads directly as 「下載網站 ZIP 檔」 / "Download website ZIP file" when already stored). Invalid URLs or failed saves download nothing; export errors show a message instead of a broken download; nothing saves on mount. Check Pages site stays disabled until URL is stored and an NPC exists, naming the new button. A visible overwrite warning naming `https://<account>.github.io/portfolio/` appears directly under the field only for account-root URLs.
+- **Verification:** `stageDFlow.test.tsx`, `GuidedOnboardingView.test.tsx`, `guidedOnboarding.test.ts`, `LocalPublishingWorkspace.actions.test.tsx`, `VisitorQuestionsStep.test.tsx`, `PagesSharePanel.test.tsx`, `PagesSharePanel.actions.test.tsx`, updated browser scripts, and real-browser screenshots at 1280×876 and 375×812.

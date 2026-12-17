@@ -23,6 +23,7 @@ import {
   type LanguageTag as Locale,
 } from "../../i18n/languages";
 import {
+  activeAnalysisHeading,
   formatRepositorySize,
   guidedErrorMessage,
   normalizeGithubAccount,
@@ -30,6 +31,7 @@ import {
   localizedFor,
   contributionIsComplete,
   contributionSuggestionTargets,
+  selectionAlreadyAnalyzed,
   type ContributionProposal,
   type GuidedOnboardingState,
   type GuidedProfile,
@@ -134,6 +136,7 @@ type Copy = {
   repositoryDescription: string;
   selected: string;
   archived: string;
+  archivedCannotSelect: string;
   fork: string;
   languageLabel: string;
   defaultBranchLabel: string;
@@ -144,7 +147,9 @@ type Copy = {
   includeLabel: string;
   excludeLabel: string;
   noRepositories: string;
-  confirmSelection: string;
+  analyzeSelected: (count: number) => string;
+  analyzeSelectedNote: string;
+  continueUnchanged: string;
   selectionRequired: string;
   selectionLocked: string;
   analysisHeading: string;
@@ -166,8 +171,9 @@ type Copy = {
   analysisRunning: string;
   analysisComplete: string;
   retryAnalysis: string;
-  prepareAnalysis: string;
   createBatch: string;
+  createBatchAgain: string;
+  detailsHeading: string;
   batchPreflightRequired: string;
   batchPreflightLoading: string;
   batchPreflightFailed: string;
@@ -196,6 +202,7 @@ type Copy = {
   contributionsDescription: string;
   ownerStatementLabel: string;
   ownerStatementHelp: string;
+  statementPrompt: string;
   suggest: string;
   suggesting: string;
   manualEntry: string;
@@ -263,11 +270,13 @@ type Copy = {
   translationComplete: (applied: number, discarded: number) => string;
   unreviewedTranslations: (count: number) => string;
   confirmProfile: string;
-  continueReview: string;
-  reviewHeading: string;
+  incompleteContributions: (slugs: string[]) => string;
+  goBackToContributions: string;
   confirmed: string;
   notConfirmed: string;
-  createDraft: string;
+  draftOverviewHeading: string;
+  openPublication: string;
+  editContent: string;
   draftHeading: string;
   draftDescription: string;
   copyDraft: string;
@@ -323,7 +332,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       analysis: "分析",
       contributions: "確認貢獻",
       profile: "基本資料",
-      review: "檢閱",
       draft: "草稿完成",
     },
     accountHeading: "探索公開專案",
@@ -337,16 +345,17 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     noMatches: "沒有符合篩選條件的專案。",
     discoveryComplete: "已完成最多五頁的探索，或沒有更多公開專案。",
     manualHeading: "手動加入專案",
-    repositoryLabel: "專案識別字串或 GitHub 網址",
+    repositoryLabel: "專案的 GitHub 網址，或 帳號/專案名稱",
     repositoryHelp: "格式為 owner/name。也可用 https://github.com/owner/name。",
-    refLabel: "版本（分支、標籤或commit SHA）",
+    refLabel: "版本（分支、標籤或 commit）",
     refOptional: "可選",
-    resolve: "解析專案",
+    resolve: "加入專案",
     repositoryHeading: "公開專案",
     repositoryCount: (selected, total) => `已選 ${selected} 個，共 ${total} 個`,
     repositoryDescription: "使用鍵盤勾選你想呈現的專案。",
     selected: "已選取",
     archived: "已封存",
+    archivedCannotSelect: "已封存，不能選",
     fork: "fork",
     languageLabel: "語言",
     defaultBranchLabel: "預設分支",
@@ -357,23 +366,28 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     includeLabel: "包含路徑（逗號分隔）",
     excludeLabel: "排除路徑（逗號分隔）",
     noRepositories: "目前沒有專案資訊。請先探索或手動加入。",
-    confirmSelection: "確認選取並繼續分析",
+    analyzeSelected: (count) =>
+      count > 0 ? `分析這 ${count} 個專案` : "分析已選專案",
+    analyzeSelectedNote:
+      "會從 GitHub 讀取這些公開專案，交給你選的 AI 整理。雲端 AI 可能收費。",
+    continueUnchanged: "繼續",
     selectionRequired: "至少勾選一個專案後才能繼續。",
     selectionLocked: "選取已確認；你可以在後續步驟返回編輯。",
     analysisHeading: "分析已選專案",
     analysisResultsHeading: "先看專案內容，再描述你的貢獻",
     providerHeading: "分析模型",
     chatModel: "分析與回答模型",
-    searchModel: "資料查找模型",
+    searchModel: "找專案內容的模型",
     modelTested: "已測試",
     modelsNotSelected: "尚未選擇",
     modelReasons: {
       CHAT_MODEL_NOT_SELECTED: "尚未選擇回答模型",
-      SEARCH_MODEL_NOT_SELECTED: "尚未選擇資料查找模型",
+      SEARCH_MODEL_NOT_SELECTED: "尚未選擇找專案內容的模型",
       CHAT_MODEL_NOT_READY: "回答模型尚未通過測試",
-      SEARCH_MODEL_NOT_READY: "資料查找模型尚未通過測試",
+      SEARCH_MODEL_NOT_READY: "找專案內容的模型尚未通過測試",
       CHAT_MODEL_REVISION_STALE: "回答模型設定已變更，請重新測試及選用",
-      SEARCH_MODEL_REVISION_STALE: "資料查找模型設定已變更，請重新測試及選用",
+      SEARCH_MODEL_REVISION_STALE:
+        "找專案內容的模型設定已變更，請重新測試及選用",
       MODEL_CONNECTION_UNAVAILABLE: "模型服務目前無法使用",
     },
     providerUnknown: "無法取得分析模型狀態",
@@ -387,16 +401,17 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     analysisRunning: "此專案正在分析；完成後才可再次操作。",
     analysisComplete: "已取得分析結果；如需更新可明確重新分析。",
     retryAnalysis: "重新分析",
-    prepareAnalysis: "準備批次分析",
-    createBatch: "開始批次分析",
+    createBatch: "開始分析",
+    createBatchAgain: "檢查更新並再分析",
+    detailsHeading: "詳細資訊",
     batchPreflightRequired: "開始分析前，請先完成檢查。",
     batchPreflightLoading: "正在檢查分析條件，請稍候。",
     batchPreflightFailed: "分析前檢查未完成，請重新檢查。",
     batchPreflightBlocked: "請先處理分析前檢查列出的問題。",
-    batchPreflightExpired: "上次檢查已過期。按「開始批次分析」時會重新檢查。",
-    batchActionPending: "正在處理目前批次，請稍候。",
-    batchStatusUnknown: "請先重新檢查目前批次狀態。",
-    batchCreationPending: "正在建立批次分析。",
+    batchPreflightExpired: "上次檢查已過期。開始分析時會自動重新檢查。",
+    batchActionPending: "正在處理目前的分析，請稍候。",
+    batchStatusUnknown: "請先重新檢查目前的分析狀態。",
+    batchCreationPending: "正在開始分析。",
     continueContributions: "描述我的貢獻",
     continueManually: "略過分析，手動填寫貢獻",
     back: "返回",
@@ -404,7 +419,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     startOverTitle: "重新開始？",
     startOverDescription: "這會清除目前尚未儲存的引導內容。",
     navigationBlockedByBatch:
-      "批次尚未結束。下方可查看進度或取消批次。批次結束後即可返回、編輯選擇或重新開始。",
+      "分析尚未結束。下方可查看進度或取消分析。分析結束後即可返回、編輯選擇或重新開始。",
     factsHeading: "專案中可確認的資訊",
     inferenceHeading: "專案重點",
     inferenceDescription: "AI 整理，僅供你參考",
@@ -420,11 +435,12 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     ownerStatementLabel: "你的貢獻說明",
     ownerStatementHelp:
       "原文會一直顯示在建議旁邊；專案內容無法證明你的身分或角色。",
+    statementPrompt: "你做了哪一部分？有和別人分工嗎？",
     suggest: "產生可編輯建議",
     suggesting: "產生建議中…",
     manualEntry: "手動輸入貢獻",
     manualEntryHelp:
-      "模型不可用時，你仍可直接填寫所有網站語言的角色、摘要與貢獻描述。",
+      "不用 AI 也可以：先在上面寫下你做了哪一部分，再按「手動輸入貢獻」，自己填寫每種網站語言的內容。",
     statementRequired: "先填寫你的貢獻說明才能請求建議。",
     defaultStatementLabel: "共用的貢獻說明",
     defaultStatementHelp:
@@ -451,7 +467,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       "以下欄位可以編輯；只有你明確確認或編輯後接受，才會成為你已確認的個人貢獻。",
     originalStatement: "你的原始貢獻說明",
     proposedAssertionsHeading: "待你確認的個人貢獻",
-    proposedAssertionsDescription: "這些內容仍是草稿，尚未進入 YAML。",
+    proposedAssertionsDescription: "這些內容還是草稿，確認後才會使用。",
     roleLabel: "角色",
     summaryLabel: "專案描述",
     tagsLabel: "標籤",
@@ -507,12 +523,15 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         ? `已翻譯 ${applied} 個欄位；因內容已變更而略過 ${discarded} 個欄位。請檢視翻譯。`
         : `已翻譯 ${applied} 個欄位。請檢視翻譯。`,
     unreviewedTranslations: (count) => `尚未檢視的自動填寫：${count} 個欄位。`,
-    confirmProfile: "確認基本資料並檢閱草稿",
-    continueReview: "繼續檢閱草稿",
-    reviewHeading: "檢閱已確認內容",
+    confirmProfile: "確認資料，看名片",
+    incompleteContributions: (slugs) =>
+      `這些專案的貢獻尚未確認或尚未填完：${slugs.join("、")}。`,
+    goBackToContributions: "回去確認貢獻",
     confirmed: "已確認",
     notConfirmed: "尚未確認",
-    createDraft: "完成內容",
+    draftOverviewHeading: "檢視已確認內容",
+    openPublication: "預覽與分享",
+    editContent: "修改內容",
     draftHeading: "草稿已準備好",
     draftDescription:
       "草稿保存在你的主機，套用後才會更新 NPC。GitHub 只需放上卡片。",
@@ -521,7 +540,8 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     draftReady: "內容已完成，可前往「預覽與分享」準備 NPC。",
     advancedMode: "進階設定檔編輯",
     guidedMode: "返回引導模式",
-    rawYamlWarning: "raw YAML 有無法對應回引導欄位的變更。請在進階模式中處理。",
+    rawYamlWarning:
+      "設定檔有手動修改，這裡的表單無法顯示。請到「進階：編輯設定檔」處理。",
     busy: "正在處理；目前操作可能暫時停用。",
     errorHeading: "引導設定錯誤",
     disabledBusy: "目前操作進行中，請稍候。",
@@ -570,7 +590,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       analysis: "Analyze",
       contributions: "Confirm contribution",
       profile: "Basic profile",
-      review: "Review",
       draft: "Draft ready",
     },
     invalidAccount: "Enter a GitHub username or a github.com profile URL.",
@@ -586,17 +605,18 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     discoveryComplete:
       "Discovery reached five pages or GitHub has no more public projects.",
     manualHeading: "Add a project manually",
-    repositoryLabel: "Project identifier or GitHub URL",
+    repositoryLabel: "Project GitHub URL, or account/project",
     repositoryHelp: "Use owner/name or https://github.com/owner/name.",
-    refLabel: "Version (branch, tag, or commit SHA)",
+    refLabel: "Version (branch, tag, or commit)",
     refOptional: "optional",
-    resolve: "Resolve project",
+    resolve: "Add project",
     repositoryHeading: "Public projects",
     repositoryCount: (selected, total) => `${selected} selected of ${total}`,
     repositoryDescription:
       "Use the keyboard to choose the projects you want to present.",
     selected: "Selected",
     archived: "archived",
+    archivedCannotSelect: "Archived, can't be selected",
     fork: "fork",
     languageLabel: "Language",
     defaultBranchLabel: "Default branch",
@@ -608,7 +628,15 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     excludeLabel: "Exclude paths (comma separated)",
     noRepositories:
       "No project information yet. Discover an account or add one manually.",
-    confirmSelection: "Confirm selection and continue to analysis",
+    analyzeSelected: (count) =>
+      count === 1
+        ? "Analyze this project"
+        : count > 1
+          ? `Analyze these ${count} projects`
+          : "Analyze selected projects",
+    analyzeSelectedNote:
+      "RepoNPC will read these public projects from GitHub and send them to your chosen AI. Cloud AI providers may charge fees.",
+    continueUnchanged: "Continue",
     selectionRequired: "Select at least one project before continuing.",
     selectionLocked:
       "You confirmed the selection. You can return and edit it from later steps.",
@@ -643,8 +671,9 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     analysisComplete:
       "Analysis is complete; explicitly retry if you want a fresh result.",
     retryAnalysis: "Analyze again",
-    prepareAnalysis: "Prepare batch analysis",
-    createBatch: "Start batch analysis",
+    createBatch: "Start analysis",
+    createBatchAgain: "Check for updates and analyze again",
+    detailsHeading: "Details",
     batchPreflightRequired: "Finish the checks before starting analysis.",
     batchPreflightLoading: "Checking analysis conditions; please wait.",
     batchPreflightFailed:
@@ -652,10 +681,10 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     batchPreflightBlocked:
       "Fix the problems listed in the checks before starting analysis.",
     batchPreflightExpired:
-      "The last check expired. Start batch analysis to check again.",
-    batchActionPending: "Updating the current batch; please wait.",
-    batchStatusUnknown: "Check the current batch status first.",
-    batchCreationPending: "Creating the analysis batch.",
+      "The last check expired. It runs again automatically when you start analysis.",
+    batchActionPending: "Updating the current analysis; please wait.",
+    batchStatusUnknown: "Check the current analysis status first.",
+    batchCreationPending: "Starting analysis.",
     continueContributions: "Describe my contribution",
     continueManually: "Skip analysis and enter contribution manually",
     back: "Back",
@@ -663,7 +692,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     startOverTitle: "Start over?",
     startOverDescription: "This clears the unsaved guided setup.",
     navigationBlockedByBatch:
-      "A batch is still active. Check its progress or cancel it below. When it ends, you can go back, edit the selection, or start over.",
+      "Analysis is still running. Check its progress or cancel it below. When it ends, you can go back, edit the selection, or start over.",
     factsHeading: "Project information you can verify",
     inferenceHeading: "Highlights",
     inferenceDescription: "AI summary, for your reference",
@@ -680,11 +709,13 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     ownerStatementLabel: "Your contribution description",
     ownerStatementHelp:
       "The original text stays beside every suggestion. The project content cannot establish your identity or role.",
+    statementPrompt:
+      "Which part did you do? Did you share the work with others?",
     suggest: "Generate editable suggestion",
     suggesting: "Generating suggestion…",
     manualEntry: "Enter contribution manually",
     manualEntryHelp:
-      "When the model is unavailable, fill in the role, summary, and contribution descriptions in every site language yourself.",
+      "You can also do this without AI: describe your part above, then select Enter contribution manually and fill in each site language yourself.",
     statementRequired:
       "Enter your contribution description before requesting a suggestion.",
     defaultStatementLabel: "Shared contribution description",
@@ -716,7 +747,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     proposedAssertionsHeading:
       "Personal contribution awaiting your confirmation",
     proposedAssertionsDescription:
-      "These are proposals only and are not in YAML yet.",
+      "These are still drafts and will only be used after you confirm.",
     roleLabel: "Role",
     summaryLabel: "Project description",
     tagsLabel: "Tags",
@@ -776,12 +807,15 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         : `Translated ${englishFields(applied)}. Review the translations.`,
     unreviewedTranslations: (count) =>
       `Automatically filled fields not reviewed yet: ${englishFields(count)}.`,
-    confirmProfile: "Confirm profile and review draft",
-    continueReview: "Continue to draft review",
-    reviewHeading: "Review confirmed content",
+    confirmProfile: "Confirm and see my card",
+    incompleteContributions: (slugs) =>
+      `Contributions are not confirmed or incomplete for: ${slugs.join(", ")}.`,
+    goBackToContributions: "Go back to contributions",
     confirmed: "Confirmed",
     notConfirmed: "Not confirmed",
-    createDraft: "Finish content",
+    draftOverviewHeading: "Review confirmed content",
+    openPublication: "Preview & share",
+    editContent: "Edit content",
     draftHeading: "Draft ready",
     draftDescription:
       "The draft stays on your host. It updates your NPC only after you apply it. GitHub only needs the card.",
@@ -791,7 +825,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     advancedMode: "Advanced settings editor",
     guidedMode: "Return to guided mode",
     rawYamlWarning:
-      "Raw YAML has changes that cannot map back to guided fields; resolve them in advanced mode.",
+      "The settings file has manual edits that this form cannot display. Open “Advanced: edit the settings file” to manage them.",
     busy: "Working. Some actions may be temporarily disabled.",
     errorHeading: "Guided setup error",
     disabledBusy: "An operation is in progress; wait a moment.",
@@ -821,7 +855,7 @@ export const GUIDED_PROGRESS_COPY = {
 };
 
 function localized(value: LocalizedText, locale: Locale): string {
-  return value[locale];
+  return value[locale] ?? "";
 }
 
 function selectedRepositories(
@@ -1269,6 +1303,46 @@ function BatchAnalysisResults({
   );
 }
 
+function missingContributionReason(
+  proposal: ContributionProposal,
+  supported: readonly Locale[],
+  copy: Copy,
+  locale: Locale,
+  statementMissing: boolean,
+): string | null {
+  const chinese = chromeLocale(locale) === "zh-TW";
+  const sep = chinese ? "、" : ", ";
+  const items: string[] = [];
+  if (statementMissing) items.push(copy.ownerStatementLabel);
+  const addField = (label: string, missingTags: readonly Locale[]) => {
+    if (missingTags.length === 0) return;
+    if (supported.length === 1) {
+      items.push(label);
+    } else {
+      const langs = missingTags.map(endonym).join(sep);
+      items.push(chinese ? `${label}（${langs}）` : `${label} (${langs})`);
+    }
+  };
+  addField(
+    copy.roleLabel,
+    supported.filter((tag) => !proposal.role[tag]?.trim()),
+  );
+  addField(
+    copy.summaryLabel,
+    supported.filter((tag) => !proposal.summary[tag]?.trim()),
+  );
+  addField(
+    copy.claimsHeading,
+    supported.filter((tag) =>
+      proposal.claims.some((claim) => !claim.statement[tag]?.trim()),
+    ),
+  );
+  if (items.length === 0) return null;
+  return chinese
+    ? adminTemplate(locale)`還缺少：${items.join(sep)}。`
+    : `Still missing: ${items.join(sep)}.`;
+}
+
 function RepositoryRow({
   repository,
   state,
@@ -1285,6 +1359,13 @@ function RepositoryRow({
   const slugId = repository.metadata.slug.replace(/[^a-zA-Z0-9_-]/g, "-");
   const selectionLocked = state.selectionConfirmed;
   const size = formatRepositorySize(repository.metadata.size_kb);
+  const checkboxDescribedBy =
+    [
+      repository.metadata.is_archived ? `guided-archived-${slugId}` : null,
+      repository.metadata.size_kb === 0 ? `guided-empty-${slugId}` : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   function optionChange(
     field: "ref" | "include" | "exclude",
@@ -1323,11 +1404,7 @@ function RepositoryRow({
       <div className="guided-onboarding__repository-header">
         <CheckboxField
           checked={repository.selected}
-          aria-describedby={
-            repository.metadata.size_kb === 0
-              ? `guided-empty-${slugId}`
-              : undefined
-          }
+          aria-describedby={checkboxDescribedBy}
           disabled={selectionLocked || busy || repository.metadata.is_archived}
           id={`guided-repository-${slugId}`}
           onChange={() => {
@@ -1348,6 +1425,11 @@ function RepositoryRow({
         )}
         {size && <span className="px-badge">{size}</span>}
       </div>
+      {repository.metadata.is_archived && (
+        <p className="px-meta" id={`guided-archived-${slugId}`}>
+          {copy.archivedCannotSelect}
+        </p>
+      )}
       {repository.metadata.size_kb === 0 && (
         <p className="px-meta" id={`guided-empty-${slugId}`}>
           {copy.emptyRepositoryHint}
@@ -1453,6 +1535,7 @@ function ContributionEditor({
   modelReason,
   translate,
   onAction,
+  onConfirmClick,
   onSuggestContribution,
 }: {
   locale: Locale;
@@ -1468,6 +1551,7 @@ function ContributionEditor({
   modelReason: string | null;
   translate?: TranslateProfile;
   onAction: GuidedOnboardingViewProps["onAction"];
+  onConfirmClick?: (slug: string) => void;
   onSuggestContribution: GuidedOnboardingViewProps["onSuggestContribution"];
 }) {
   const [newClaimKind, setNewClaimKind] = useState<ClaimKind>("responsibility");
@@ -1509,6 +1593,7 @@ function ContributionEditor({
   }
 
   function confirmContribution(contribution: ContributionProposal) {
+    onConfirmClick?.(repository.metadata.slug);
     onAction({
       type: "CONFIRM_CONTRIBUTION",
       slug: repository.metadata.slug,
@@ -1583,12 +1668,21 @@ function ContributionEditor({
   const proposalMissingBilingual = proposal
     ? !contributionIsComplete(proposal, supported)
     : false;
+  const proposalMissingDetail = proposal
+    ? missingContributionReason(
+        proposal,
+        supported,
+        copy,
+        locale,
+        statementMissing,
+      )
+    : null;
   const proposalDisabledReason = !proposal
     ? copy.disabledNeedsProposal
     : proposalInvalidTags
       ? copy.invalidTags
-      : proposalMissingBilingual
-        ? copy.disabledNeedsBilingualContribution
+      : proposalMissingBilingual || statementMissing
+        ? (proposalMissingDetail ?? copy.disabledNeedsBilingualContribution)
         : busy
           ? copy.disabledBusy
           : null;
@@ -1609,6 +1703,7 @@ function ContributionEditor({
           disabled={busy}
           id={`guided-owner-statement-${slugId}`}
           onChange={ownerStatementChange}
+          placeholder={copy.statementPrompt}
           rows={2}
           value={repository.ownerStatement}
         />
@@ -1665,12 +1760,10 @@ function ContributionEditor({
         )}
         {!proposal && !repository.confirmedContribution && (
           <>
-            <p>{copy.manualEntryHelp}</p>
+            <p id={`guided-manual-help-${slugId}`}>{copy.manualEntryHelp}</p>
             <button
               className="px-button px-button--secondary"
-              aria-describedby={
-                suggestReason ? `guided-suggest-reason-${slugId}` : undefined
-              }
+              aria-describedby={`guided-manual-help-${slugId}`}
               disabled={busy || statementMissing}
               onClick={() =>
                 onAction({
@@ -2147,6 +2240,9 @@ function RepositoriesStep({
   const [search, setSearch] = useState("");
   const [accountInput, setAccountInput] = useState(state.githubAccount);
   const selectedCount = selectedRepositories(state).length;
+  const alreadyAnalyzed =
+    state.route === "ai" && selectionAlreadyAnalyzed(state);
+  const showAnalyzeNote = state.route === "ai" && !alreadyAnalyzed;
   const accountMissing = accountInput.trim().length === 0;
   const normalizedAccount = normalizeGithubAccount(accountInput);
   const accountInvalid = !accountMissing && normalizedAccount === null;
@@ -2184,6 +2280,13 @@ function RepositoriesStep({
         : state.selectionConfirmed
           ? copy.disabledSelectionConfirmed
           : null;
+  const selectionDescribedBy =
+    [
+      selectionReason ? "guided-selection-reason" : null,
+      showAnalyzeNote ? "guided-selection-note" : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   function resolve(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2324,17 +2427,22 @@ function RepositoriesStep({
       <footer className="p4-w1-confirm">
         <button
           className="px-button px-button--primary"
-          aria-describedby={
-            selectionReason ? "guided-selection-reason" : undefined
-          }
+          aria-describedby={selectionDescribedBy}
           disabled={Boolean(selectionReason)}
           onClick={() => onAction({ type: "CONFIRM_SELECTION" })}
           type="button"
         >
           {state.route === "manual"
             ? copy.confirmManualSelection
-            : copy.confirmSelection}
+            : alreadyAnalyzed
+              ? copy.continueUnchanged
+              : copy.analyzeSelected(selectedCount)}
         </button>
+        {showAnalyzeNote && (
+          <p className="px-meta" id="guided-selection-note">
+            {copy.analyzeSelectedNote}
+          </p>
+        )}
         {disabledReason(selectionReason, "guided-selection-reason")}
       </footer>
     </section>
@@ -2413,7 +2521,7 @@ function AnalysisStep({
   analysisRunTimes,
   batchAnalysisTerminal = false,
   batchAnalysisActive,
-  batchCanCreate = false,
+  batchStatus,
   batchCreatePending = false,
   batchPreflight,
   batchActions,
@@ -2434,7 +2542,7 @@ function AnalysisStep({
   analysisRunTimes?: ReadonlyMap<string, AnalysisRunTime>;
   batchAnalysisTerminal?: boolean;
   batchAnalysisActive?: boolean;
-  batchCanCreate?: boolean;
+  batchStatus?: GuidedOnboardingViewProps["batchStatus"];
   batchCreatePending?: boolean;
   batchPreflight?: GuidedOnboardingViewProps["batchPreflight"];
   batchActions?: GuidedOnboardingViewProps["batchActions"];
@@ -2447,6 +2555,8 @@ function AnalysisStep({
   const hasBatchAnalysis = batchAnalysisView !== undefined;
   const hasActiveBatch =
     batchAnalysisActive ?? (hasBatchAnalysis && !batchAnalysisTerminal);
+  const modelsReady =
+    !analysisSelectionPending && Boolean(analysisSelection?.eligible);
   const idleMessage = !state.selectionConfirmed
     ? copyFor(
         locale,
@@ -2456,8 +2566,8 @@ function AnalysisStep({
     : hasActiveBatch
       ? copyFor(
           locale,
-          "這個專案還沒分析。請查看上方的批次進度。",
-          "This project hasn’t been analyzed yet. Check the batch progress above.",
+          "這個專案還沒分析。請查看上方的進度。",
+          "This project hasn’t been analyzed yet. Check the progress above.",
         )
       : chromeLocale(locale) === "zh-TW"
         ? adminTemplate(locale)`這個專案還沒分析。按「${copy.analyze}」開始。`
@@ -2559,23 +2669,25 @@ function AnalysisStep({
             ? batchPreflight?.status === "loading"
               ? copy.batchPreflightLoading
               : copy.batchCreationPending
-            : batchAnalysisTerminal || batchCanCreate || preflightExpired
-              ? null
-              : batchPreflight?.status === "failed"
-                ? copy.batchPreflightFailed
-                : batchPreflight?.status === "blocked"
-                  ? copy.batchPreflightBlocked
-                  : batchPreflight?.status === "loading"
-                    ? copy.batchPreflightLoading
-                    : copy.batchPreflightRequired;
+            : batchPreflight?.status === "loading"
+              ? copy.batchPreflightLoading
+              : null;
   const batchStartNotice =
     batchStartReason ??
-    (!busy && preflightExpired ? copy.batchPreflightExpired : null);
-  const startBatchAction = onCreateBatch && (
+    (busy
+      ? null
+      : preflightExpired
+        ? copy.batchPreflightExpired
+        : batchPreflight?.status === "failed"
+          ? copy.batchPreflightFailed
+          : batchPreflight?.status === "blocked"
+            ? copy.batchPreflightBlocked
+            : null);
+  const startBatchAction = onCreateBatch && !hasActiveBatch && (
     <div className="guided-onboarding__analysis-action">
       <button
         className={
-          batchAnalysisTerminal
+          batchAnalysisTerminal || allTerminal
             ? "px-button px-button--secondary"
             : "px-button px-button--primary"
         }
@@ -2591,7 +2703,11 @@ function AnalysisStep({
         onClick={onCreateBatch}
         type="button"
       >
-        {copy.createBatch}
+        {batchCreatePending
+          ? copy.batchCreationPending
+          : batchAnalysisTerminal || allTerminal
+            ? copy.createBatchAgain
+            : copy.createBatch}
       </button>
       {batchStartNotice && (
         <p
@@ -2605,71 +2721,80 @@ function AnalysisStep({
       )}
     </div>
   );
-  const batchDetails = (
-    <>
-      {singleAnalysisResult && (
-        <section aria-label={singleAnalysisLabel}>
-          <h3>{singleAnalysisLabel}</h3>
-          {singleAnalysisResult}
-        </section>
-      )}
-      {batchAnalysisView}
-      {hasActiveBatch && startBatchAction}
-    </>
+  const modelStatusPanel = (
+    <AnalysisModelStatusPanel
+      busy={busy}
+      copy={copy}
+      onRefresh={onRefreshAnalysisSelection}
+      pending={analysisSelectionPending}
+      status={analysisSelection}
+    />
   );
+  const cleanupNote = copyFor(
+    locale,
+    "只清除清單中已被取代的舊紀錄，不影響分析是否沿用舊結果。",
+    "Only removes replaced records from the list. It does not change whether earlier results are reused.",
+  );
+  const headingText = hasActiveBatch
+    ? activeAnalysisHeading(batchStatus, repositories.length, locale)
+    : allTerminal && repositories.some(analysisReady)
+      ? copy.analysisResultsHeading
+      : copy.analysisHeading;
+
   return (
     <section
       aria-labelledby="guided-analysis-heading"
       className="guided-onboarding__step guided-analysis px-panel"
     >
-      <h2 id="guided-analysis-heading">
-        {allTerminal && !hasActiveBatch && repositories.some(analysisReady)
-          ? copy.analysisResultsHeading
-          : copy.analysisHeading}
-      </h2>
+      <h2 id="guided-analysis-heading">{headingText}</h2>
       {hasBatchAnalysis ? (
         <>
-          {batchAnalysisTerminal ? (
-            <details className="p4-w1-diagnostics">
-              <summary>
-                {copyFor(
-                  locale,
-                  "分析診斷與批次詳情",
-                  "Analysis diagnostics and batch details",
-                )}
-              </summary>
-              {batchDetails}
-            </details>
-          ) : (
-            batchDetails
+          {batchAnalysisTerminal && (
+            <BatchAnalysisResults
+              copy={copy}
+              locale={locale}
+              repositories={repositories}
+              busy={busy || hasActiveBatch || batchActionsBlocked}
+              actionError={batchActions?.error}
+              idleMessage={idleMessage}
+              onAnalyze={onAnalyze}
+              analyzeAction={analyzeAction}
+              analysisRunTimes={analysisRunTimes}
+            />
           )}
-          <BatchAnalysisResults
-            copy={copy}
-            locale={locale}
-            repositories={repositories}
-            busy={busy || hasActiveBatch || batchActionsBlocked}
-            actionError={batchActions?.error}
-            idleMessage={idleMessage}
-            onAnalyze={onAnalyze}
-            analyzeAction={hasActiveBatch ? undefined : analyzeAction}
-            analysisRunTimes={analysisRunTimes}
-          />
-        </>
-      ) : (
-        <>
+          {!hasActiveBatch &&
+            !batchAnalysisTerminal &&
+            !modelsReady &&
+            modelStatusPanel}
+          {batchAnalysisView}
+          {!hasActiveBatch && !batchAnalysisTerminal && (
+            <BatchAnalysisResults
+              copy={copy}
+              locale={locale}
+              repositories={repositories}
+              busy={busy || batchActionsBlocked}
+              actionError={batchActions?.error}
+              idleMessage={idleMessage}
+              onAnalyze={onAnalyze}
+              analyzeAction={analyzeAction}
+              analysisRunTimes={analysisRunTimes}
+            />
+          )}
           {singleAnalysisResult && (
             <details className="p4-w1-diagnostics">
               <summary>{singleAnalysisLabel}</summary>
               {singleAnalysisResult}
             </details>
           )}
-          <AnalysisModelStatusPanel
-            busy={busy}
-            copy={copy}
-            onRefresh={onRefreshAnalysisSelection}
-            pending={analysisSelectionPending}
-            status={analysisSelection}
-          />
+        </>
+      ) : (
+        <>
+          {!modelsReady && modelStatusPanel}
+          {batchActions?.error && !batchActions.error.slug && (
+            <p className="guided-onboarding__error" role="alert">
+              {operationErrorMessage(batchActions.error, locale)}
+            </p>
+          )}
           {repositories.length > 0 ? (
             <ul className="guided-analysis__repositories">
               {repositories.map((repository) => {
@@ -2712,81 +2837,82 @@ function AnalysisStep({
           ) : !state.selectionConfirmed ? (
             <p>{copy.analysisRequired}</p>
           ) : null}
+          {(modelsReady || singleAnalysisResult || analysisCleanup) && (
+            <details className="p4-w1-diagnostics">
+              <summary>{copy.detailsHeading}</summary>
+              {modelsReady && modelStatusPanel}
+              {singleAnalysisResult && (
+                <section aria-label={singleAnalysisLabel}>
+                  <h3>{singleAnalysisLabel}</h3>
+                  {singleAnalysisResult}
+                </section>
+              )}
+              {analysisCleanup && (
+                <div>
+                  {analysisCleanup}
+                  <p>{cleanupNote}</p>
+                </div>
+              )}
+            </details>
+          )}
         </>
       )}
-      {analysisCleanup && (
-        <div>
-          {analysisCleanup}
-          {!hasBatchAnalysis &&
-            batchActions?.error &&
-            !batchActions.error.slug && (
-              <p role="alert">
-                {operationErrorMessage(batchActions.error, locale)}
-              </p>
-            )}
-          <p>
-            {copyFor(
-              locale,
-              "只清除清單中已被取代的舊紀錄，不影響分析是否沿用舊結果。",
-              "Only removes replaced records from the list. It does not change whether earlier results are reused.",
-            )}
-          </p>
-        </div>
-      )}
-      <footer className="guided-analysis__actions">
-        <p
-          className={
-            busy ? "guided-onboarding__disabled-reason" : "visually-hidden"
-          }
-          id={busyReasonId}
-          role="status"
-        >
-          {busy && copy.disabledBusy}
-        </p>
-        {batchAnalysisTerminal && startBatchAction}
-        {hasBatchAnalysis &&
-          !batchAnalysisTerminal &&
-          !hasActiveBatch &&
-          startBatchAction}
-        {!hasBatchAnalysis && onCreateBatch && repositories.length > 0 && (
-          <button
-            aria-busy={batchCreatePending || undefined}
-            aria-describedby={busy ? busyReasonId : undefined}
+      {!hasActiveBatch && (
+        <footer className="guided-analysis__actions">
+          <p
             className={
-              allTerminal
-                ? "px-button px-button--secondary"
-                : "px-button px-button--primary"
+              busy ? "guided-onboarding__disabled-reason" : "visually-hidden"
             }
-            disabled={busy || batchCreatePending || hasActiveBatch}
-            onClick={onCreateBatch}
+            id={busyReasonId}
+            role="status"
+          >
+            {busy && copy.disabledBusy}
+          </p>
+          {hasBatchAnalysis && startBatchAction}
+          {!hasBatchAnalysis && onCreateBatch && repositories.length > 0 && (
+            <button
+              aria-busy={batchCreatePending || undefined}
+              aria-describedby={busy ? busyReasonId : undefined}
+              className={
+                allTerminal
+                  ? "px-button px-button--secondary"
+                  : "px-button px-button--primary"
+              }
+              disabled={busy || batchCreatePending || hasActiveBatch}
+              onClick={onCreateBatch}
+              type="button"
+            >
+              {batchCreatePending
+                ? copy.batchCreationPending
+                : allTerminal
+                  ? copy.createBatchAgain
+                  : copy.createBatch}
+            </button>
+          )}
+          <button
+            aria-describedby={
+              busy
+                ? busyReasonId
+                : continueReason
+                  ? "guided-analysis-continue-reason"
+                  : undefined
+            }
+            disabled={busy || Boolean(continueReason)}
+            onClick={() => onAction({ type: "CONTINUE_TO_CONTRIBUTIONS" })}
+            className={
+              allTerminal || batchAnalysisTerminal
+                ? "px-button px-button--primary"
+                : "px-button px-button--secondary"
+            }
             type="button"
           >
-            {batchCreatePending ? copy.batchCreationPending : copy.createBatch}
+            {allTerminal || batchAnalysisTerminal
+              ? copy.continueContributions
+              : copy.continueManually}
           </button>
-        )}
-        <button
-          aria-describedby={
-            busy
-              ? busyReasonId
-              : continueReason
-                ? "guided-analysis-continue-reason"
-                : undefined
-          }
-          disabled={busy || Boolean(continueReason)}
-          onClick={() => onAction({ type: "CONTINUE_TO_CONTRIBUTIONS" })}
-          className={
-            allTerminal || batchAnalysisTerminal
-              ? "px-button px-button--primary"
-              : "px-button px-button--secondary"
-          }
-          type="button"
-        >
-          {allTerminal || batchAnalysisTerminal
-            ? copy.continueContributions
-            : copy.continueManually}
-        </button>
-        {disabledReason(continueReason, "guided-analysis-continue-reason")}
-      </footer>
+          {disabledReason(continueReason, "guided-analysis-continue-reason")}
+        </footer>
+      )}
     </section>
   );
 }
@@ -2830,21 +2956,25 @@ function SharedContributionTools({
     <section className="p5-contributions__default px-panel px-panel--inset">
       <label htmlFor="guided-default-statement">
         {copy.defaultStatementLabel}
-        <textarea
-          className="px-field"
-          aria-describedby="guided-default-statement-help"
-          disabled={busy}
-          id="guided-default-statement"
-          onChange={(event) =>
-            onAction({
-              type: "SET_SHARED_STATEMENT",
-              statement: event.target.value,
-            })
-          }
-          rows={2}
-          value={text}
-        />
       </label>
+      <p className="px-meta" id="guided-default-statement-prompt">
+        {copy.statementPrompt}
+      </p>
+      <textarea
+        className="px-field"
+        aria-describedby="guided-default-statement-prompt guided-default-statement-help"
+        disabled={busy}
+        id="guided-default-statement"
+        placeholder={copy.statementPrompt}
+        onChange={(event) =>
+          onAction({
+            type: "SET_SHARED_STATEMENT",
+            statement: event.target.value,
+          })
+        }
+        rows={2}
+        value={text}
+      />
       <p id="guided-default-statement-help">{copy.defaultStatementHelp}</p>
       <button
         className="px-button px-button--secondary"
@@ -2940,11 +3070,74 @@ function ContributionsStep({
   const repositories = selectedRepositories(state);
   const openedFailure = useRef<string | undefined>(undefined);
   const firstRepository = repositories[0];
-  const initiallyOpen = useRef(
+  const [openSlugs, setOpenSlugs] = useState<ReadonlySet<string>>(() =>
     firstRepository?.confirmedContribution === null
-      ? firstRepository.metadata.slug
-      : undefined,
+      ? new Set([firstRepository.metadata.slug])
+      : new Set(),
   );
+  const projectDetailsRefs = useRef(new Map<string, HTMLDetailsElement>());
+  const continueButtonRef = useRef<HTMLButtonElement>(null);
+  const pendingConfirmSlug = useRef<string | null>(null);
+  const [confirmAttempt, setConfirmAttempt] = useState(0);
+
+  useEffect(() => {
+    const alertSlug = contributionFeedback?.alertSlug;
+    if (!alertSlug || contributionPendingSlug === alertSlug) {
+      openedFailure.current = undefined;
+      return;
+    }
+    if (openedFailure.current === alertSlug) return;
+    openedFailure.current = alertSlug;
+    const element = projectDetailsRefs.current.get(alertSlug);
+    if (element) element.open = true;
+    setOpenSlugs((current) =>
+      current.has(alertSlug) ? current : new Set(current).add(alertSlug),
+    );
+  }, [contributionFeedback?.alertSlug, contributionPendingSlug]);
+
+  useEffect(() => {
+    const confirmedSlug = pendingConfirmSlug.current;
+    if (!confirmedSlug) return;
+    pendingConfirmSlug.current = null;
+    const confirmedIndex = repositories.findIndex(
+      (repository) => repository.metadata.slug === confirmedSlug,
+    );
+    if (
+      confirmedIndex < 0 ||
+      repositories[confirmedIndex].confirmedContribution === null
+    ) {
+      return;
+    }
+    const nextUnconfirmed =
+      repositories
+        .slice(confirmedIndex + 1)
+        .find((repository) => repository.confirmedContribution === null) ??
+      repositories
+        .slice(0, confirmedIndex)
+        .find((repository) => repository.confirmedContribution === null);
+    setOpenSlugs((current) => {
+      const next = new Set(current);
+      next.delete(confirmedSlug);
+      if (nextUnconfirmed) next.add(nextUnconfirmed.metadata.slug);
+      return next;
+    });
+    const confirmedEl = projectDetailsRefs.current.get(confirmedSlug);
+    if (confirmedEl) confirmedEl.open = false;
+    if (nextUnconfirmed) {
+      const nextEl = projectDetailsRefs.current.get(
+        nextUnconfirmed.metadata.slug,
+      );
+      if (nextEl) {
+        nextEl.open = true;
+        const summary = nextEl.querySelector<HTMLElement>(":scope > summary");
+        summary?.focus();
+        summary?.scrollIntoView?.({ block: "nearest" });
+      }
+    } else {
+      continueButtonRef.current?.focus();
+      continueButtonRef.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [repositories, confirmAttempt]);
   const confirmationsComplete =
     repositories.length > 0 &&
     repositories.every(
@@ -3040,14 +3233,22 @@ function ContributionsStep({
           <details
             className="p5-contributions__project px-panel"
             key={slug}
-            open={slug === initiallyOpen.current}
+            open={openSlugs.has(slug)}
+            onToggle={(event) => {
+              const isOpen = event.currentTarget.open;
+              setOpenSlugs((current) => {
+                if (current.has(slug) === isOpen) return current;
+                const next = new Set(current);
+                if (isOpen) next.add(slug);
+                else next.delete(slug);
+                return next;
+              });
+            }}
             ref={(element) => {
-              if (!element) return;
-              if (announce && openedFailure.current !== slug) {
-                openedFailure.current = slug;
-                element.open = true;
-              } else if (!announce && openedFailure.current === slug) {
-                openedFailure.current = undefined;
+              if (element) {
+                projectDetailsRefs.current.set(slug, element);
+              } else {
+                projectDetailsRefs.current.delete(slug);
               }
             }}
           >
@@ -3091,6 +3292,10 @@ function ContributionsStep({
               key={repository.metadata.slug}
               modelReason={modelReason}
               onAction={onAction}
+              onConfirmClick={(confirmedSlug) => {
+                pendingConfirmSlug.current = confirmedSlug;
+                setConfirmAttempt((count) => count + 1);
+              }}
               onSuggestContribution={onSuggestContribution}
               repository={repository}
               translate={translate}
@@ -3108,6 +3313,7 @@ function ContributionsStep({
           disabled={Boolean(continueReason)}
           onClick={() => onAction({ type: "CONTINUE_TO_PROFILE" })}
           className={`px-button ${confirmationsComplete ? "ux-primary px-button--primary" : "px-button--secondary"}`}
+          ref={continueButtonRef}
           type="button"
         >
           {copy.profileHeading}
@@ -3124,6 +3330,7 @@ function ProfileStep({
   copy,
   busy,
   onAction,
+  onCreateDraft,
   translation,
   modelReason,
 }: {
@@ -3132,6 +3339,7 @@ function ProfileStep({
   copy: Copy;
   busy: boolean;
   onAction: GuidedOnboardingViewProps["onAction"];
+  onCreateDraft: GuidedOnboardingViewProps["onCreateDraft"];
   translation: ReturnType<typeof useProfileTranslation>;
   modelReason: string | null;
 }) {
@@ -3142,6 +3350,16 @@ function ProfileStep({
   const invalidGithubLogin =
     touched.has("guided-profile-github-login") && !profile.githubLogin.trim();
   const complete = profileIsComplete(profile, state.locales.supported);
+  const incompleteProjects = selectedRepositories(state)
+    .filter(
+      (repository) =>
+        !repository.confirmedContribution ||
+        !contributionIsComplete(
+          repository.confirmedContribution,
+          state.locales.supported,
+        ),
+    )
+    .map((repository) => repository.metadata.slug);
   const missing = [
     {
       id: "guided-profile-display-name",
@@ -3179,11 +3397,26 @@ function ProfileStep({
         : (modelReason ?? copy.nothingToTranslate);
   // The status line below already says "translating"; showing it twice is noise.
   const translateHint = translation.pending ? null : translateReason;
-  const confirmationReason = busy
+  const incompleteContributionsReason = incompleteProjects.length
+    ? copy.incompleteContributions(incompleteProjects)
+    : null;
+  const footerReason = busy
     ? copy.disabledBusy
     : !complete
       ? copy.profileRequired
       : null;
+  const confirmationDisabled = Boolean(
+    footerReason || incompleteContributionsReason,
+  );
+  const confirmationDescribedBy =
+    [
+      incompleteContributionsReason
+        ? "guided-profile-incomplete-contributions"
+        : null,
+      footerReason ? "guided-profile-confirm-reason" : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   function setProfile(next: GuidedProfile) {
     onAction({ type: "SET_PROFILE", profile: next });
@@ -3372,80 +3605,67 @@ function ProfileStep({
           copy={copy}
         />
       </div>
-      <footer className="p4-w2__confirm">
-        <button
-          aria-describedby={
-            confirmationReason ? "guided-profile-confirm-reason" : undefined
-          }
-          disabled={Boolean(confirmationReason)}
-          onClick={() => onAction({ type: "CONFIRM_PROFILE" })}
-          className="ux-primary px-button px-button--primary"
-          type="button"
-        >
-          {copy.confirmProfile}
-        </button>
-        {disabledReason(confirmationReason, "guided-profile-confirm-reason")}
-      </footer>
-    </section>
-  );
-}
-
-function ReviewStep({
-  state,
-  copy,
-  busy,
-  onCreateDraft,
-  onAction,
-  translation: { unreviewedCount, unreviewedFields },
-}: {
-  state: GuidedOnboardingState;
-  copy: Copy;
-  busy: boolean;
-  onCreateDraft: GuidedOnboardingViewProps["onCreateDraft"];
-  onAction: GuidedOnboardingViewProps["onAction"];
-  translation: Pick<
-    ReturnType<typeof useProfileTranslation>,
-    "unreviewedCount" | "unreviewedFields"
-  >;
-}) {
-  const repositories = selectedRepositories(state);
-  const confirmationReason = busy
-    ? copy.disabledBusy
-    : !profileIsComplete(state.profile, state.locales.supported)
-      ? copy.profileRequired
-      : repositories.some(
-            (repository) =>
-              !repository.confirmedContribution ||
-              !contributionIsComplete(
-                repository.confirmedContribution,
-                state.locales.supported,
-              ),
-          )
-        ? copy.disabledNeedsConfirmation
-        : null;
-  return (
-    <section
-      aria-labelledby="guided-review-heading"
-      className="guided-onboarding__step p4-w2 p4-w2--review px-panel px-panel--raised"
-    >
-      <h2 id="guided-review-heading">{copy.reviewHeading}</h2>
       <p className="px-meta" role="status" aria-live="polite">
-        {copy.unreviewedTranslations(unreviewedCount)}
+        {copy.unreviewedTranslations(translation.unreviewedCount)}
       </p>
-      {unreviewedFields.length > 0 && (
+      {translation.unreviewedFields.length > 0 && (
         <ul>
-          {unreviewedFields.map(({ field, tags }) => (
+          {translation.unreviewedFields.map(({ field, tags }) => (
             <li key={field}>
               {copy[`${field}Label`]} ({tags.map(endonym).join(", ")})
             </li>
           ))}
         </ul>
       )}
+      {incompleteContributionsReason && (
+        <div className="p4-w2__incomplete-contributions">
+          <p
+            className="guided-onboarding__disabled-reason"
+            id="guided-profile-incomplete-contributions"
+          >
+            {incompleteContributionsReason}
+          </p>
+          <button
+            className="px-button px-button--secondary"
+            disabled={busy}
+            onClick={() => onAction({ type: "GO_BACK" })}
+            type="button"
+          >
+            {copy.goBackToContributions}
+          </button>
+        </div>
+      )}
+      <footer className="p4-w2__confirm">
+        <button
+          aria-describedby={confirmationDescribedBy}
+          disabled={confirmationDisabled}
+          onClick={onCreateDraft}
+          className="ux-primary px-button px-button--primary"
+          type="button"
+        >
+          {copy.confirmProfile}
+        </button>
+        {disabledReason(footerReason, "guided-profile-confirm-reason")}
+      </footer>
+    </section>
+  );
+}
+
+function ConfirmedContentOverview({
+  state,
+  copy,
+}: {
+  state: GuidedOnboardingState;
+  copy: Copy;
+}) {
+  const repositories = selectedRepositories(state);
+  return (
+    <>
       <section
         className="p4-w2__review-profile"
-        aria-labelledby="guided-review-profile-heading"
+        aria-labelledby="guided-draft-profile-heading"
       >
-        <h3 id="guided-review-profile-heading">{copy.profileHeading}</h3>
+        <h3 id="guided-draft-profile-heading">{copy.profileHeading}</h3>
         <dl>
           <dt>{copy.displayNameLabel}</dt>
           <dd>{state.profile.displayName}</dd>
@@ -3521,29 +3741,7 @@ function ReviewStep({
           </li>
         ))}
       </ul>
-      <footer className="p4-w2__confirm">
-        <button
-          className="px-button px-button--secondary"
-          disabled={busy}
-          onClick={() => onAction({ type: "GO_BACK" })}
-          type="button"
-        >
-          {copy.back} · {copy.profileHeading}
-        </button>
-        <button
-          className="ux-primary px-button px-button--primary"
-          disabled={Boolean(confirmationReason)}
-          aria-describedby={
-            confirmationReason ? "guided-review-confirm-reason" : undefined
-          }
-          onClick={onCreateDraft}
-          type="button"
-        >
-          {copy.createDraft}
-        </button>
-        {disabledReason(confirmationReason, "guided-review-confirm-reason")}
-      </footer>
-    </section>
+    </>
   );
 }
 
@@ -3624,12 +3822,102 @@ function DraftStep({
           <p>
             {copyFor(
               locale,
-              "名片預覽尚未產生。可按下一步重新預覽。",
-              "The card preview is not available yet. Retry the preview in the next step.",
+              "名片預覽尚未產生。按「預覽與分享」就會重新產生。",
+              "The card preview is not available yet. Select Preview & share to create it again.",
             )}
           </p>
         )}
       </div>
+      <details className="p4-w2__info">
+        <summary>{copy.draftOverviewHeading}</summary>
+        <ConfirmedContentOverview state={state} copy={copy} />
+      </details>
+      <details className="p4-w2__info">
+        <summary>
+          {copyFor(
+            locale,
+            "進階：查看與備份設定檔",
+            "Advanced: view and back up settings",
+          )}
+        </summary>
+        <pre
+          className="p7-draft-yaml px-field"
+          role="region"
+          aria-label={copyFor(
+            locale,
+            "設定草稿（YAML）",
+            "Configuration draft (YAML)",
+          )}
+          tabIndex={0}
+        >
+          {draft}
+        </pre>
+        <div className="guided-onboarding__draft-actions">
+          <button
+            className="px-button px-button--secondary"
+            disabled={busy || copyStatus === "pending"}
+            onClick={async () => {
+              setCopyStatus("pending");
+              try {
+                await onCopyDraft();
+                setCopyStatus("done");
+              } catch {
+                setCopyStatus("failed");
+              }
+            }}
+            type="button"
+          >
+            {copyStatus === "done"
+              ? copyFor(locale, "已複製", "Copied")
+              : copy.copyDraft}
+          </button>
+          <button
+            className="px-button px-button--secondary"
+            disabled={busy}
+            onClick={onDownloadDraft}
+            type="button"
+          >
+            {copy.downloadDraft}
+          </button>
+        </div>
+        <button
+          className="px-button px-button--secondary"
+          disabled={busy}
+          onClick={() => onAction({ type: "SET_MODE", mode: "advanced" })}
+          type="button"
+        >
+          {copy.advancedMode}
+        </button>
+        <button
+          className="px-button px-button--secondary"
+          disabled={busy}
+          onClick={() => onAction({ type: "SET_MODE", mode: "guided" })}
+          type="button"
+        >
+          {copy.guidedMode}
+        </button>
+      </details>
+      {copyStatus === "done" && (
+        <p role="status">
+          {copyFor(
+            locale,
+            "設定草稿已複製到剪貼簿。",
+            "Configuration copied to clipboard.",
+          )}
+        </p>
+      )}
+      {copyStatus === "failed" && (
+        <p role="alert">
+          {copyFor(
+            locale,
+            "無法使用剪貼簿，請改用備份設定（YAML）。",
+            "Clipboard unavailable. Download the YAML instead.",
+          )}
+        </p>
+      )}
+      {state.rawYamlHasUnmappedChanges && (
+        <p role="alert">{copy.rawYamlWarning}</p>
+      )}
       <footer className="p4-w2__confirm p4-w2__draft-confirm">
         <button
           className="px-button px-button--primary"
@@ -3637,99 +3925,16 @@ function DraftStep({
           onClick={onOpenPublication}
           type="button"
         >
-          {copyFor(locale, "下一步：預覽與分享", "Next: preview and share")}
+          {copy.openPublication}
         </button>
-        <details className="p4-w2__info px-info">
-          <summary>
-            <span aria-hidden="true" className="p4-w2__actions-icon">
-              ⋯
-            </span>
-            <span className="p4-w2__actions-text">
-              {copyFor(
-                locale,
-                "進階：查看與備份設定檔",
-                "Advanced: view and back up settings",
-              )}
-            </span>
-          </summary>
-          <pre
-            className="p7-draft-yaml px-field"
-            role="region"
-            aria-label={copyFor(
-              locale,
-              "設定草稿（YAML）",
-              "Configuration draft (YAML)",
-            )}
-            tabIndex={0}
-          >
-            {draft}
-          </pre>
-          <div className="guided-onboarding__draft-actions">
-            <button
-              className="px-button px-button--secondary"
-              disabled={busy || copyStatus === "pending"}
-              onClick={async () => {
-                setCopyStatus("pending");
-                try {
-                  await onCopyDraft();
-                  setCopyStatus("done");
-                } catch {
-                  setCopyStatus("failed");
-                }
-              }}
-              type="button"
-            >
-              {copyStatus === "done"
-                ? copyFor(locale, "已複製", "Copied")
-                : copy.copyDraft}
-            </button>
-            <button
-              className="px-button px-button--secondary"
-              disabled={busy}
-              onClick={onDownloadDraft}
-              type="button"
-            >
-              {copy.downloadDraft}
-            </button>
-          </div>
-          <button
-            className="px-button px-button--secondary"
-            disabled={busy}
-            onClick={() => onAction({ type: "SET_MODE", mode: "advanced" })}
-            type="button"
-          >
-            {copy.advancedMode}
-          </button>
-          <button
-            className="px-button px-button--secondary"
-            disabled={busy}
-            onClick={() => onAction({ type: "SET_MODE", mode: "guided" })}
-            type="button"
-          >
-            {copy.guidedMode}
-          </button>
-        </details>
-        {copyStatus === "done" && (
-          <p role="status">
-            {copyFor(
-              locale,
-              "設定草稿已複製到剪貼簿。",
-              "Configuration copied to clipboard.",
-            )}
-          </p>
-        )}
-        {copyStatus === "failed" && (
-          <p role="alert">
-            {copyFor(
-              locale,
-              "無法使用剪貼簿，請改用備份設定（YAML）。",
-              "Clipboard unavailable. Download the YAML instead.",
-            )}
-          </p>
-        )}
-        {state.rawYamlHasUnmappedChanges && (
-          <p role="alert">{copy.rawYamlWarning}</p>
-        )}
+        <button
+          className="px-button px-button--secondary"
+          disabled={busy}
+          onClick={() => onAction({ type: "GO_BACK" })}
+          type="button"
+        >
+          {copy.editContent}
+        </button>
       </footer>
     </section>
   );
@@ -3754,7 +3959,7 @@ export function GuidedOnboardingView({
   analysisRunTimes,
   batchAnalysisTerminal,
   batchAnalysisActive,
-  batchCanCreate,
+  batchStatus,
   batchCreatePending,
   batchPreflight,
   batchActions,
@@ -3842,6 +4047,7 @@ export function GuidedOnboardingView({
         errorCode,
         state.step,
         selectedRepositories(state),
+        state.step === "profile",
       )
     : "";
   const navigationBatchActive =
@@ -3893,7 +4099,7 @@ export function GuidedOnboardingView({
               {copy.back}
             </button>
             <ConfirmButton
-              className="px-button px-button--danger"
+              className="px-button px-button--quiet"
               aria-describedby={
                 navigationBatchActive
                   ? "guided-navigation-batch-reason"
@@ -4017,10 +4223,10 @@ export function GuidedOnboardingView({
               busy={busy}
               batchAnalysisActive={batchAnalysisActive}
               batchAnalysisTerminal={batchAnalysisTerminal}
+              batchStatus={batchStatus}
               batchAnalysisView={batchAnalysisView}
               analysisCleanup={analysisCleanup}
               analysisRunTimes={analysisRunTimes}
-              batchCanCreate={batchCanCreate}
               batchCreatePending={batchCreatePending}
               batchPreflight={batchPreflight}
               batchActions={batchActions}
@@ -4059,19 +4265,10 @@ export function GuidedOnboardingView({
               busy={busy}
               copy={copy}
               onAction={onAction}
-              state={state}
-              translation={translation}
-              modelReason={translationModelReason}
-            />
-          )}
-          {state.step === "review" && (
-            <ReviewStep
-              busy={busy}
-              copy={copy}
-              onAction={onAction}
               onCreateDraft={onCreateDraft}
               state={state}
               translation={translation}
+              modelReason={translationModelReason}
             />
           )}
           {state.step === "draft" && (

@@ -52,9 +52,9 @@ const COPY = {
       "還原已接受，請等本機服務完成還原，再重新開啟管理頁並登入。訪客連線會保持關閉。",
     uncertain:
       "無法確認還原是否已接受。請重新開啟管理頁並確認本機狀態；確認前請勿再次送出還原。",
-    pinned: "已固定使用保留的網站資料。",
+    pinned: "已切回上一份網站資料。",
     stopped:
-      "本機訪客連線已停止。若要關閉 Funnel，請另外依 Tailscale 官方流程操作。",
+      "本機訪客連線已停止。若要關閉 Tailscale Funnel，請到「預覽與分享」的「即時聊天」按「關閉即時聊天」（或參考下方 Tailscale 官方說明）。",
   },
   en: {
     failure:
@@ -106,9 +106,9 @@ const COPY = {
       "Restoration was accepted. Wait for the local service to finish, then reopen the admin page and sign in. The visitor service stays off.",
     uncertain:
       "Restoration acceptance could not be confirmed. Reopen the admin page and check the local status. Do not submit restoration again until it is confirmed.",
-    pinned: "The retained website data is now pinned.",
+    pinned: "Switched back to the previous website data.",
     stopped:
-      "The local visitor service stopped. To turn off Funnel, separately follow Tailscale's official steps.",
+      "The local visitor service stopped. To turn off Tailscale Funnel, open Preview & share → Live chat and select Turn off live chat (or use the official Tailscale instructions below).",
   },
 };
 
