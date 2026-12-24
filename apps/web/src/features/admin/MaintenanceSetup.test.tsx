@@ -608,6 +608,25 @@ describe("MaintenanceSetup request boundary", () => {
     expect(app.render().notice).toContain("official Tailscale instructions");
   });
 
+  it("removes the pin without a body and reports what visitors will see", async () => {
+    let pinned: string | null = "current";
+    const request = vi.fn<Request>(async (_path, init) => {
+      if (init?.method === "DELETE") pinned = null;
+      return json({ ...STATUS, pinned_bundle_id: pinned });
+    });
+    const app = view(request);
+    await settle();
+    expect(app.render().status?.pinned_bundle_id).toBe("current");
+    app.render().onUnpin();
+    await settle();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1][0]).toBe("/api/admin/maintenance/pin");
+    expect(request.mock.calls[1][1]).toMatchObject({ method: "DELETE" });
+    expect(request.mock.calls[1][1]?.body).toBeUndefined();
+    expect(app.render().status?.pinned_bundle_id).toBeNull();
+    expect(app.render().notice).toContain("next NPC update");
+  });
+
   it("allows one operation at a time and ignores late completion after abort/unmount", async () => {
     let complete: ((response: Response) => void) | undefined;
     const request = vi.fn<Request>(

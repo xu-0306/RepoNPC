@@ -6,7 +6,6 @@ import hashlib
 import html
 import json
 import os
-import posixpath
 import re
 import stat
 import tempfile
@@ -144,8 +143,10 @@ def build_site_files(
             _rewrite_entry_html(files, snapshot, gateway_origin, index.locales.default)
             _add_public_documents(files, snapshot, faq, bundle_id)
             _add_bundle_assets(files, public_directory, public_manifest, snapshot)
-            _put_file(files, ".nojekyll", b"")
             _add_cited_owner_assertions(files, index)
+            if any("/" in path for path in files):
+                # Flat on purpose: GitHub's web upload can drop folders (ADR-133).
+                raise SiteExportError("SHARING_EXPORT_INVALID")
             _validate_public_links(files)
             _scan_public_secrets(files)
             expected_manifest = create_manifest(
@@ -271,8 +272,8 @@ def _visitor_dependencies(web_dist: Path) -> dict[str, bytes]:
         else:
             if not public_path.startswith("/") or public_path[1:] != relative:
                 raise SiteExportError("SHARING_EXPORT_INVALID")
-            output_path = public_path[1:]
-        if not safe_relative_path(output_path):
+            output_path = public_path[1:].removeprefix("assets/")
+        if not safe_relative_path(output_path) or output_path in result:
             raise SiteExportError("SHARING_EXPORT_INVALID")
         remaining = MAX_EXPORT_BYTES - sum(map(len, result.values()))
         if remaining <= 0:
@@ -325,7 +326,7 @@ def _rewrite_entry_html(
     except ValueError:
         raise SiteExportError("SHARING_EXPORT_INVALID") from None
     document = re.sub(r"(<html\s[^>]*)(>)", r'\1 data-static-export="true"\2', document, count=1)
-    document = document.replace('="/assets/', '="./assets/')
+    document = document.replace('="/assets/', '="./')
     csp = (
         "default-src 'none'; base-uri 'none'; connect-src 'self'"
         + (f" {gateway_origin}" if gateway_origin is not None else "")
@@ -342,10 +343,9 @@ def _rewrite_entry_html(
         raise SiteExportError("SHARING_EXPORT_INVALID")
     _put_file(files, "index.html", document.encode("utf-8"))
     for path, payload in tuple(files.items()):
-        if gateway_origin is None and path.endswith(".css"):
-            # Root asset URLs miss the exported font on project Pages paths.
-            assets = posixpath.relpath("assets", posixpath.dirname(path)).encode("ascii")
-            payload = re.sub(rb"url\(([\"']?)/assets/", rb"url(\g<1>" + assets + b"/", payload)
+        if path.endswith(".css"):
+            # The export is flat, so fonts sit next to the stylesheet.
+            payload = re.sub(rb"url\(([\"']?)/assets/", rb"url(\g<1>", payload)
             _put_file(files, path, payload)
         if not path.endswith(".html"):
             continue
@@ -395,7 +395,7 @@ def _static_background_path(snapshot: PublishedProfileSnapshot) -> str | None:
         return None
     extension = "webp" if snapshot.background_content.startswith(b"RIFF") else "png"
     digest = hashlib.sha256(snapshot.background_content).hexdigest()
-    return f"./scene/{digest}.{extension}"
+    return f"./scene-{digest}.{extension}"
 
 
 def _add_bundle_assets(
@@ -467,7 +467,7 @@ def _add_bundle_assets(
     if remaining <= 0 or len(snapshot.background_content) > remaining:
         raise SiteExportError("SHARING_EXPORT_TOO_LARGE")
     digest = hashlib.sha256(snapshot.background_content).hexdigest()
-    _put_file(files, f"scene/{digest}.{extension}", snapshot.background_content)
+    _put_file(files, f"scene-{digest}.{extension}", snapshot.background_content)
 
 
 def _add_cited_owner_assertions(files: dict[str, bytes], index: Any) -> None:
@@ -550,13 +550,13 @@ def _add_cited_owner_assertions(files: dict[str, bytes], index: Any) -> None:
                 ):
                     raise SiteExportError("SHARING_EXPORT_INVALID")
                 if origin == "local":
-                    citation["url"] = f"./owner-statements/{revision}/{evidence_id}.txt"
+                    citation["url"] = f"./{owner_statement_file(revision, evidence_id)}"
     if len(cited) > _MAX_OWNER_ASSERTIONS:
         raise SiteExportError("SHARING_EXPORT_TOO_LARGE")
     for evidence_id, evidence in sorted(cited.items()):
         if evidence.metadata.get("origin") != "local":
             continue
-        path = f"owner-statements/{evidence.commit_sha}/{evidence_id}.txt"
+        path = owner_statement_file(evidence.commit_sha, evidence_id)
         content = ("Owner-confirmed statement / 本人確認的陳述\n\n" + evidence.content).encode(
             "utf-8"
         )
@@ -580,7 +580,7 @@ def _validate_public_links(files: dict[str, bytes]) -> None:
                 url = citation.get("url") if isinstance(citation, dict) else None
                 if not isinstance(url, str):
                     raise SiteExportError("SHARING_EXPORT_INVALID")
-                if url.startswith("./owner-statements/"):
+                if url.startswith("./owner-statement-"):
                     path = url.removeprefix("./")
                     if path not in files:
                         raise SiteExportError("SHARING_EXPORT_INVALID")
@@ -604,6 +604,10 @@ def _scan_public_secrets(files: dict[str, bytes]) -> None:
     for content in files.values():
         if _PEM_SECRET.search(content) or _CREDENTIAL_CANARY.search(content):
             raise SiteExportError("SHARING_EXPORT_INVALID")
+
+
+def owner_statement_file(revision: str, evidence_id: str) -> str:
+    return f"owner-statement-{revision}-{evidence_id}.txt"
 
 
 def _put_file(files: dict[str, bytes], path: str, content: bytes) -> None:

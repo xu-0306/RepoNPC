@@ -49,6 +49,7 @@ describe("Stage E: website data ID local date formatting", () => {
           onRestore={vi.fn()}
           onCancelRestore={vi.fn()}
           onPinPrevious={vi.fn()}
+          onUnpin={vi.fn()}
           onStopGateway={vi.fn()}
         />,
       );
@@ -129,6 +130,7 @@ describe("Stage E: Maintenance and Share page agree on Tailscale Funnel", () => 
           onRestore={vi.fn()}
           onCancelRestore={vi.fn()}
           onPinPrevious={vi.fn()}
+          onUnpin={vi.fn()}
           onStopGateway={vi.fn()}
         />,
       );

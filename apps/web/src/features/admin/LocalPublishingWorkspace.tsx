@@ -126,8 +126,8 @@ function MissingDescriptionMessage({
     <p>
       {copyFor(
         locale,
-        "回答仍可使用，但查找程式碼可能較不精準。可自行決定是否再次發佈。",
-        "Answers still work, but finding the right code may be less precise. Publishing again is optional.",
+        "回答仍可使用，但查找程式碼可能較不精準。要不要補齊由你決定。",
+        "Answers still work, but finding the right code may be less precise. Filling them in is optional.",
       )}{" "}
       {minutes === null
         ? copyFor(
@@ -295,6 +295,12 @@ function publicationErrorMessage(
             locale,
           )`準備網站資料時中斷。請再按「${prepareButton}」。已完成的程式碼說明會保留。`
         : `Preparing the website data stopped. Select ${prepareButton} again. RepoNPC will reuse completed code descriptions.`;
+    case "EMBEDDING_ACTIVATION_FAILED":
+      return zh
+        ? adminTemplate(
+            locale,
+          )`新的網站資料沒有套用，訪客看到的內容不變。如果「維護」頁有「解除固定」，請先按它，再回來按「${prepareButton}」。已完成的程式碼說明會保留。`
+        : `The new website data was not applied; what visitors see is unchanged. If Maintenance shows Unpin, select it first, then come back and select ${prepareButton}. RepoNPC will reuse completed code descriptions.`;
     case "PORTFOLIO_PREPARE_FAILED":
       return copyFor(
         locale,
@@ -589,9 +595,7 @@ export function LocalPublishingWorkspace({
         entry.provider_message != null,
     );
   const prepareLabelFor = (targetLocale: LanguageTag) =>
-    doneWithMissing
-      ? publicationMessages[targetLocale].live.publishAgain
-      : prepareNpcLabel(targetLocale, Boolean(status?.index_ready));
+    prepareNpcLabel(targetLocale, Boolean(status?.index_ready));
   const prepareLabel = prepareLabelFor(locale);
   async function save(prepare: boolean) {
     const saved = await request<LocalDraftBody>("/api/admin/portfolio", {

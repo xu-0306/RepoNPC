@@ -1534,3 +1534,26 @@ ADR-114 supersedes the rule for native tool output. Any tool-call item now fails
 - **Contract changes:** UI and copy only. No backend, API, error code, database, or bundle change.
 - **Rejected:** keeping the intermediate review and draft-done hops; auto-saving the suggested Pages URL on mount; guessing derived-language order without `planLanguages`.
 - **Requirements:** FR-016, FR-022, FR-024, FR-025, FR-046, FR-055, NFR-009; AC-207 (amends AC-104, AC-185, AC-196, and AC-203).
+
+## ADR-132: Unpin website data from Maintenance and one name for the prepare button
+
+- **Status:** Accepted (owner-approved 2026-12-17). Technical Specification 0.5.43. Amends ADR-054 (maintenance actions) and ADR-131 item 2 (the missing-descriptions label).
+- **Context:** Returning to the previous website data pins it, and only the host command `bundle unpin` removed the pin. Until then every NPC update failed at the last step with an unknown-cause message. Separately, when some passages had no description, the prepare button changed to 「再發佈一次」 / "Publish again", which reads like an upload to GitHub.
+- **Decision:**
+  1. `DELETE /api/admin/maintenance/pin` clears the pin through the existing unpin primitive behind the same owner session, CSRF and origin checks as the other maintenance actions. It never changes the active bundle.
+  2. Maintenance shows 「解除固定」 / "Unpin" only while data is pinned, and says that visitors see new content after the next NPC update. No extra confirmation, because nothing visible changes.
+  3. When new website data is not applied (`EMBEDDING_ACTIVATION_FAILED`), Preview & share says visitors still see the old content and points to Unpin.
+  4. The prepare button is always 「儲存並準備 NPC」 or 「儲存並更新 NPC」. The text above it explains that updating again fills in the missing descriptions.
+- **Rejected:** unpinning automatically on the next update, which would silently undo the owner's choice; a separate label for filling in descriptions, because the same click also applies draft changes.
+- **Requirements:** FR-053, FR-025, NFR-009; AC-208 (amends AC-076 and AC-207).
+
+## ADR-133: Flat site export and a check that reads every file
+
+- **Status:** Accepted (owner-approved 2026-12-24). Technical Specification 0.5.44. Amends FR-047, ADR-081 and AC-068 (`.nojekyll` and the two-file check).
+- **Context:** The owner's first real upload through GitHub's web page put every file from `assets/` at the top level and left out `.nojekyll`, so the page loaded no script. The check read only the entry page and `export-manifest.json`, so it could not see the missing files.
+- **Decision:**
+  1. The site ZIP has no folders. Built visitor files drop the `assets/` prefix, the applied background is `scene-<sha256>.<ext>`, and an exported owner statement is `owner-statement-<commit>-<evidence id>.txt`. The export fails as `SHARING_EXPORT_INVALID` if any path holds `/`.
+  2. The ZIP has no `.nojekyll`. No exported name starts with `_` or `.`, so the default GitHub Pages build publishes the files unchanged.
+  3. 「核對 Pages 網站」 / "Check Pages site" also downloads every file in the manifest and compares its SHA-256. One missing or different file fails as `SHARING_VERIFICATION_FAILED`. The shared deadline is 30 seconds.
+- **Rejected:** keeping folders and only rewording the guide, because a novice cannot see which upload method drops them.
+- **Requirements:** FR-047, NFR-009; AC-209 (amends AC-068).

@@ -37,7 +37,7 @@ from reponpc.sharing.readme import MAX_README_BYTES, render_profile_readme
 
 _MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 _MAX_ENTRANCE_BYTES = 1024 * 1024
-_VERIFY_DEADLINE_SECONDS = 20
+_VERIFY_DEADLINE_SECONDS = 30
 
 
 class PagesSharingService:
@@ -146,6 +146,21 @@ class PagesSharingService:
                 expected=expected_manifest,
             ):
                 raise SiteExportError("SHARING_VERIFICATION_FAILED")
+            # The entry page alone can match while uploaded files are missing (ADR-133).
+            for entry in expected_manifest["files"]:
+                if entry["path"] == "index.html":
+                    continue
+                response = fetch_pages_resource(
+                    f"{target.origin}{target.base_path}{entry['path']}",
+                    pages_origin=target.origin,
+                    deadline=deadline,
+                    max_response_bytes=max(1, entry["size"]),
+                )
+                if (
+                    response.status != 200
+                    or hashlib.sha256(response.body).hexdigest() != entry["sha256"]
+                ):
+                    raise SiteExportError("SHARING_VERIFICATION_FAILED")
             if self.current_origins() != (gateway_origin, pages_origin):
                 raise SiteExportError("SHARING_CONFLICT")
         except SiteExportError:

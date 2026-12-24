@@ -198,7 +198,6 @@ it("keeps description message keys aligned in every registered language", () => 
       "generating",
       "noResponse",
       "providerQuote",
-      "publishAgain",
       "resume",
       "retry",
       "status",
@@ -890,6 +889,7 @@ const publicationErrors = [
     "已完成的程式碼說明會保留",
     "reuse completed code descriptions",
   ],
+  ["EMBEDDING_ACTIVATION_FAILED", "解除固定", "select it first"],
   ["SERVICE_NOT_READY", "維護", "Maintenance"],
   ["REQUEST_FAILED", "網路連線", "network connection"],
   ["untrusted-runtime-canary", "無法確認原因", "cause is unknown"],
@@ -1186,7 +1186,7 @@ it.each([false, true])(
     expect(html).toContain(
       "Answers still work, but finding the right code may be less precise.",
     );
-    expect(html).toContain("Publishing again is optional.");
+    expect(html).toContain("Filling them in is optional.");
     expect(html).toContain(
       measured ? "about 6 min." : "about as long as the first run.",
     );
@@ -1194,17 +1194,17 @@ it.each([false, true])(
 );
 
 it.each([
-  ["zh-TW", "有 12.5% 的段落沒有說明", "再發佈一次", "AI 服務商回應 418"],
-  ["zh-CN", "有 12.5% 的段落没有说明", "再发布一次", "AI 服务商回应 418"],
+  ["zh-TW", "有 12.5% 的段落沒有說明", "儲存並更新 NPC", "AI 服務商回應 418"],
+  ["zh-CN", "有 12.5% 的段落没有说明", "保存并更新 NPC", "AI 服务商回应 418"],
   [
     "en",
     "12.5% of code passages have no description",
-    "Publish again",
+    "Save and update NPC",
     "AI provider returned 418",
   ],
-  ["es", "12,5", "Volver a publicar", "El proveedor de IA respondió con 418"],
+  ["es", "12,5", "Save and update NPC", "El proveedor de IA respondió con 418"],
 ] as const)(
-  "shows the missing percentage and reuses the publish action in %s",
+  "shows the missing percentage and keeps the one update button in %s",
   (locale, percent, label, statusCopy) => {
     const ownerText =
       "Provider said <script>no</script> https://support.example/status";

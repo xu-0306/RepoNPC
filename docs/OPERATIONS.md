@@ -537,7 +537,7 @@ The raster card renderer uses the bundled Noto Sans CJK TC font to keep Traditio
 
 The application activates only a verified local bundle. It stages candidates, validates checksums/schema/model compatibility and SQLite integrity, smoke-tests, and switches the active pointer atomically. It retains the active and previous valid bundle.
 
-Admin index status must show active/previous/pinned/candidate version and a safe failure reason. An owner can pin a locally retained compatible bundle by ID. Unpinning clears the pin so another verified local bundle can be activated.
+Admin index status must show active/previous/pinned/candidate version and a safe failure reason. An owner can pin a locally retained compatible bundle by ID. Unpinning, with **Unpin** in Maintenance or the command below, clears the pin so another verified local bundle can be activated.
 
 Required v1 CLI equivalents for recovery:
 
@@ -805,7 +805,7 @@ the stage. The preparation feed shows how long the current request has waited,
 the retry countdown, what the model is doing (with its reasoning summary when
 the provider sends one), the estimated time left and, on a pause, the provider's
 HTTP status and its own error text with secrets masked. Fix what the provider
-says, then publish again: the cache supplies the finished part. Bad responses
+says, then prepare the NPC again: the cache supplies the finished part. Bad responses
 retry only missing passages once; three completely failed batches stop the
 stage. Restarting the server clears the feed but keeps cached descriptions. Missing descriptions do not prevent
 publication. Cancellation or the overall reindex deadline still aborts the

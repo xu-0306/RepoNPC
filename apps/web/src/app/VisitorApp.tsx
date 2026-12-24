@@ -16,6 +16,7 @@ import {
 import { focusQuestionAfterPendingClears } from "./visitorFocus";
 import type { Citation, VisitorTurn } from "./VisitorConversation";
 import { VisitorPage } from "./VisitorPage";
+import { useOwnerTitle } from "./ownerTitle";
 import type { PublicFaq, PublicProfile } from "./publicTypes";
 import {
   readVisitorMode,
@@ -56,6 +57,7 @@ export function VisitorApp() {
     (isLanguageTag(documentLocale) ? documentLocale : "en");
   const [profileError, setProfileError] = useState(false);
   const [profileReload, setProfileReload] = useState(0);
+  useOwnerTitle(profile?.profile.display_name);
   const [faq, setFaq] = useState<PublicFaq | null>(null);
   const [characterState, setCharacterState] = useState<CharacterState>("idle");
   const [visitorMode, setCurrentVisitorMode] = useState<VisitorMode>(() =>

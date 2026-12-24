@@ -442,7 +442,7 @@ def test_export_copies_only_actually_cited_owner_assertions(tmp_path: Path) -> N
                         if citation["evidence_class"] != "OWNER_ASSERTION":
                             continue
                         evidence_id = citation["evidence_id"]
-                        path = f"owner-statements/{citation['commit_sha']}/{evidence_id}.txt"
+                        path = f"owner-statement-{citation['commit_sha']}-{evidence_id}.txt"
                         assert citation["url"] == "./" + path
                         evidence = index.evidence(citation["evidence_id"])
                         assert evidence is not None
@@ -451,7 +451,7 @@ def test_export_copies_only_actually_cited_owner_assertions(tmp_path: Path) -> N
                         )
                         cited_paths.add(path)
             assert cited_paths == {
-                name for name in archive.namelist() if name.startswith("owner-statements/")
+                name for name in archive.namelist() if name.startswith("owner-statement-")
             }
             assert source_path.read_bytes() == before
     finally:
@@ -502,7 +502,7 @@ def test_github_owner_citation_is_bound_to_real_readonly_index(tmp_path: Path, f
                 _add_cited_owner_assertions(files, reader)
         else:
             _add_cited_owner_assertions(files, reader)
-            assert not any(path.startswith("owner-statements/") for path in files)
+            assert not any(path.startswith("owner-statement-") for path in files)
             for content in files.values():
                 assert (
                     json.loads(content)["entries"][0]["citations"][0]["url"]

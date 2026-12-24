@@ -11,8 +11,8 @@ const EXPORT_FAILED: Message = [
 
 const MESSAGES: Record<string, Message> = {
   SHARING_VERIFICATION_FAILED: [
-    "Pages 網站上的內容與目前本機的網站不同，或讀不到入口頁與 export-manifest.json。請下載最新網站，把所有檔案上傳到 Pages，等 Pages 更新後再按「核對 Pages 網站」。",
-    "The content on the Pages site differs from the current local site, or the entry page and export-manifest.json cannot be read. Download the latest site, upload every file to Pages, wait for Pages to update, then select Check Pages site.",
+    "Pages 網站上的內容與目前本機的網站不同，或有檔案沒有上傳。請下載最新網站，把所有檔案上傳到 Pages，等 Pages 更新後再按「核對 Pages 網站」。",
+    "The content on the Pages site differs from the current local site, or some files were not uploaded. Download the latest site, upload every file to Pages, wait for Pages to update, then select Check Pages site.",
   ],
   SHARING_VERIFICATION_UNAVAILABLE: [
     "連不上 Pages 網站，或核對逾時。請確認網址正確且網站已發布，稍後再按「核對 Pages 網站」。",

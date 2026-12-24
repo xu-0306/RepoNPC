@@ -349,7 +349,7 @@ describe("static visitor data verification", () => {
       enableStaticExport();
       const revision = "a".repeat(40);
       const evidenceId = "E_" + "b".repeat(24);
-      const path = `owner-statements/${revision}/${evidenceId}.txt`;
+      const path = `owner-statement-${revision}-${evidenceId}.txt`;
       const payload = JSON.parse(faqJson());
       payload.entries[0].citations = [
         {
@@ -532,8 +532,8 @@ describe("static visitor data verification", () => {
       },
     ];
     const exported = JSON.parse(JSON.stringify(payload));
-    exported.entries[0].citations[1].url = `./owner-statements/${localRevision}/${localEvidenceId}.txt`;
-    const statementPath = `owner-statements/${localRevision}/${localEvidenceId}.txt`;
+    exported.entries[0].citations[1].url = `./owner-statement-${localRevision}-${localEvidenceId}.txt`;
+    const statementPath = `owner-statement-${localRevision}-${localEvidenceId}.txt`;
     const manifest = await staticManifest({
       "faq-en.json": JSON.stringify(exported),
       [statementPath]: "Owner-confirmed statement",
@@ -937,7 +937,7 @@ describe("static visitor data verification", () => {
   it("maps live local owner citations to the exported copy, else the gateway", async () => {
     enableStaticExport();
     const sha = "a".repeat(40);
-    const copied = `owner-statements/${sha}/E_${"b".repeat(24)}.txt`;
+    const copied = `owner-statement-${sha}-E_${"b".repeat(24)}.txt`;
     const manifest = await staticManifest({ [copied]: "statement" });
     const send = vi.fn(async () => new Response(manifest));
     const gateway = await staticChatGateway(new AbortController().signal, send);
@@ -1022,7 +1022,7 @@ describe("gateway-free static visitor", () => {
       enableStaticExport(null);
       const revision = "c".repeat(40);
       const evidenceId = "E_" + "d".repeat(24);
-      const path = `owner-statements/${revision}/${evidenceId}.txt`;
+      const path = `owner-statement-${revision}-${evidenceId}.txt`;
       const payload = JSON.parse(faqJson());
       payload.entries[0].citations = [
         {

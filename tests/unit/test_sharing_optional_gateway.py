@@ -21,18 +21,18 @@ from reponpc.sharing.manifest import (
 from reponpc.sharing.pages import PagesSharingService
 from tests.security.test_a5_sharing_review import _visitor_build
 
-# Captured from 37f8766 before changing the manifest or HTML exporter.
+# Captured from 37f8766 before changing the manifest or HTML exporter; recaptured for
+# ADR-133 (flat export: no assets/ folder, no .nojekyll). visitor.js and scene-mode.js keep
+# their hashes; index.html only loses "assets/" from its two asset links.
 GOLDEN_V1_MANIFEST = (
     b'{"base_path":"/project/","bundle_id":"adr081-golden","character_revision":0,'
-    b'"content_sha256":"fd9f93c1886616cd51d85e33170e3ad263bde482d1eaf614effadd01fb915a0d",'
-    b'"files":[{"path":".nojekyll","sha256":'
-    b'"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","size":0},'
-    b'{"path":"assets/visitor.js","sha256":'
-    b'"e2a3460ed3aa9d6899892bacd0b7fdb04e63812232acb6a196c811331095da7c","size":28},'
-    b'{"path":"index.html","sha256":'
-    b'"0249bbfe807671ebe4ff8aaaf960a863bd8ac3071ca374524e452a9bc2e3ce08","size":663},'
+    b'"content_sha256":"fcccc0caee86d360d0506f2e4c3588d1a46e6e50f7c4bb0c87d5e83477393324",'
+    b'"files":[{"path":"index.html","sha256":'
+    b'"e4681354ad15bbc1169dad5605535d3ce01e70d82e65cc79bfbdd3085cda11f2","size":656},'
     b'{"path":"scene-mode.js","sha256":'
-    b'"9149322ae41ab42161615e3063997dc150141e5ecf691e1256d1e0ca624cd071","size":25}],'
+    b'"9149322ae41ab42161615e3063997dc150141e5ecf691e1256d1e0ca624cd071","size":25},'
+    b'{"path":"visitor.js","sha256":'
+    b'"e2a3460ed3aa9d6899892bacd0b7fdb04e63812232acb6a196c811331095da7c","size":28}],'
     b'"gateway_origin":"https://fixture.ts.net","pages_origin":"https://fixture.github.io",'
     b'"pages_url":"https://fixture.github.io/project/","schema_version":1}\n'
 )
@@ -143,22 +143,16 @@ def _snapshot():
     return SimpleNamespace(document=SimpleNamespace(character=SimpleNamespace(scene=scene)))
 
 
-@pytest.mark.parametrize(
-    ("path", "relative"), [("assets/visitor.css", "."), ("assets/nested/scene.css", "..")]
-)
 @pytest.mark.parametrize("quote", ["", '"', "'"])
 @pytest.mark.parametrize("gateway_origin", [None, "https://fixture.ts.net"])
-def test_gateway_free_css_assets_are_relative_on_project_pages(
-    tmp_path, path, relative, quote, gateway_origin
-):
+def test_css_font_urls_point_to_the_same_flat_folder(tmp_path, quote, gateway_origin):
+    # ADR-133: the export is flat, so fonts sit next to the stylesheet with or without a gateway.
     files = _visitor_dependencies(_visitor_build(tmp_path))
     original = f"@font-face{{src:url({quote}/assets/another-font.woff2{quote})}}".encode()
-    files[path] = original
+    files["visitor.css"] = original
     _rewrite_entry_html(files, _snapshot(), gateway_origin, "en")
-    assert files[path] == (
-        f"@font-face{{src:url({quote}{relative}/another-font.woff2{quote})}}".encode()
-        if gateway_origin is None
-        else original
+    assert files["visitor.css"] == (
+        f"@font-face{{src:url({quote}another-font.woff2{quote})}}".encode()
     )
 
 
@@ -166,7 +160,6 @@ def test_gateway_export_matches_pre_adr081_golden_bytes(tmp_path):
     files = _visitor_dependencies(_visitor_build(tmp_path))
     snapshot = _snapshot()
     _rewrite_entry_html(files, snapshot, "https://fixture.ts.net", "zh-TW")
-    files[".nojekyll"] = b""
     manifest = create_manifest(
         files=files,
         bundle_id="adr081-golden",
@@ -183,7 +176,7 @@ def test_gateway_export_matches_pre_adr081_golden_bytes(tmp_path):
         with zipfile.ZipFile(path) as archive:
             assert archive.read("export-manifest.json") == GOLDEN_V1_MANIFEST
         assert hashlib.sha256(path.read_bytes()).hexdigest() == (
-            "4eb07893da4a71f12976288fcb85bf0f4edabda98e38b2b72e0ac695fbce9346"
+            "5f0721be678f614f0ebe5fc46d868c7a7c2ab52b79a73f9e425508d637c43cff"
         )
     finally:
         path.unlink()

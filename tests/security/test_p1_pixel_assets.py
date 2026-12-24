@@ -30,6 +30,8 @@ from tests.security.test_visitor_gateway_review import _gateway
 from tests.unit.test_site_export import _write_build
 
 FONT_PATH = "assets/press-start-2p-fixture.woff2"
+# ADR-133: the exported site is flat, so the font leaves assets/.
+EXPORTED_FONT = FONT_PATH.removeprefix("assets/")
 FONT_BYTES = b"wOF2\x00P1 fake build font\x00"
 VISITOR_HTML = (
     b'<!doctype html><html lang="zh-TW" data-owner-mode="system" '
@@ -110,9 +112,9 @@ def test_export_hashes_the_font_and_binds_snapshot_policy_without_a_visitor_choi
     )
     try:
         with zipfile.ZipFile(artifact.path) as archive:
-            assert archive.read(FONT_PATH) == FONT_BYTES
+            assert archive.read(EXPORTED_FONT) == FONT_BYTES
             manifest = json.loads(archive.read("export-manifest.json"))
-            record = next(item for item in manifest["files"] if item["path"] == FONT_PATH)
+            record = next(item for item in manifest["files"] if item["path"] == EXPORTED_FONT)
             assert record["size"] == len(FONT_BYTES)
             assert record["sha256"] == hashlib.sha256(FONT_BYTES).hexdigest()
             scene_payload = json.loads(archive.read("profile-en.json"))["character"]["scene"]
@@ -123,7 +125,7 @@ def test_export_hashes_the_font_and_binds_snapshot_policy_without_a_visitor_choi
             assert "reponpc.visitor.scheme" not in document
             csp = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', document)
             assert csp is not None and html.unescape(csp[1]) == EXPORT_CSP
-            assert "assets/admin.js" not in archive.namelist()
+            assert not {"assets/admin.js", "admin.js"} & set(archive.namelist())
         assert chat.calls == calls
     finally:
         artifact.cleanup()
@@ -151,8 +153,8 @@ def test_export_root_policy_matches_a_nondefault_scheme_snapshot(choice: bool) -
 def test_shared_font_stays_in_the_visitor_closure_without_admin_code(tmp_path: Path) -> None:
     _font_build(tmp_path, shared_font=True)
     files = _visitor_dependencies(tmp_path)
-    assert files[FONT_PATH] == FONT_BYTES
-    assert "assets/admin.js" not in files
+    assert files[EXPORTED_FONT] == FONT_BYTES
+    assert not {"assets/admin.js", "admin.js"} & set(files)
 
 
 @pytest.mark.parametrize("field", ["file", "css", "assets"])

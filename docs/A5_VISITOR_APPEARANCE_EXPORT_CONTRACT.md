@@ -396,7 +396,7 @@ after the first read belong to the next export; they cannot mix the two locales
 or invalidate the captured snapshot. Recheck bundle, appearance and sharing
 identities at completion or fail with conflict. Export only the dedicated visitor build dependency closure,
 public JSON, canonical character/cards/applied image, actually cited public
-owner assertions, .nojekyll and public export-manifest.json. Do not copy the
+owner assertions and public export-manifest.json, all in one flat folder (0.5.44, ADR-133: no subfolders, no .nojekyll). Do not copy the
 full dist, admin chunks, index SQLite, config YAML, providers, runtime receipts,
 draft assets or the internal bundle manifest.
 

@@ -604,6 +604,7 @@ def test_inspect_wrong_password_and_tamper_safe(
         ("/backup", "POST", {"password": BACKUP_PASSWORD}),
         ("/restore", "POST", {"preview_id": "x" * 43, "confirmed": True}),
         ("/pin", "POST", {"bundle_id": "fixture-previous", "confirmed": True}),
+        ("/pin", "DELETE", None),
         ("/gateway/stop", "POST", {}),
     ],
 )
@@ -873,6 +874,9 @@ def test_pin_only_previous_and_gateway_stop_exposes_only_status(harness: Harness
             )
             return SimpleNamespace(active_bundle_id=bundle_id)
 
+        def unpin(self) -> None:
+            database.save_bundle_state(replace(database.bundle_state(), pinned_bundle_id=None))
+
     class Gateway:
         stopped = False
 
@@ -911,6 +915,14 @@ def test_pin_only_previous_and_gateway_stop_exposes_only_status(harness: Harness
     assert harness.host.current.state.reponpc.index_ready is True
     assert harness.host.current.state.reponpc.index_version == "fixture-previous"
     assert harness.host.current.state.reponpc.public_directory is None
+    refused = harness.client.delete(BASE + "/pin", headers={"Origin": ORIGIN})
+    assert refused.status_code == 403
+    assert database.bundle_state().pinned_bundle_id == "fixture-previous"
+    unpinned = harness.client.delete(BASE + "/pin", headers=harness.headers)
+    assert unpinned.status_code == 200
+    assert unpinned.json()["pinned_bundle_id"] is None
+    assert unpinned.json()["active_bundle_id"] == "fixture-previous"
+    assert_safe(unpinned, harness)
     stopped = harness.client.post(BASE + "/gateway/stop", headers=harness.headers, json={})
     assert stopped.status_code == 200 and gateway.stopped
     assert stopped.json()["externally_verified"] is False

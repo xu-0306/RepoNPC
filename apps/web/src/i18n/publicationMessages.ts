@@ -16,7 +16,6 @@ interface PublicationLiveMessages {
   eta: (time: string) => string;
   calculating: string;
   resume: string;
-  publishAgain: string;
 }
 
 const publicationLive = {
@@ -34,8 +33,7 @@ const publicationLive = {
       `${time} 後重試（第 ${attempt} 次，共 ${attempts} 次）`,
     eta: (time: string) => `預估剩餘時間：${time}`,
     calculating: "計算中",
-    resume: "請依上面的說明處理，再發佈一次會從中斷的地方接著做。",
-    publishAgain: "再發佈一次",
+    resume: "請依上面的說明處理，再準備一次 NPC 會從中斷的地方接著做。",
   },
   en: {
     waiting: "Waiting for the AI",
@@ -52,8 +50,7 @@ const publicationLive = {
     eta: (time: string) => `Estimated time remaining: ${time}`,
     calculating: "Calculating",
     resume:
-      "Follow the guidance above, then publish again to continue where it stopped.",
-    publishAgain: "Publish again",
+      "Follow the guidance above, then prepare the NPC again to continue where it stopped.",
   },
   es: {
     waiting: "Esperando respuesta de la IA",
@@ -70,8 +67,7 @@ const publicationLive = {
     eta: (time: string) => `Tiempo restante estimado: ${time}`,
     calculating: "Calculando",
     resume:
-      "Sigue las indicaciones anteriores y vuelve a publicar para continuar donde se interrumpió.",
-    publishAgain: "Volver a publicar",
+      "Sigue las indicaciones anteriores y vuelve a preparar el NPC para continuar donde se interrumpió.",
   },
 } satisfies Record<Exclude<LanguageTag, "zh-CN">, PublicationLiveMessages>;
 
@@ -119,7 +115,7 @@ export interface PublicationMessages {
 }
 
 const missingDescriptionZhTW = (count: number, percent: string) =>
-  `有 ${percent} 的段落沒有說明（${count} 段），再發佈一次會從中斷處接著做`;
+  `有 ${percent} 的段落沒有說明（${count} 段），再更新一次 NPC 會接著補上`;
 const activityHintZhTW =
   "每完成一批，下方的時間估計就會更新。你可以離開這頁再回來。";
 const elapsedZhTW = (seconds: number) =>
@@ -237,7 +233,7 @@ export const publicationMessages = {
     running: (done: number, total: number) =>
       `Preparing code descriptions ${done}/${total}`,
     missing: (count: number, percent: string) =>
-      `${percent} of code passages have no description (${count} passages). Publish again to continue where it stopped.`,
+      `${percent} of code passages have no description (${count} passages). Update the NPC again to fill them in.`,
     live: publicationLive.en,
     unavailable:
       "No code descriptions this time (no analysis model is available).",
@@ -300,7 +296,7 @@ export const publicationMessages = {
     running: (done: number, total: number) =>
       `Preparando descripciones del código ${done}/${total}`,
     missing: (count: number, percent: string) =>
-      `El ${percent} de los fragmentos de código no tiene descripción (${count} fragmentos). Vuelve a publicar para continuar donde se interrumpió.`,
+      `El ${percent} de los fragmentos de código no tiene descripción (${count} fragmentos). Vuelve a actualizar el NPC para completarlas.`,
     live: publicationLive.es,
     unavailable:
       "Esta vez no hay descripciones del código (no hay un modelo de análisis disponible).",

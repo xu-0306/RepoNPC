@@ -53,6 +53,7 @@ const COPY = {
     uncertain:
       "無法確認還原是否已接受。請重新開啟管理頁並確認本機狀態；確認前請勿再次送出還原。",
     pinned: "已切回上一份網站資料。",
+    unpinned: "已解除固定。下次更新 NPC 時，訪客就會看到新內容。",
     stopped:
       "本機訪客連線已停止。若要關閉 Tailscale Funnel，請到「預覽與分享」的「即時聊天」按「關閉即時聊天」（或參考下方 Tailscale 官方說明）。",
   },
@@ -107,6 +108,8 @@ const COPY = {
     uncertain:
       "Restoration acceptance could not be confirmed. Reopen the admin page and check the local status. Do not submit restoration again until it is confirmed.",
     pinned: "Switched back to the previous website data.",
+    unpinned:
+      "Unpinned. Visitors will see new content after the next NPC update.",
     stopped:
       "The local visitor service stopped. To turn off Tailscale Funnel, open Preview & share → Live chat and select Turn off live chat (or use the official Tailscale instructions below).",
   },
@@ -394,13 +397,14 @@ export function MaintenanceSetup({
 
   async function updateStatus(
     path: "/pin" | "/gateway/stop",
-    body: object,
+    body: object | null,
     message: string,
   ) {
     await run(async (controller, generation) => {
       const response = await sendRequest(`${ROOT}${path}`, {
-        method: "POST",
-        body: JSON.stringify(body),
+        ...(body
+          ? { method: "POST", body: JSON.stringify(body) }
+          : { method: "DELETE" }),
         signal: controller.signal,
       });
       const value = (await response.json()) as MaintenanceStatus;
@@ -432,6 +436,7 @@ export function MaintenanceSetup({
           copy.pinned,
         );
       }}
+      onUnpin={() => void updateStatus("/pin", null, copy.unpinned)}
       onStopGateway={() => void updateStatus("/gateway/stop", {}, copy.stopped)}
     />
   );

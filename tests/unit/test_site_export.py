@@ -62,7 +62,7 @@ def test_visitor_export_copies_only_its_vite_dependency_closure(tmp_path: Path) 
 
     files = _visitor_dependencies(tmp_path)
 
-    assert set(files) == {"index.html", "assets/visitor.js"}
+    assert set(files) == {"index.html", "visitor.js"}
     assert all(b"admin" not in content for content in files.values())
 
 
@@ -296,12 +296,12 @@ def test_export_preserves_verified_github_owner_citations_and_copies_local_ones(
 
     exported = json.loads(files["faq-en.json"])["entries"][0]["citations"]
     assert exported[0]["url"] == github.github_permalink
-    assert exported[1]["url"] == f"./owner-statements/{local.commit_sha}/{local.evidence_id}.txt"
+    assert exported[1]["url"] == f"./owner-statement-{local.commit_sha}-{local.evidence_id}.txt"
     assert exported[2] == repository_fact
-    assert files[f"owner-statements/{local.commit_sha}/{local.evidence_id}.txt"].startswith(
+    assert files[f"owner-statement-{local.commit_sha}-{local.evidence_id}.txt"].startswith(
         b"Owner-confirmed statement /"
     )
-    assert not any(path.startswith("owner-statements/b") for path in files)
+    assert not any(path.startswith("owner-statement-b") for path in files)
 
 
 @pytest.mark.parametrize(

@@ -72,18 +72,26 @@ def test_pages_routes_use_native_download_and_csrf_only_for_writes(tmp_path, mon
         with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
             manifest_bytes = archive.read("export-manifest.json")
             manifest = json.loads(manifest_bytes)
+            for name in archive.namelist():
+                resources[manifest["pages_url"] + name] = (archive.read(name), "application/json")
             resources[manifest["pages_url"]] = (archive.read("index.html"), "text/html")
-            resources[manifest["pages_url"] + "export-manifest.json"] = (
-                manifest_bytes,
-                "application/json",
-            )
             assert not any("admin" in name for name in archive.namelist())
+            # GitHub's web upload can drop folders and dot files, so the site is flat (ADR-133).
+            assert all("/" not in name for name in archive.namelist())
+            assert ".nojekyll" not in archive.namelist()
         assert set(exported.headers) >= {"cache-control", "x-content-type-options"}
         assert not any(key.lower().startswith("x-reponpc-") for key in exported.headers)
         after = client.get("/api/admin/sharing/state").json()
         assert after == before
         verified_without_csrf = client.post("/api/admin/sharing/verify")
         assert verified_without_csrf.status_code == 403
+        missing = manifest["pages_url"] + "character.png"
+        uploaded = resources.pop(missing)
+        resources[missing] = (b"not the uploaded file", "image/png")
+        incomplete = client.post("/api/admin/sharing/verify", headers=headers)
+        assert incomplete.status_code != 200
+        assert incomplete.json()["error"]["code"] == "SHARING_VERIFICATION_FAILED"
+        resources[missing] = uploaded
         verified = client.post("/api/admin/sharing/verify", headers=headers)
         assert verified.status_code == 200, verified.text
         assert verified.json()["verified"] is True

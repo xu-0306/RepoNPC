@@ -37,6 +37,7 @@ export interface MaintenancePanelProps {
   onRestore: (previewId: string) => void;
   onCancelRestore: () => void;
   onPinPrevious: (bundleId: string) => void;
+  onUnpin: () => void;
   onStopGateway: () => void;
 }
 
@@ -100,7 +101,10 @@ const COPY = {
       "還原完成後，請重新開啟管理頁並登入；本機安裝版可重新開啟 RepoNPC。",
     pin: "回到上一份網站資料",
     pinHelp:
-      "此操作會改用保留的前一份網站資料，並固定使用這一份；不會還原設定。固定後，更新 NPC 的新資料不會套用，要用指令 reponpc bundle unpin 才能解除。",
+      "此操作會改用保留的前一份網站資料，並固定使用這一份；不會還原設定。固定後，更新 NPC 的新資料不會套用，要先按「解除固定」。",
+    unpin: "解除固定",
+    unpinHelp:
+      "網站資料目前已固定，更新 NPC 的新資料不會套用。解除後，訪客看到的內容不會馬上改變；下次更新 NPC 才會換成新內容。",
     pinConsent: "我了解目前網站會改用上方保留的網站資料。",
     noPrevious: "目前沒有可切換的上一份網站資料。",
     stop: "停止訪客連線",
@@ -177,7 +181,10 @@ const COPY = {
       "After restoring, reopen the admin page and sign in. For a local installation, you can reopen RepoNPC.",
     pin: "Return to previous website data",
     pinHelp:
-      "This switches to the retained previous website data and keeps the site pinned to it. It does not restore settings. While pinned, NPC updates are not applied; only the command reponpc bundle unpin removes the pin.",
+      "This switches to the retained previous website data and keeps the site pinned to it. It does not restore settings. While pinned, NPC updates are not applied until you select Unpin.",
+    unpin: "Unpin",
+    unpinHelp:
+      "The website data is pinned, so NPC updates are not applied. Unpinning does not change what visitors see now; the next NPC update brings in new content.",
     pinConsent:
       "I understand that the website will use the retained data shown above.",
     noPrevious: "There is no retained previous website data to switch back to.",
@@ -231,6 +238,7 @@ function MaintenanceContent({
   onRestore,
   onCancelRestore,
   onPinPrevious,
+  onUnpin,
   onStopGateway,
 }: MaintenancePanelProps) {
   const copy = adminCopy(locale, COPY);
@@ -613,6 +621,21 @@ function MaintenanceContent({
           {copy.cancel}
         </button>
       </details>
+      {status?.pinned_bundle_id && (
+        <>
+          <h2>{copy.unpin}</h2>
+          <p id={`${id}-unpin-help`}>{copy.unpinHelp}</p>
+          <button
+            className="px-button px-button--secondary"
+            type="button"
+            disabled={pending}
+            aria-describedby={`${id}-unpin-help`}
+            onClick={onUnpin}
+          >
+            {copy.unpin}
+          </button>
+        </>
+      )}
       <h2>{copy.pin}</h2>
       <p id={`${id}-pin-help`}>
         {previous ? copy.pinHelp : status ? copy.noPrevious : copy.unknown}

@@ -84,6 +84,9 @@ def publish_fixture(client, headers, resources, base_path="project/"):
     assert export.status_code == 200, export.text
     with zipfile.ZipFile(io.BytesIO(export.content)) as archive:
         documents = {name: archive.read(name) for name in archive.namelist()}
+    # The check downloads every uploaded file (ADR-133).
+    for name, content in documents.items():
+        resources[pages_url + name] = (content, "application/octet-stream", 200)
     resources[pages_url] = (documents["index.html"], "text/html", 200)
     resources[pages_url + "export-manifest.json"] = (
         documents["export-manifest.json"],

@@ -39,6 +39,7 @@ function props(
     onRestore: vi.fn(),
     onCancelRestore: vi.fn(),
     onPinPrevious: vi.fn(),
+    onUnpin: vi.fn(),
     onStopGateway: vi.fn(),
     ...overrides,
   };
@@ -271,6 +272,22 @@ describe("MaintenancePanel", () => {
     expectDisabledButton(unavailable, "Return to previous website data");
     expectAssociatedReferences(unavailable);
   });
+
+  it.each([
+    ["en", "Unpin"],
+    ["zh-TW", "解除固定"],
+  ] as const)(
+    "offers unpinning in %s only while website data is pinned",
+    (locale, label) => {
+      expect(render({ locale })).not.toContain(`>${label}</button>`);
+      const status = { ...STATUS, pinned_bundle_id: "current-website-data" };
+      const pinned = render({ locale, status });
+      expect(pinned).toContain(`>${label}</button>`);
+      expect(pinned).not.toContain("reponpc bundle unpin");
+      expectAssociatedReferences(pinned);
+      expectDisabledButton(render({ locale, status, pending: true }), label);
+    },
+  );
 
   it("explains data-preserving updates and links separately to official Funnel steps", () => {
     const markup = render();

@@ -24,6 +24,7 @@ describe("P6 pixel UI markup", () => {
         onRestore={() => {}}
         onCancelRestore={() => {}}
         onPinPrevious={() => {}}
+        onUnpin={() => {}}
         onStopGateway={() => {}}
       />,
     );

@@ -117,7 +117,7 @@ function steps(locale: LanguageTag, site: Site): Step[] {
             )}
           </div>
           <div dir="ltr">
-            ✓ assets, index.html, .nojekyll, export-manifest.json …
+            ✓ index.html, export-manifest.json, character.png …
           </div>
           <div>
             {t(
@@ -125,13 +125,19 @@ function steps(locale: LanguageTag, site: Site): Step[] {
               "✗ Do not drag the outer folder itself",
             )}
           </div>
+          <div>
+            {t(
+              "所有檔案都在同一層，沒有子資料夾",
+              "All files sit in one folder, with no subfolders",
+            )}
+          </div>
           <span className="share-guide__go">Commit changes</span>
         </>
       ),
       links: [[`${repo}/upload`, t("開啟上傳頁", "Open the upload page")]],
       note: t(
-        "打不開時，到 repository 首頁按 uploading an existing file。",
-        "If it does not open, select uploading an existing file on the repository page.",
+        "看到 404 時，代表第 1 步的 repository 還沒建立，先回到第 1 步。已經建立還是打不開時，到 repository 首頁按 uploading an existing file。",
+        "If you see 404, the repository from step 1 does not exist yet. Go back to step 1. If it exists and still does not open, select uploading an existing file on the repository page.",
       ),
     },
     {

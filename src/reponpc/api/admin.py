@@ -890,6 +890,25 @@ def create_admin_router(
         except (*maintenance_errors, BundleActivationError) as exc:
             return maintenance_failure(request, exc)
 
+    @router.delete("/maintenance/pin")
+    async def unpin_bundle(
+        request: Request,
+        session_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+    ) -> Response:
+        boundary = protected(request, session_token, csrf_token or "")
+        if isinstance(boundary, JSONResponse):
+            return boundary
+        manager = getattr(request.app.state, "bundle_manager", None)
+        try:
+            if manager is None:
+                raise MaintenanceError("SERVICE_NOT_READY")
+            # Only the pin is cleared; the active bundle keeps serving.
+            await asyncio.to_thread(manager.unpin)
+            return JSONResponse(maintenance_status(request), headers={"Cache-Control": "no-store"})
+        except (*maintenance_errors, BundleActivationError) as exc:
+            return maintenance_failure(request, exc)
+
     @router.post("/maintenance/gateway/stop")
     async def maintenance_stop_gateway(
         request: Request,

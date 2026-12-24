@@ -389,8 +389,14 @@
 .p5-contribution__suggestion > header > h4 {
   flex: 1 1 200px;
 }
-.p5-contribution__suggestion > header > button {
+.p5-contribution__suggestion > header > h4 + button {
   margin-left: auto;
+}
+.p5-contribution__suggestion > header > .guided-onboarding__disabled-reason {
+  flex-basis: 100%;
+}
+.p5-contribution__suggestion > button {
+  justify-self: start;
 }
 .p4-w2 .p5-contribution__claims {
   border: 0;

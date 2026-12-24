@@ -53,6 +53,9 @@ def _download(client, headers, resources, pages_url):
     assert exported.headers["content-disposition"] == 'attachment; filename="reponpc-site.zip"'
     with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
         files = {name: archive.read(name) for name in archive.namelist()}
+    # The check downloads every uploaded file (ADR-133).
+    for name, content in files.items():
+        resources[pages_url + name] = (content, "application/octet-stream")
     resources[pages_url] = (files["index.html"], "text/html")
     resources[pages_url + "export-manifest.json"] = (
         files["export-manifest.json"],
@@ -109,7 +112,15 @@ def test_download_verify_and_readme_without_gateway(site, gateway_mode, pages_ur
     assert readme.headers["content-disposition"] == 'attachment; filename="README.md"'
     assert pages_url + card_path in readme.text
     assert f"](<{pages_url}>)" in readme.text
-    assert fetched == [pages_url, pages_url + "export-manifest.json", pages_url + card_path]
+    listed = [
+        pages_url + entry["path"] for entry in manifest["files"] if entry["path"] != "index.html"
+    ]
+    assert fetched == [
+        pages_url,
+        pages_url + "export-manifest.json",
+        *listed,
+        pages_url + card_path,
+    ]
 
 
 @pytest.mark.parametrize("gateway_origin", [None, "https://fixture.ts.net"])

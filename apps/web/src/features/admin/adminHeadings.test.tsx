@@ -108,6 +108,7 @@ it.each(["zh-TW", "en"] as const)(
         onRestore={vi.fn()}
         onCancelRestore={vi.fn()}
         onPinPrevious={vi.fn()}
+        onUnpin={vi.fn()}
         onStopGateway={vi.fn()}
       />,
       <LocalPublishingWorkspace

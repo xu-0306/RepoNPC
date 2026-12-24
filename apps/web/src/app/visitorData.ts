@@ -290,7 +290,7 @@ function staticFaqCitations(
         ).evidence_id;
         const path = route.startsWith("./")
           ? route.slice(2)
-          : `owner-statements/${citation.commit_sha}/${evidenceId}.txt`;
+          : `owner-statement-${citation.commit_sha}-${evidenceId}.txt`;
         if (manifest.files.some((file) => file.path === path))
           return { ...citation, url: `./${path}` };
         if (offline || route.startsWith("./")) unavailable = true;
@@ -580,7 +580,7 @@ function validCitationUrl(value: Record<string, unknown>): boolean {
     const path = githubCitationPath(value.path);
     if (path === null) return false;
     const localRoute = `/api/public/owner-statements/${value.commit_sha}/${value.evidence_id}`;
-    const localAsset = `./owner-statements/${value.commit_sha}/${value.evidence_id}.txt`;
+    const localAsset = `./owner-statement-${value.commit_sha}-${value.evidence_id}.txt`;
     if (value.url === localRoute || value.url === localAsset)
       return value.repository === "local/portfolio";
     if (
@@ -685,7 +685,7 @@ export async function staticChatGateway(
     origin: manifest.gateway_origin,
     citationUrl: (url) => {
       if (!url.startsWith(route)) return url;
-      const path = `owner-statements/${url.slice(route.length)}.txt`;
+      const path = `owner-statement-${url.slice(route.length).replace("/", "-")}.txt`;
       return manifest.files.some((file) => file.path === path)
         ? `./${path}`
         : `${manifest.gateway_origin}${url}`;

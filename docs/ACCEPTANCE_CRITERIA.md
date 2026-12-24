@@ -810,7 +810,7 @@ Version 0.2.5 extends AC-055/056/057/060 with ADR-032's connection-rebinding cor
 - **When** a visitor opens the page, asks free-form questions and clicks suggested questions,
 - **Then** while available, answers stream through the Funnel visitor gateway with the third-person NPC and a collapsible Sources row; visitor responses contain no host, hardware, provider, model or cost information.
 - **And** while the host is off, the page renders the profile, project cards and approved FAQ with a 「休息中」 / resting indicator and matches typed questions to approved FAQ entries in the browser without generating text.
-- **And** the export contains `.nojekyll` and a hashed manifest, passes the secret scan, contains no credential or host detail other than the gateway origin, and stays within GitHub Pages size limits.
+- **And** the export contains a hashed manifest and no folders (0.5.44, ADR-133: no `.nojekyll`), passes the secret scan, contains no credential or host detail other than the gateway origin, and stays within GitHub Pages size limits.
 - **And** (0.4.14, ADR-072) the page uses the pixel RPG chat layout of FR-047:
   - a top bar with the brand, the 「專案」 drawer with the profile and project cards, the language switch and, when enabled, the appearance controls;
   - at 1440 px, the scene stage with the NPC and the RPG dialogue box beside the conversation log; at 375 px, a compact scene strip above the log;
@@ -2461,3 +2461,27 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
   5. `VisitorQuestionsStep` ignores the top language menu, shows every site language under its own endonym heading with the 「看回答」 / "Read answer" disclosure, and 「產生所有語言的問答」 / "Generate answers for every language" runs written languages before derived languages (`planLanguages` order, derived only when its source is also enabled). Progress names language and position; partial failure preserves generated answers, names the language and remaining count, and resumes only missing items on retry; approved answers are never regenerated and unmount stops the queue. One button approves ticked answers across all languages at each entry's revision, reloading all groups and reporting accurately on halfway failure.
   6. In the Pages section, one button saves a changed URL (`PUT /api/admin/sharing/pages`) and downloads `reponpc-site.zip` (`/api/admin/sharing/export`) only after save succeeds (or downloads directly as 「下載網站 ZIP 檔」 / "Download website ZIP file" when already stored). Invalid URLs or failed saves download nothing; export errors show a message instead of a broken download; nothing saves on mount. Check Pages site stays disabled until URL is stored and an NPC exists, naming the new button. A visible overwrite warning naming `https://<account>.github.io/portfolio/` appears directly under the field only for account-root URLs.
 - **Verification:** `stageDFlow.test.tsx`, `GuidedOnboardingView.test.tsx`, `guidedOnboarding.test.ts`, `LocalPublishingWorkspace.actions.test.tsx`, `VisitorQuestionsStep.test.tsx`, `PagesSharePanel.test.tsx`, `PagesSharePanel.actions.test.tsx`, updated browser scripts, and real-browser screenshots at 1280×876 and 375×812.
+
+### AC-208 - Pinned website data can be released from Maintenance, and the prepare button keeps one name
+
+**Maps to:** FR-053, FR-025, NFR-009, ADR-132.
+
+- **Given** website data pinned by 「回到上一份網站資料」 / "Return to previous website data", or a finished preparation with missing code descriptions
+- **When** the owner opens Maintenance, or Preview & share
+- **Then**:
+  1. 「解除固定」 / "Unpin" appears only while data is pinned. One click clears the pin, keeps the same data serving, and the next NPC update applies. Requests without an owner session, CSRF token or allowed origin change nothing.
+  2. An update attempted while pinned reports that visitors still see the old content and names Unpin.
+  3. With missing descriptions the button reads 「儲存並更新 NPC」 / "Save and update NPC", and no page shows 「再發佈一次」 / "Publish again".
+- **Verification:** `test_maintenance_api.py`, `test_bundle_activation.py`, `MaintenancePanel.test.tsx`, `MaintenanceSetup.test.tsx`, `LocalPublishingWorkspace.actions.test.tsx`.
+
+### AC-209 - The site upload has no folders, and the check reads every file
+
+**Maps to:** FR-047, NFR-009, ADR-133.
+
+- **Given** a prepared NPC and a saved Pages URL
+- **When** the owner downloads the site ZIP and later selects 「核對 Pages 網站」 / "Check Pages site"
+- **Then**:
+  1. No ZIP entry holds `/`, and the ZIP has no `.nojekyll`.
+  2. The page, fonts, background and owner-statement links work from the flat files.
+  3. The check passes only when every manifest file is served with the same SHA-256. One missing or different file fails as `SHARING_VERIFICATION_FAILED`.
+- **Verification:** `test_a5_pages_api_review.py`, `test_site_export.py`, `visitorData.test.ts`.
