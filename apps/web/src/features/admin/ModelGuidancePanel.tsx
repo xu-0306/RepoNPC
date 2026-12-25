@@ -253,6 +253,7 @@ export function ModelGuidancePanel({
       <h2 id={`${id}-heading`}>{copy.heading}</h2>
       <p id={`${id}-check-reason`}>{copy.description}</p>
       <button
+        className="px-button px-button--secondary"
         type="button"
         disabled={pending}
         aria-describedby={`${id}-check-reason`}
@@ -378,14 +379,17 @@ export function ModelGuidancePanel({
                     </dl>
                   </details>
                   <p>{copy.next}</p>
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => onChoose(model)}
-                    aria-label={`${copy.choose} ${model.model_id} · ${model.quantization_id}`}
-                  >
-                    {copy.choose}
-                  </button>
+                  <div className="model-card__actions">
+                    <button
+                      className="px-button px-button--secondary"
+                      type="button"
+                      disabled={pending}
+                      onClick={() => onChoose(model)}
+                      aria-label={`${copy.choose} ${model.model_id} · ${model.quantization_id}`}
+                    >
+                      {copy.choose}
+                    </button>
+                  </div>
                 </li>
               );
             })}

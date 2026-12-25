@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { toSimplified } from "../../i18n/adminChrome";
 import {
   contributionBatchStopMessage,
   contributionFailureMessage,
@@ -306,14 +307,17 @@ describe("contribution project failure copy", () => {
     ).not.toContain("Environment chat");
   });
 
-  it("keeps the Spanish admin chrome fallback", () => {
+  it("converts Simplified Chinese admin chrome and falls back unknown tags to English", () => {
     const failure = {
       slug,
       code: "PROVIDER_TIMEOUT",
       stage: "role",
       failure_kind: "provider_timeout",
     };
-    expect(contributionFailureMessage("es", failure)).toBe(
+    expect(contributionFailureMessage("zh-CN", failure)).toBe(
+      toSimplified(contributionFailureMessage("zh-TW", failure)),
+    );
+    expect(contributionFailureMessage("es" as never, failure)).toBe(
       contributionFailureMessage("en", failure),
     );
   });

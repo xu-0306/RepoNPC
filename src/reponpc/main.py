@@ -93,6 +93,7 @@ from reponpc.config.environment import (
 )
 from reponpc.config.private_files import is_owner_only, restrict_owner_only
 from reponpc.i18n.catalog import translate
+from reponpc.i18n.languages import is_language_tag
 from reponpc.indexing.github import GitHubSourceResolver
 from reponpc.indexing.github_publish_cache import GitHubPublishCache
 from reponpc.indexing.passage_descriptions import PassageDescriptionGenerator
@@ -491,8 +492,13 @@ def create_app(
     @application.exception_handler(RequestValidationError)
     async def public_validation_error(request: Request, exc: RequestValidationError) -> Response:
         locale = "en"
-        if isinstance(exc.body, dict) and exc.body.get("locale") in {"zh-TW", "en"}:
-            locale = str(exc.body["locale"])
+        candidate = (
+            exc.body.get("locale")
+            if isinstance(exc.body, dict)
+            else request.query_params.get("locale")
+        )
+        if is_language_tag(candidate):
+            locale = str(candidate)
         fields: list[dict[str, str]] = []
         for error in exc.errors():
             location = error.get("loc", ())

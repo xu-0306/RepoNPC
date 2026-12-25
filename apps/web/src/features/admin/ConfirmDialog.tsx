@@ -86,6 +86,7 @@ export function ConfirmButton({
   onConfirm,
   children,
   disabled,
+  className = "px-button px-button--secondary",
   ...buttonProps
 }: ConfirmRequest &
   Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title" | "onClick"> & {
@@ -98,6 +99,7 @@ export function ConfirmButton({
     <>
       <button
         {...buttonProps}
+        className={className}
         type="button"
         disabled={disabled}
         onClick={() => {

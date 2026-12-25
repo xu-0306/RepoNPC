@@ -121,7 +121,7 @@ describe("sharing section numbers", () => {
     expect(sectionTitle("pages", "GitHub Pages")).toBe("2. GitHub Pages");
     expect(sectionRef("en", "pages")).toBe("section 2");
     expect(sectionRef("zh-TW", "profile")).toBe("第 3 段");
-    expect(sectionRef("es", "liveChat")).toBe("section 4");
+    expect(sectionRef("zh-CN", "liveChat")).toBe("第 4 段");
   });
 
   it.each(LOCALES)(
@@ -190,15 +190,15 @@ describe("live chat status line in the README section", () => {
       expect(off).toContain('data-testid="live-chat-status"');
       expect(off).toContain(
         zh
-          ? "即時聊天：未開啟。訪客會看到常見問答和「休息中」訊息。"
-          : "Live chat: off. Visitors see the FAQ and a resting message.",
+          ? "即時聊天未開啟。訪客可瀏覽專案，也可點選已核准的常見問題。"
+          : "Live chat is off. Visitors can browse projects and select any approved questions.",
       );
 
       const on = guideMarkup(locale, {
         liveChatOrigin: "https://host.example.ts.net",
       });
       expect(on).toContain(zh ? "即時聊天：已開啟。" : "Live chat: on.");
-      expect(on).not.toContain(zh ? "未開啟" : "Live chat: off");
+      expect(on).not.toContain(zh ? "未開啟" : "Live chat is off");
     },
   );
 });

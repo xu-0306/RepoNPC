@@ -52,6 +52,9 @@ describe("ShareGuidePage", () => {
       expect(markup).toContain("No profile README yet");
       expect(markup).toContain("Download README.md");
       expect(markup).toContain("check that your website opens");
+      expect(markup).toContain(
+        "<figcaption>Drawing (for reference): Create the website repository</figcaption>",
+      );
       expect(markup).not.toMatch(/ask a question|試問一個問題/i);
     },
   );

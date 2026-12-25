@@ -99,7 +99,7 @@ def test_localized_values_require_exact_site_keys(tag: str, field: str, mutation
     assert field.rsplit(".", 1)[-1] in str(error.value.issues)
 
 
-@pytest.mark.parametrize("mutation", ["empty", "duplicate", "unknown", "default"])
+@pytest.mark.parametrize("mutation", ["empty", "duplicate", "unknown", "retired", "default"])
 def test_invalid_site_sets_name_the_locale_field(mutation: str) -> None:
     data = site_data((TAGS[0],))
     if mutation == "empty":
@@ -108,6 +108,8 @@ def test_invalid_site_sets_name_the_locale_field(mutation: str) -> None:
         data["locales"]["supported"] *= 2
     elif mutation == "unknown":
         data["locales"]["supported"] = ["unknown"]
+    elif mutation == "retired":
+        data["locales"] = {"default": "es", "supported": ["es"]}
     else:
         data["locales"]["default"] = TAGS[-1]
     with pytest.raises(ConfigValidationError) as error:
@@ -181,12 +183,12 @@ def test_cards_readmes_and_scene_labels_for_every_registry_language(tag: str) ->
         document.locales[tag], pages_url="https://example.github.io/", locale=tag
     )
     assert f"card-light-{tag}.gif".encode() in readme
-    assert document.locales[tag].profile.headline.encode() in readme
+    assert document.locales[tag].profile.headline.encode() not in readme
     root = Path(__file__).parents[2] / "src" / "reponpc"
     readme_copy = json.loads((root / "sharing/readme_copy.json").read_text(encoding="utf-8"))
     card_copy = json.loads((root / "cards/copy.json").read_text(encoding="utf-8"))
     assert set(readme_copy) == set(card_copy) == set(TAGS)
-    assert ("## " + readme_copy[tag]["projects"]).encode() in readme
+    assert b"## " not in readme and readme.count(b"![") == 1
     assert readme_copy[tag]["chat"].encode() in readme
     for count in (0, 1, 7):
         template = card_copy[tag]["one" if count == 1 else "many"]

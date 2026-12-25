@@ -25,12 +25,3 @@ en:
   suggested_questions:
     - What does this project do?
   call_to_action: Ask my RepoNPC
-# DRAFT: Spanish defaults need review by a Spanish speaker.
-es:
-  headline: Configuración guiada
-  bio: Configuración temporal para el análisis
-  greeting: Hola
-  unconfirmed: Sin confirmar
-  suggested_questions:
-    - ¿Qué hace este proyecto?
-  call_to_action: Pregunta a mi RepoNPC

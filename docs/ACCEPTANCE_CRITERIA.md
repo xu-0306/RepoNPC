@@ -234,7 +234,7 @@ All of them remain not-run.
 
 ### AC-019 — Visitor journey works on desktop and mobile
 
-2026-11-10 F15–F18 regression (also AC-012/023/033/034): documentation-only statements about plans/designs are attributed to the document rather than presented as implemented. Offline checks verify source provenance labels and equivalent audience/safety instructions in every site language; actual prose quality still requires the real-model rerun. Visitor examples and helper text use everyday language in all existing chrome catalogs (Spanish retains the existing English chrome fallback). Chat text preserves paragraphs, line breaks, numbered and unordered lists as semantic DOM; raw HTML/scripts stay literal text, long URLs wrap, and source controls remain keyboard/screen-reader accessible. At 1440 and 390 px the home link has at least a 44 by 44 px target and the 390 px page has no horizontal overflow.
+2026-11-10 F15–F18 regression (also AC-012/023/033/034): documentation-only statements about plans/designs are attributed to the document rather than presented as implemented. Offline checks verify source provenance labels and equivalent audience/safety instructions in every site language; actual prose quality still requires the real-model rerun. Visitor examples and helper text use everyday language in all existing chrome catalogs (amended 2026-12-25: Spanish removed; supported languages are `zh-TW`, `zh-CN`, and `en`). Chat text preserves paragraphs, line breaks, numbered and unordered lists as semantic DOM; raw HTML/scripts stay literal text, long URLs wrap, and source controls remain keyboard/screen-reader accessible. At 1440 and 390 px the home link has at least a 44 by 44 px target and the 390 px page has no horizontal overflow.
 
 **Maps to:** FR-014, FR-022, FR-023, NFR-003, NFR-009
 
@@ -313,10 +313,14 @@ Archived (ADR-071). Full text: [legacy](../legacy/docs/ACCEPTANCE_SUPERSEDED.md#
 
 ### AC-028 — README snippet generation is copy-ready
 
+**2026-12-25 profile layout (ADR-059)** The downloaded profile README shows
+exactly one centered, linked NPC GIF with localized alternative text. No
+separate links, headings or project text appear. The card opens the verified
+Pages site, where the confirmed introduction and projects remain available.
+
 **0.4.11 / ADR-059 owner-approved extension:** The final sharing primary action
 downloads complete `README.md`, with an adjacent keyboard-accessible exact content
-preview. It includes only the confirmed applied public introduction, project
-links, NPC card and existing visitor entry from the verified Pages snapshot.
+preview. It includes only the linked NPC card from the verified Pages snapshot.
 The card URL uses the actual exported locale GIF below the verified root/project
 Pages path and passes a bounded exact-byte remote check, so only README needs
 uploading. Both languages explain that README belongs at the root of a public
@@ -453,7 +457,7 @@ requires confirmation of the replacement; failure retains the confirmed text.
 
 **ADR-085 audience check:** The step-4 public-text prompt addresses non-programming recruiters/HR, preserves widely known technology names within understandable everyday sentences, supplies one unrelated-domain good/bad example, and preserves equivalent Taiwan Traditional Chinese/plain English meaning. A second English domain example tests the prompt structure. Both description and technology-tag hints render with accessible field associations in zh-TW/en. These are offline prompt/UI checks, not a claim that a real model follows the style.
 
-**0.5.5 / ADR-085 regression:** Step 4 edits project description and tags alongside personal role/claims. Same-session server analysis overrides browser analysis for the same repository; otherwise bounded, sanitized and delimited browser analysis may supply only the separate description request. Injection into analysis cannot reach role/claim generation, and extra personal fields in the description response fail closed. Confirmed description/tags survive edit/resume/config hydration, reach the draft and the escaped README project paragraph; unconfirmed proposals do not. Omitted draft tags preserve prior configuration. No-analysis/manual workflows and the 500 KiB escaped README limit remain intact. Failed-project retries preserve siblings; concurrency and context failures use plain bilingual copy. A successful model probe remains selectable without reload; its existing single 60-second attempt is unchanged.
+**0.5.5 / ADR-085 regression:** Step 4 edits project description and tags alongside personal role/claims. Same-session server analysis overrides browser analysis for the same repository; otherwise bounded, sanitized and delimited browser analysis may supply only the separate description request. Injection into analysis cannot reach role/claim generation, and extra personal fields in the description response fail closed. Confirmed description/tags survive edit/resume/config hydration, reach the draft and the Pages project cards; unconfirmed proposals do not. Omitted draft tags preserve prior configuration. No-analysis/manual workflows and the 500 KiB escaped README limit remain intact. Failed-project retries preserve siblings; concurrency and context failures use plain bilingual copy. A successful model probe remains selectable without reload; its existing single 60-second attempt is unchanged.
 
 **2026-10-07 owner-approved analysis presentation (implemented 2026-10-14):** Each analyzed repository shows its slug, available primary language and pinned commit short SHA. The `Highlights` section renders one flat row per localized inference with a short title, an optional first-source GitHub chip plus count, and a keyboard-operable expand button for the localized statement and matched source permalinks. An info popover says the summary is for reference and is never public or added to the portfolio automatically. Excerpts, technical IDs and separate uncited-fact blocks are not rendered; a highlight whose cited evidence is partly absent states that in its expanded content. The final actions put `Next: describe my contribution` before `Analyze again`; reading, expanding or opening a source does not confirm an owner assertion or invoke generation. This is scoped UI evidence, not full release acceptance.
 
@@ -1084,22 +1088,24 @@ Version 0.2.5 extends AC-055/056/057/060 with ADR-032's connection-rebinding cor
 - **Then** a valid stored tag wins; otherwise the first browser tag with a registry match wins (`["fr","en-GB"]` gives `en`, `["zh-HK","en"]` gives `zh-TW`); an empty list falls back to the single browser language and then to `zh-TW`; an invalid stored value is ignored; a storage failure never stops rendering; a manual switch persists across a reload; `<html lang>` follows the locale; nothing is sent to a server or placed in a cookie.
 - **Verification:** table-driven web tests over every registry entry, storage-failure tests, a visitor bundle guard run, and browser checks that now set the browser language explicitly.
 
+**2026-12-25 Spanish (`es`) removal amendment (FR-055; AC-087–AC-094, AC-019, AC-117, AC-181, AC-182, AC-184, AC-187, AC-194, AC-199):** By owner decision on 2026-12-25, Spanish (`es`) is removed due to incomplete implementation, leaving `zh-TW`, `zh-CN`, and `en` across UI, sites, configs, APIs, FAQ, cards, exports, and security fixtures. No schema, endpoint, or error code changes; existing drafts, bundles, runtime rows, and deployed static exports are not destructively rewritten; stored `es` display preferences are ignored in favor of normal matching; and old `es` configs or bundles fail new validation or activation.
+
 ### AC-087 - The site language set is the owner's choice of one or more registry languages
 
-**Maps to:** FR-022, FR-055, NFR-011 (ADR-079)
+**Maps to:** FR-022, FR-055, NFR-011 (ADR-079; amended 2026-12-25)
 
-- **Given** configuration files with one to four registry languages in different orders, the existing `zh-TW` + `en` file, and invalid files (empty list, duplicate tag, a tag not in the registry, a default outside the set, a localized value with a missing or extra key),
+- **Given** configuration files with one to three registry languages (`zh-TW`, `zh-CN`, `en`) in different orders, the existing `zh-TW` + `en` file, and invalid files (empty list, duplicate tag, a tag not in the registry including removed `es`, a default outside the set, a localized value with a missing or extra key),
 - **When** configuration is loaded,
-- **Then** valid files load and keep their order, a single-language file loads, the existing file loads unchanged with `schema_version` 1, and every invalid file fails naming the offending field; every localized value has exactly the keys of the set.
-- **Verification:** configuration contract tests derived from the registry (every non-empty subset and a rotated order), the existing fixture unchanged, and `reponpc.example.yml` validated.
+- **Then** valid files load and keep their order, a single-language file loads, the existing file loads unchanged with `schema_version` 1, and every invalid file (including an old `es` configuration) fails naming the offending field using the existing validation error; every localized value has exactly the keys of the set.
+- **Verification:** configuration contract tests derived from the registry (every non-empty subset and a rotated order), negative tests confirming `es` is rejected, the existing fixture unchanged, and `reponpc.example.yml` validated.
 
 ### AC-088 - Registry growth and deterministic conversion
 
-**Maps to:** FR-054, FR-055, NFR-001, NFR-011 (ADR-079)
+**Maps to:** FR-054, FR-055, NFR-001, NFR-011 (ADR-079; amended 2026-12-25)
 
-- **Given** the registry with `zh-TW`, `zh-CN`, `en` and `es`, their `english_name`, `title_max`, `chrome` and `derive` fields, and the converter `reponpc.i18n.convert`,
+- **Given** the registry with `zh-TW`, `zh-CN`, and `en` (`es` removed 2026-12-25), their `english_name`, `title_max`, `chrome` and `derive` fields, and the converter `reponpc.i18n.convert`,
 - **When** Python and the web mirror load it and text is converted,
-- **Then** both sides hold equal entries including the new fields; loading fails naming the entry for a `derive` source outside the registry, a language deriving from itself, an unknown converter or an unknown `chrome`; every derive pair converts (`zh-TW` to `zh-CN` with `tw2sp`, `zh-CN` to `zh-TW` with `s2twp`), leaves ASCII, URLs with query and fragment, code spans, `@handle` and `owner/repo` unchanged, and a pair without a converter raises; `opencc` is imported only by `reponpc.i18n.convert`; the Windows build contains its dictionary data; serving and export never convert.
+- **Then** both sides hold equal entries (`zh-TW`, `zh-CN`, `en` only, with `es` absent) including the new fields; loading fails naming the entry for a `derive` source outside the registry, a language deriving from itself, an unknown converter or an unknown `chrome`; every derive pair converts (`zh-TW` to `zh-CN` with `tw2sp`, `zh-CN` to `zh-TW` with `s2twp`), leaves ASCII, URLs with query and fragment, code spans, `@handle` and `owner/repo` unchanged, and a pair without a converter raises; `opencc` is imported only by `reponpc.i18n.convert`; the Windows build contains its dictionary data; serving and export never convert.
 - **Verification:** registry, parity and converter tests with a fixed sample in both directions, an import guard, a packaging contract test, and a serving and export test that fails when a conversion call happens.
 
 ### AC-089 - Derived translation needs no model and stays an unconfirmed proposal
@@ -1113,48 +1119,48 @@ Version 0.2.5 extends AC-055/056/057/060 with ADR-032's connection-rebinding cor
 
 ### AC-090 - A language is served only with its chat trust data
 
-**Maps to:** FR-043, FR-044, FR-055, NFR-001 (ADR-079)
+**Maps to:** FR-043, FR-044, FR-055, NFR-001 (ADR-079; amended 2026-12-25)
 
-- **Given** every registry language,
+- **Given** every registry language (`zh-TW`, `zh-CN`, `en`),
 - **When** the application starts and answers are validated,
-- **Then** startup fails with a safe message naming the language when `person_reference.<tag>.yml` is missing, invalid or has no references, when a group of `inflation_terms.yml` has no list for the tag, or when the English fixed visitor messages are missing; a language without its own fixed visitor messages answers with the English ones; the person-reference check covers the visitor's language, English and every other site language; the `zh-CN` data equals the converter's output for the `zh-TW` data; the `es` data carries its draft-review notice until the owner records the review; AC-063 and AC-064 hold unchanged for `zh-CN` and `es`.
-- **Verification:** a contract test over every registry tag, mutation tests on a temporary policy directory, drift and idempotence tests for the generator, and validator tests per language including ordinary project wording that must not be reclassified.
+- **Then** startup fails with a safe message naming the language when `person_reference.<tag>.yml` is missing, invalid or has no references, when a group of `inflation_terms.yml` has no list for the tag, or when the English fixed visitor messages are missing; a language without its own fixed visitor messages answers with the English ones; the person-reference check covers the visitor's language, English and every other site language; the `zh-CN` data equals the converter's output for the `zh-TW` data; `es` trust data and security fixtures are removed (2026-12-25); AC-063 and AC-064 hold unchanged for `zh-CN`.
+- **Verification:** a contract test over every registry tag (`zh-TW`, `zh-CN`, `en`), mutation tests on a temporary policy directory, drift and idempotence tests for the generator, and validator tests per language including ordinary project wording that must not be reclassified.
 
 ### AC-091 - Bundles carry the site language set and old bundles keep working
 
-**Maps to:** FR-016, FR-055, NFR-003, NFR-011 (ADR-079)
+**Maps to:** FR-016, FR-055, NFR-003, NFR-011 (ADR-079; amended 2026-12-25)
 
-- **Given** builds for one, two and four languages and a version 1 bundle built before this change,
+- **Given** builds for one, two and three languages (`zh-TW`, `zh-CN`, `en`), a version 1 bundle built before this change, and an older bundle containing removed `es`,
 - **When** bundles are built, verified and activated,
-- **Then** `public/profile.json` is `schema_version` 2 with `locales` keyed by exactly the set and `index.sqlite` is `index_schema_version` 2 with `repository_summaries`, and the reader returns the right summary per language; card variants exist for every theme and language and a missing one fails verification; non-localized fields and repository count agree across languages; a version 1 bundle still verifies and activates unchanged and is never rewritten; a failed verification keeps the last known-good bundle; the manifest key set is unchanged.
-- **Verification:** build, verify and activate tests for one, two and four languages, a stored version 1 fixture, negative tests for a missing locale, an extra locale and a missing card, and a checksum test.
+- **Then** `public/profile.json` is `schema_version` 2 with `locales` keyed by exactly the set and `index.sqlite` is `index_schema_version` 2 with `repository_summaries`, and the reader returns the right summary per language; card variants exist for every theme and language and a missing one fails verification; non-localized fields and repository count agree across languages; a version 1 bundle still verifies and activates unchanged and is never rewritten; a bundle containing `es` fails verification and cannot be newly activated without destructively rewriting stored files; a failed verification keeps the last known-good bundle; the manifest key set is unchanged.
+- **Verification:** build, verify and activate tests for one, two and three languages, a stored version 1 fixture, negative tests for a missing locale, an extra or removed (`es`) locale and a missing card, and a checksum test.
 
 ### AC-092 - The runtime store and APIs follow the active set
 
-**Maps to:** FR-041, FR-042, FR-055, NFR-001 (ADR-079)
+**Maps to:** FR-041, FR-042, FR-055, NFR-001 (ADR-079; amended 2026-12-25)
 
-- **Given** a runtime database at migration 37 holding FAQ rows, and public and admin endpoints with a `locale` parameter,
+- **Given** a runtime database at migration 37 holding FAQ rows (and post-migration databases that may retain historical `es` rows), and public and admin endpoints with a `locale` parameter,
 - **When** migration 38 runs and requests are made,
-- **Then** rows, `UNIQUE(locale, question_key)` and order survive; a FAQ row for a registry language outside the active set is not served; a public `locale` outside the active bundle's set and an admin `locale` outside the draft's set return the existing validation error; an omitted locale uses the site default; the public profile response carries `available_locales` in site order with endonyms; the static export writes `profile-<tag>.json` and `faq-<tag>.json` for every language and `<html lang>` equals the default; fixed error text uses the chrome catalog of the language.
-- **Verification:** a migration test with prior rows, API tests across site sets, an export test for one and four languages, and a version 1 bundle served after the upgrade.
+- **Then** rows, `UNIQUE(locale, question_key)` and order survive without destructive rewriting of historical rows; a FAQ row for a language outside the active supported set (including historical `es` rows) is not served; a public `locale` outside the active bundle's set and an admin `locale` outside the draft's set (including `es`) return the existing validation error with no new schema, endpoint, or error code; an omitted locale uses the site default; the public profile response carries `available_locales` in site order with endonyms; the static export writes `profile-<tag>.json` and `faq-<tag>.json` for every active supported language and `<html lang>` equals the default; fixed error text uses the chrome catalog of the language.
+- **Verification:** a migration test with prior rows, API tests across site sets (including `locale=es` rejection and unserved historical `es` FAQ rows), an export test for one and three languages, and a version 1 bundle served after the upgrade.
 
 ### AC-093 - The owner authors the site languages
 
-**Maps to:** FR-028, FR-054, FR-055, NFR-009 (ADR-079)
+**Maps to:** FR-028, FR-054, FR-055, NFR-009 (ADR-079; amended 2026-12-25)
 
 - **Given** the admin project-selection and profile steps and the later steps in both admin locales, at desktop and phone widths (amended by ADR-129 / AC-205),
 - **When** the owner uses Site languages (the closed line naming the current languages, above the list in project selection and in the profile step), selects, orders, picks a default, adds or removes a language, fills and confirms,
-- **Then** there is one checkbox per registry language labelled by its endonym; at least one stays selected and the default is always selected; move up and move down change the column and review order; adding or removing a language while a contribution is confirmed asks through the existing confirm dialog (and removing a language that holds text keeps its destructive warning and drops that text only after yes, never two dialogs); the profile, contribution, claim editor, FAQ and review steps show exactly the set; model output is requested only for languages that cannot be derived; confirmation requires every value in every selected language; every control has a label and keyboard access.
+- **Then** there is one checkbox per registry language (`zh-TW`, `zh-CN`, `en`; `es` removed 2026-12-25) labelled by its endonym; at least one stays selected and the default is always selected; move up and move down change the column and review order; adding or removing a language while a contribution is confirmed asks through the existing confirm dialog (and removing a language that holds text keeps its destructive warning and drops that text only after yes, never two dialogs); the profile, contribution, claim editor, FAQ and review steps show exactly the set; model output is requested only for languages that cannot be derived; confirmation requires every value in every selected language; every control has a label and keyboard access.
 - **Verification:** component tests in both admin locales, a fake provider that records the requested languages, layout measurements at 1280 and 375 px, and keyboard tests.
 
 ### AC-094 - The visitor sees only the site's languages
 
-**Maps to:** FR-022, FR-054, FR-055, NFR-009, NFR-011 (ADR-079)
+**Maps to:** FR-022, FR-054, FR-055, NFR-009, NFR-011 (ADR-079; amended 2026-12-25)
 
-- **Given** visitor pages for sites with one, two and four languages, browser language lists, and storage that works, is empty, holds an invalid value or throws,
+- **Given** visitor pages for sites with one, two and three languages (`zh-TW`, `zh-CN`, `en`), browser language lists, and storage that works, is empty, holds an invalid or removed (`es`) value or throws,
 - **When** a page loads and the person switches language,
-- **Then** the toggle lists exactly `available_locales` by endonym and is hidden for one language; the initial language is the first browser language that matches the set, else the site default; a stored choice wins only while it is in the set; a language without a hand-written catalog uses the English chrome with `lang` set on its content; the chat request carries the selected language; `<html lang>` follows the selection.
-- **Verification:** table-driven web tests over site sets and browser lists, storage-failure tests, the visitor bundle guard, and browser checks with a four-language fixture.
+- **Then** the toggle lists exactly `available_locales` by endonym and is hidden for one language; the initial language is the first browser language that matches the set, else the site default; a stored choice wins only while it is in the set, and a previously stored `es` display preference is ignored in favor of normal matching; a language without a hand-written catalog uses the English chrome with `lang` set on its content; the chat request carries the selected language; `<html lang>` follows the selection.
+- **Verification:** table-driven web tests over site sets and browser lists, storage-failure and stale-`es`-preference tests, the visitor bundle guard, and browser checks with a three-language fixture.
 
 ### AC-095 - The owner reaches the README card with only a Pages URL
 
@@ -1333,7 +1339,7 @@ Version 0.2.5 extends AC-055/056/057/060 with ADR-032's connection-rebinding cor
 
 **AC-039 / AC-080 extension (ADR-085 revision, 2026-11-10):** Fake-model requests include the non-programming reader, the four ordered supported questions, everyday-first wording, one neutral paired bad/good example and field descriptions. Extra fields, missing titles, unknown evidence IDs, personal attribution and excess cards remain rejected; zero supported cards remains valid. Separately review real-model before/after cards from the four real-use projects for purpose, audience, parts and technologies, without converting unsupported uncertainty into factual claims. No lexical blacklist is an acceptance oracle.
 
-**AC-028 / AC-039 / AC-040 extension (ADR-088, 2026-11-10):** Fake providers return separately typed technology/purpose labels in every current site language, including derived Chinese behavior. Validate 12 total/six per kind, 1–64 characters including prefix, exact locales and duplicate/control/extra/unknown rejection. An invalid result yields the explicit existing schema failure without a retry or raw-topic fallback; a valid empty result remains empty. At most the existing two contribution/description requests occur, with personal-claim generation still isolated. Confirmed edited labels reach the escaped README; unconfirmed proposals cannot export. Manual lists accept 100 and reject 101. Raw topics independently match lexical search while retrieved/cited source content and embeddings remain original; changing only topics changes the bundle identity. Real-model readability is reported separately.
+**AC-028 / AC-039 / AC-040 extension (ADR-088, 2026-11-10):** Fake providers return separately typed technology/purpose labels in every current site language, including derived Chinese behavior. Validate 12 total/six per kind, 1–64 characters including prefix, exact locales and duplicate/control/extra/unknown rejection. An invalid result yields the explicit existing schema failure without a retry or raw-topic fallback; a valid empty result remains empty. At most the existing two contribution/description requests occur, with personal-claim generation still isolated. Confirmed labels reach Pages project cards. Unconfirmed proposals cannot export. Manual lists accept 100 and reject 101. Raw topics independently match lexical search while retrieved/cited source content and embeddings remain original; changing only topics changes the bundle identity. Real-model readability is reported separately.
 
 Release acceptance MUST report:
 
@@ -1572,7 +1578,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 - **Given** success, `temporary`, `no_content` and `scope_declined` results in every supported visitor locale,
 - **When** the result is delivered,
-- **Then** success uses `processingStatus.complete`, temporary uses `processingStatus.unanswered`, and no_content uses `processingStatus.notInPortfolio` with the ADR-095 copy. A scope decline uses `processingStatus.outsideScope` with the four locale texts in ADR-116. The four texts are pairwise different in each visitor locale. The visible label is the `role="status"` text for every process status. Only temporary no-match turns show ask-again, with existing admission/disabled rules and history exclusion preserved. Spanish uses English for the other result statuses. Generated zh-CN text and its snapshot match the converter.
+- **Then** success uses `processingStatus.complete`, temporary uses `processingStatus.unanswered`, and no_content uses `processingStatus.notInPortfolio` with the ADR-095 copy. A scope decline uses `processingStatus.outsideScope` in each supported visitor locale (`zh-TW`, `zh-CN`, `en`; Spanish removed 2026-12-25). The four status texts are pairwise different in each visitor locale. The visible label is the `role="status"` text for every process status. Only temporary no-match turns show ask-again, with existing admission/disabled rules and history exclusion preserved. Generated zh-CN text and its snapshot match the converter.
 - **Verification:** `VisitorApp.test.tsx`, `VisitorConversation.test.tsx`, `catalogs.test.ts`, the existing browser fixture and `pnpm run web:check`; browser/build restrictions are reported separately and never inferred successful.
 
 ### AC-118 - Chat prompt guidance for lists, first answers and owner-reference words
@@ -2198,7 +2204,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 - **Given** GitHub rate admission fails local preparation with a known retry time
 - **When** the owner reads the failed publication status
-- **Then** the status supplies the existing sanitized UTC `retry_at`, and the page shows an equivalent positive wait in zh-TW, zh-CN, en and es. For an unknown or elapsed time, the page shows the rate message without a wait.
+- **Then** the status supplies the existing sanitized UTC `retry_at`, and the page shows an equivalent positive wait in `zh-TW`, `zh-CN`, and `en` (`es` removed 2026-12-25). For an unknown or elapsed time, the page shows the rate message without a wait.
 
 ### AC-182 - The GitHub pause is explained and leaves 50 of 60 requests usable
 
@@ -2206,7 +2212,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 - **Given** the default anonymous GitHub limiter
 - **When** the observed core budget shows 11 requests remaining, then 10, and a request group of five is tested at 15 and 14 remaining
-- **Then** one request is admitted at 11 and paused until reset at 10, the group is admitted at 15 and paused at 14, and the pause carries the reset time. The local publish page, analysis preflight blocker and waiting plan, batch operation and repository errors, and the embedding-profile error each say in zh-TW, zh-CN, en and es (the analysis panel in its two chrome languages) why the work paused, that nothing is lost and finished progress and settings are kept, and that other settings can be edited meanwhile. With a positive retry time they also show the wait and a local clock time. Without one they say the allowance resets hourly and show no wait or clock time.
+- **Then** one request is admitted at 11 and paused until reset at 10, the group is admitted at 15 and paused at 14, and the pause carries the reset time. The local publish page, analysis preflight blocker and waiting plan, batch operation and repository errors, and the embedding-profile error each say in `zh-TW`, `zh-CN`, and `en` (`es` removed 2026-12-25) why the work paused, that nothing is lost and finished progress and settings are kept, and that other settings can be edited meanwhile. With a positive retry time they also show the wait and a local clock time. Without one they say the allowance resets hourly and show no wait or clock time.
 
 ### AC-183 - An unanalysed project says what to do next
 
@@ -2220,7 +2226,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 **Maps to:** FR-044/055, NFR-009, AC-117/175–178, ADR-066/079/111/116/119
 
-- **Given** a visitor question is declined by scope in zh-TW, zh-CN, en or es
+- **Given** a visitor question is declined by scope in `zh-TW`, `zh-CN`, or `en` (`es` removed 2026-12-25)
 - **When** the reply is produced
 - **Then** an `unrelated` decline says the site only answers questions about the owner's projects and invites one, and carries no project links even if the question names a project. An `implementation` decline keeps the code-detail wording and the active-index GitHub links. Both keep the same status, selected answer language and approved suggestions, and neither exposes the private scope.
 
@@ -2246,7 +2252,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 - **Given** an owner is checking, running or retrying analysis
 - **When** the page shows its heading, checks, stages, time used, limits, retry choices or a direct failure message
-- **Then** the text explains them in everyday language in zh-TW, zh-CN, en and es, without terms such as controlled batch, active execution time, safety ceiling, model attempts or embeddings. The underlying limits, stages and recovery actions are unchanged.
+- **Then** the text explains them in everyday language in `zh-TW`, `zh-CN`, and `en` (`es` removed 2026-12-25), without terms such as controlled batch, active execution time, safety ceiling, model attempts or embeddings. The underlying limits, stages and recovery actions are unchanged.
 
 ### AC-188 - One hung description request cannot stall a publish
 
@@ -2304,7 +2310,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 **Maps to:** FR-018/022/027, NFR-009, AC-141, ADR-104/120
 
-- **Given** the authenticated preparation page in zh-TW, zh-CN, en or es
+- **Given** the authenticated preparation page in `zh-TW`, `zh-CN`, or `en` (`es` removed 2026-12-25)
 - **When** a request waits, retries, times out, stops, or the publish ends with missing descriptions
 - **Then** the page shows a per-second waiting timer (not announced by screen readers), the retry countdown with "retry n of 3", the provider status and text or the no-status timeout sentence, the generic sentence that publishing again continues where it stopped, the missing percentage and count, and the existing publish action. The waiting timer and retry countdown use `m:ss`; elapsed time adds hours from 60 minutes (「已進行 1 小時 50 分 20 秒」 / "Elapsed 1 h 50 min 20 s"); the hint promises no duration and says the estimate updates as batches finish. Provider and model text render as escaped plain text, never as links or markup.
 
@@ -2335,6 +2341,10 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 - **Then** only those questions are offered, selecting one shows its answer and sources, and there is no text box, resting status or recheck action
 - **And when** the page language has none, the page shows the project cards from the first one, each with its GitHub link, with no chat title, suggestions or text box, and the README link for that language says to see the work.
 - **And** a page with a gateway origin behaves as before, including while the gateway is offline.
+- **And** without a gateway the NPC explains the available action and the header
+  says live chat is off. With approved answers, the question list starts at the
+  first choice and invites selection before the buttons. With projects alone,
+  the NPC names the GitHub link. An empty list gives no instruction to open a project.
 - **Verification:** `apps/web/src/app/VisitorApp.test.tsx`, `tests/security/test_profile_readme.py`, and a real-browser check of an export at desktop and phone widths.
 
 ### AC-198 - Cancel is seen while evidence is being packed
@@ -2352,7 +2362,7 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 - **Given** the analysis step with finished or failed result cards
 - **When** results are restored, reused from the cache, or produced by a batch or a single-project analysis
-- **Then** each card with a known time shows one of earlier, reused (original time) or this run, in the page language; a card being analyzed again shows no old line. The cleanup action lives inside the closed Details disclosure in every state (amended from outside collapsed details by ADR-130 / AC-206) and says it does not change result reuse. A cancelled item's card says only 「已取消」, "Cancelled" or "Cancelado", never a model failure.
+- **Then** each card with a known time shows one of earlier, reused (original time) or this run, in the page language; a card being analyzed again shows no old line. The cleanup action lives inside the closed Details disclosure in every state (amended from outside collapsed details by ADR-130 / AC-206) and says it does not change result reuse. A cancelled item's card says only 「已取消」 or "Cancelled" (plus the converted `zh-CN` equivalent; Spanish "Cancelado" removed 2026-12-25), never a model failure.
 - **Verification:** `apps/web/src/features/admin/analysisRunTimes.test.ts`, `GuidedOnboardingView.test.tsx`, `analysisQualityRequests.test.tsx`, `tests/unit/test_batch_runtime.py`, and a real-browser check of restored results at 1100 px and 375 px.
 
 ### AC-200 - A question that names no project can list every project

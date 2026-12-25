@@ -281,7 +281,7 @@ def test_diagnostic_event_vocabulary_is_exact_and_closed():
     assert len(AnswerDiagnostic) == 20
 
 
-@pytest.mark.parametrize("value", [None, "ja", "es", ["en"], "PRIVATE_LANGUAGE_CANARY"])
+@pytest.mark.parametrize("value", [None, "ja", "es", "zh-CN", ["en"], "PRIVATE_LANGUAGE_CANARY"])
 def test_invalid_or_missing_answer_language_falls_back_with_only_a_closed_event(value, log_stream):
     raw = envelope(segment(text="The code validates input."))
     if value is not None:

@@ -762,3 +762,88 @@ def test_local_draft_replaces_only_the_legacy_default_include(tmp_path, action):
     assert yaml.safe_load(updated.content)["repositories"][0]["include"] == ["**"]
     assert yaml.safe_load(updated.content)["repositories"][1]["include"] == custom
     assert store.read() == updated
+
+
+def test_legacy_es_draft_status_is_readable_and_prepare_rejects_without_building(tmp_path):
+    import hashlib
+    from types import SimpleNamespace
+
+    from tests.integration.test_admin_language_boundaries import _legacy_es_yaml
+
+    _database, providers, manager, registry, _, transition = _system(tmp_path)
+    provider = providers["a"]
+    embedding = registry.probe(registry.create(_profile(provider)).profile_id)
+    selection = SimpleNamespace(
+        view=lambda: SimpleNamespace(
+            eligible=True,
+            selection=SimpleNamespace(
+                generation=1,
+                embedding_profile_id=embedding.profile_id,
+                chat_profile_id="chat-1",
+            ),
+        )
+    )
+    data_dir = tmp_path / "data"
+    store = LocalPortfolioStore(data_dir)
+    legacy_yaml = _legacy_es_yaml(("en", "es"), "es")
+    legacy_revision = hashlib.sha256(legacy_yaml.encode("utf-8")).hexdigest()
+    draft_path = data_dir / "local-portfolio" / "draft.json"
+    draft_path.parent.mkdir(parents=True, exist_ok=True)
+    draft_path.write_text(
+        json.dumps(
+            {"content": legacy_yaml, "sprite_base64": None, "revision": legacy_revision},
+            ensure_ascii=False,
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    before = draft_path.read_bytes()
+
+    coordinator = EmbeddingReindexCoordinator(
+        registry=registry,
+        manager=manager,
+        builder=_candidate,
+        provider_transition=transition,
+    )
+    publication = LocalPublication(
+        store=store,
+        data_directory=data_dir,
+        coordinator=coordinator,
+        registry=registry,
+        manager=manager,
+        resolver=FixtureResolver(),
+        max_bundle_bytes=10 * 1024 * 1024,
+        transition_factory=lambda _chat_id: transition,
+        stop_remote=lambda: None,
+    )
+    app = local_admin_application(tmp_path / "app")
+    app.state.admin_operations = replace(
+        app.state.admin_operations,
+        local_portfolio=store,
+        local_publication=publication,
+        analysis_selection=selection,
+    )
+    try:
+        with TestClient(app, base_url=ORIGIN) as client:
+            csrf = _login(client)
+            headers = {"Origin": ORIGIN, "X-CSRF-Token": csrf}
+
+            status = client.get("/api/admin/portfolio/status", headers=headers)
+            assert status.status_code == 200
+            assert status.json()["draft_revision"] == legacy_revision
+
+            prepared = client.post(
+                "/api/admin/portfolio/prepare",
+                headers=headers,
+                json={
+                    "expected_revision": legacy_revision,
+                    "selection_generation": 1,
+                    "confirmed": True,
+                },
+            )
+            assert prepared.status_code == 422
+            assert prepared.json()["error"]["code"] == "CONFIG_INVALID"
+            assert manager.status().active_bundle_id is None
+            assert draft_path.read_bytes() == before
+    finally:
+        coordinator.shutdown()

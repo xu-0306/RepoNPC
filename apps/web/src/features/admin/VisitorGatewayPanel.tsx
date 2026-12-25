@@ -511,13 +511,13 @@ export function VisitorGatewayPanel({
           : cloudflare
             ? copyFor(
                 locale,
-                "不做這一段，訪客也能打開你的聊天頁，看到常見問答和「休息中」訊息。做了這一段，訪客可在你的電腦開機時得到即時回答。你選了 Cloudflare Tunnel：需要 Cloudflare 帳號和自己的網域，照下方步驟設定一次。",
-                "Skip this section and visitors can still open your chat page. They see the FAQ and a resting message. Set it up and visitors get live answers while this computer is on. You chose Cloudflare Tunnel: it needs a Cloudflare account and your own domain, and you set it up once by following the steps below.",
+                "略過這一步，訪客仍可瀏覽專案，也可點選已核准的常見問題。做了這一段，訪客可在你的電腦開機時得到即時回答。你選了 Cloudflare Tunnel：需要 Cloudflare 帳號和自己的網域，照下方步驟設定一次。",
+                "Even if you skip this step, visitors can browse projects and select any approved questions. Set it up and visitors get live answers while this computer is on. You chose Cloudflare Tunnel: it needs a Cloudflare account and your own domain, and you set it up once by following the steps below.",
               )
             : copyFor(
                 locale,
-                "不做這一段，訪客也能打開你的聊天頁，看到常見問答和「休息中」訊息。做了這一段，訪客可在你的電腦開機時得到即時回答。這一段需要 Tailscale，RepoNPC 會用一個按鈕幫你開啟。",
-                `Skip this section and visitors can still open your chat page. They see the FAQ and a resting message. Set it up and visitors get live answers while this computer is on. This section needs Tailscale, and RepoNPC turns it on with one button.`,
+                "略過這一步，訪客仍可瀏覽專案，也可點選已核准的常見問題。做了這一段，訪客可在你的電腦開機時得到即時回答。這一段需要 Tailscale，RepoNPC 會用一個按鈕幫你開啟。",
+                `Even if you skip this step, visitors can browse projects and select any approved questions. Set it up and visitors get live answers while this computer is on. This section needs Tailscale, and RepoNPC turns it on with one button.`,
               )}
       </p>
       {status && (

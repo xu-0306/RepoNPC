@@ -553,7 +553,7 @@ function MaintenanceContent({
         {restorePreview && (
           <div aria-labelledby={`${id}-preview-heading`}>
             <h2 id={`${id}-preview-heading`}>{copy.preview}</h2>
-            <dl>
+            <dl className="admin-maintenance__data">
               <dt>{copy.created}</dt>
               <dd>{date(restorePreview.created_at)}</dd>
               <dt>{copy.version}</dt>

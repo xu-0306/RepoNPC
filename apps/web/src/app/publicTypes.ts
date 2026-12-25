@@ -38,7 +38,8 @@ export interface PublicScene {
   schemes: Array<{
     id: string;
     version: number;
-    label: Record<ReturnType<typeof chromeLocale>, string>;
+    label: Record<ReturnType<typeof chromeLocale>, string> &
+      Partial<Record<LanguageTag, string>>;
     themes: { light: SceneTokens; dark: SceneTokens };
     npc_plate: { light: boolean; dark: boolean };
   }>;
@@ -103,6 +104,7 @@ export interface PublicFaq {
 
 export interface VisitorPageProps {
   locale: LanguageTag;
+  availableLocales?: PublicProfile["available_locales"];
   onLocaleChange: (locale: LanguageTag) => void;
   profile: PublicProfile | null;
   profileError: boolean;
@@ -124,6 +126,7 @@ export interface VisitorPageProps {
   onCancel?: () => void;
   suggestions: string[];
   canAskSuggestion: (question: string) => boolean;
+  isApprovedSuggestion?: (question: string) => boolean;
   onSelectSuggestion: (question: string) => void;
   profileErrorRef?: RefObject<HTMLParagraphElement | null>;
   chatStatusRef?: RefObject<HTMLParagraphElement | null>;

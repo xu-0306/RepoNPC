@@ -5,11 +5,11 @@
 }
 .local-publication__heading > .px-display {
   color: var(--px-accent);
-  font-size: 13px;
+  font-size: var(--px-text-meta);
   margin: 0 0 8px;
 }
 .local-publication__heading h1 {
-  font-size: clamp(24px, 2.4vw, 34px);
+  font-size: clamp(24px, 1.35rem + 0.6vw, 2.25rem);
   line-height: 1.4;
   margin: 0 0 12px;
 }
@@ -25,7 +25,7 @@
 .local-publication__heading nav a {
   align-items: center;
   display: inline-flex;
-  font-size: 14px;
+  font-size: var(--px-text-control);
   min-height: 44px;
 }
 .local-publication__heading nav a.px-chip {
@@ -73,7 +73,7 @@
     .coverage-faq
   )
   h2 {
-  font-size: max(20px, 1.125rem);
+  font-size: max(20px, 1.25rem);
 }
 :is(
     .publication-local,
@@ -119,11 +119,15 @@
 .local-publication .px-button.px-button {
   border-color: var(--px-line);
 }
-.local-publication .px-button.px-button:hover:not(:disabled) {
+.local-publication
+  .px-button.px-button:hover:not(:disabled):not([aria-disabled="true"]) {
   border-color: var(--px-line);
   color: var(--px-ink);
 }
-.local-publication .px-button--primary.px-button--primary:hover:not(:disabled) {
+.local-publication
+  .px-button--primary.px-button--primary:hover:not(:disabled):not(
+    [aria-disabled="true"]
+  ) {
   color: var(--px-accent-ink);
 }
 .publication-local__actions {
@@ -160,7 +164,7 @@
   cursor: pointer;
   display: flex;
   font-family: var(--px-font-body);
-  font-size: 16px;
+  font-size: max(16px, 1rem);
   gap: 8px;
   list-style: none;
   min-height: 44px;
@@ -212,7 +216,7 @@
   color: var(--px-accent-ink);
 }
 .publish-activity__now h2 {
-  font-size: 17px;
+  font-size: max(17px, 1.0625rem);
   margin: 8px 0 4px;
 }
 .publish-activity__now .publish-activity__current-step,
@@ -225,7 +229,7 @@
 }
 .publish-activity__count {
   display: block;
-  font-size: 21px;
+  font-size: max(21px, 1.3125rem);
   margin-block: 4px 8px;
 }
 .publish-activity__meter .px-progress {
@@ -242,7 +246,7 @@
   overflow-wrap: anywhere;
 }
 .publish-activity__sample.px-panel {
-  font-size: 14px;
+  font-size: var(--px-text-control);
   padding: 8px 10px;
 }
 .publish-activity__sample p + p {
@@ -266,7 +270,7 @@
   justify-content: space-between;
 }
 .publish-activity__history h2 {
-  font-size: 15px;
+  font-size: var(--px-text-body);
   margin: 0;
 }
 .publish-activity__earlier {
@@ -275,7 +279,7 @@
 .publish-activity__earlier > summary {
   color: var(--px-accent);
   cursor: pointer;
-  font-size: 14px;
+  font-size: var(--px-text-control);
   min-height: 36px;
   padding: 6px 0;
 }
@@ -298,7 +302,7 @@
 .publish-activity__row {
   align-items: baseline;
   display: grid;
-  font-size: 14px;
+  font-size: var(--px-text-control);
   gap: 2px 12px;
   grid-template-columns: 4.15rem minmax(0, 1fr) auto;
   padding: 5px 4px;
@@ -319,7 +323,7 @@
 }
 .publish-activity__sample-toggle {
   color: var(--px-accent);
-  font-size: 13px;
+  font-size: var(--px-text-meta);
   white-space: nowrap;
 }
 .publish-activity__sample-toggle::before {
@@ -348,7 +352,7 @@
   }
   .publish-activity__count {
     display: inline;
-    font-size: 15px;
+    font-size: var(--px-text-body);
     margin-inline-start: 4px;
   }
   .publish-activity__meter .px-progress {
@@ -356,7 +360,7 @@
   }
   .publish-activity__row {
     display: block;
-    font-size: 13px;
+    font-size: var(--px-text-meta);
     line-height: 1.6;
     padding-block: 4px;
   }
@@ -373,7 +377,7 @@
     padding-inline: 10px;
   }
   .publish-activity > summary {
-    font-size: 15px;
+    font-size: var(--px-text-body);
     gap: 6px;
   }
 }
@@ -464,10 +468,10 @@
 }
 .visitor-gateway .visitor-gateway__facts dt {
   color: var(--px-muted);
-  font-size: 13px;
+  font-size: var(--px-text-meta);
 }
 .visitor-gateway .visitor-gateway__facts dd {
-  font-size: 15px;
+  font-size: var(--px-text-body);
   margin-top: 8px;
 }
 .visitor-gateway .visitor-gateway__origins {
@@ -480,7 +484,7 @@
   padding: 0;
 }
 .visitor-gateway .visitor-gateway__origins legend {
-  font-size: 14px;
+  font-size: var(--px-text-control);
   padding-block: 12px;
 }
 .visitor-gateway .visitor-gateway__origins[disabled] {
@@ -542,7 +546,7 @@
   padding-top: 16px;
 }
 .scene-appearance__header h2 {
-  font-size: max(20px, 1.125rem);
+  font-size: max(20px, 1.25rem);
 }
 .scene-appearance__revision {
   font-size: max(13px, 0.8125rem);
@@ -695,7 +699,7 @@
   padding: 0;
 }
 .scene-preview .scene-preview__miniature-label {
-  font-size: 13px;
+  font-size: var(--px-text-meta);
 }
 .scene-preview .scene-preview__viewport {
   border: 2px solid var(--px-line);

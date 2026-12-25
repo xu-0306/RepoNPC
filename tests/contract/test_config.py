@@ -230,9 +230,14 @@ def test_invalid_url_and_zero_weights_are_rejected() -> None:
 
 
 def test_unsupported_locale_absolute_path_non_finite_weight_and_limit_are_rejected() -> None:
+    for unsupported in ("fr", "es"):
+        data = example_data()
+        data["locales"]["supported"].append(unsupported)
+        assert_invalid(data, "locales.supported.2")
+
     data = example_data()
-    data["locales"]["supported"].append("fr")
-    assert_invalid(data, "locales.supported.2")
+    data["locales"] = {"default": "es", "supported": ["es"]}
+    assert_invalid(data, "locales")
 
     data = example_data()
     data["repositories"][0]["include"] = ["/etc/passwd"]

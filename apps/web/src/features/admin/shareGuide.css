@@ -16,7 +16,7 @@
 
 .share-guide summary {
   cursor: pointer;
-  font-size: 18px;
+  font-size: max(18px, 1.125rem);
   font-weight: 700;
   min-height: 44px;
 }
@@ -52,18 +52,23 @@
   border: 1px solid #b9c0c8;
   border-radius: 6px;
   color: #1f2328;
-  font:
-    14px/2 system-ui,
-    sans-serif;
+  font-family: system-ui, sans-serif;
+  font-size: var(--px-text-control, 14px);
+  line-height: 2;
   margin: 12px 0 0;
   overflow-wrap: anywhere;
   padding: 12px;
 }
 
 .share-guide__picture figcaption {
+  border-bottom: 1px dashed #b9c0c8;
   color: #59636e;
-  font-size: 11px;
-  text-align: end;
+  font-size: max(13px, var(--px-text-meta, 13px));
+  font-weight: 600;
+  line-height: 1.5;
+  margin-bottom: 8px;
+  padding-bottom: 4px;
+  text-align: start;
 }
 
 .share-guide__box,

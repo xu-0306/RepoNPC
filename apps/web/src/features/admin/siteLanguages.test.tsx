@@ -327,7 +327,7 @@ it.each(ADMIN_CHROMES)(
 
     // Adding a language while a contribution is confirmed asks first; cancel keeps state.
     const snapshotBeforeAdd = structuredClone(view.input.state);
-    (view.checkbox("es").props.onChange as () => void)();
+    (view.checkbox("zh-CN").props.onChange as () => void)();
     const addDialog = view
       .render()
       .find((node) => node.type === ConfirmDialogView)!;
@@ -343,29 +343,33 @@ it.each(ADMIN_CHROMES)(
     expect(view.input.state).toEqual(snapshotBeforeAdd);
 
     // Confirming the add dialog applies the language and un-confirms contributions.
-    (view.checkbox("es").props.onChange as () => void)();
+    (view.checkbox("zh-CN").props.onChange as () => void)();
     const addDialogConfirm = view
       .render()
       .find((node) => node.type === ConfirmDialogView)!;
     (addDialogConfirm.props.onClose as (value: boolean) => void)(true);
     await Promise.resolve();
-    expect(view.input.state.locales.supported).toContain("es");
+    expect(view.input.state.locales.supported).toContain("zh-CN");
     expect(view.input.state.repositories[0].confirmedContribution).toBeNull();
 
     // Removing an empty language with a confirmed contribution asks one dialog.
-    const confirmedWithEmpty = siteState(["zh-TW", "en", "es"], "profile");
+    const confirmedWithEmpty = siteState(["zh-TW", "en", "zh-CN"], "profile");
     for (const field of ["headline", "bio", "greeting"] as const)
-      confirmedWithEmpty.profile[field].es = "";
-    confirmedWithEmpty.repositories[0].proposal!.role.es = "";
-    confirmedWithEmpty.repositories[0].proposal!.summary.es = "";
-    confirmedWithEmpty.repositories[0].proposal!.claims[0].statement.es = "";
-    confirmedWithEmpty.repositories[0].confirmedContribution!.role.es = "";
-    confirmedWithEmpty.repositories[0].confirmedContribution!.summary.es = "";
-    confirmedWithEmpty.repositories[0].confirmedContribution!.claims[0].statement.es =
+      confirmedWithEmpty.profile[field]["zh-CN"] = "";
+    confirmedWithEmpty.repositories[0].proposal!.role["zh-CN"] = "";
+    confirmedWithEmpty.repositories[0].proposal!.summary["zh-CN"] = "";
+    confirmedWithEmpty.repositories[0].proposal!.claims[0].statement["zh-CN"] =
       "";
+    confirmedWithEmpty.repositories[0].confirmedContribution!.role["zh-CN"] =
+      "";
+    confirmedWithEmpty.repositories[0].confirmedContribution!.summary["zh-CN"] =
+      "";
+    confirmedWithEmpty.repositories[0].confirmedContribution!.claims[0].statement[
+      "zh-CN"
+    ] = "";
     const emptyView = harness(locale, confirmedWithEmpty);
     const beforeEmptyRemove = structuredClone(emptyView.input.state);
-    (emptyView.checkbox("es").props.onChange as () => void)();
+    (emptyView.checkbox("zh-CN").props.onChange as () => void)();
     const removeEmptyDialog = emptyView
       .render()
       .find((node) => node.type === ConfirmDialogView)!;
@@ -375,13 +379,13 @@ it.each(ADMIN_CHROMES)(
     await Promise.resolve();
     expect(emptyView.input.state).toEqual(beforeEmptyRemove);
 
-    (emptyView.checkbox("es").props.onChange as () => void)();
+    (emptyView.checkbox("zh-CN").props.onChange as () => void)();
     const removeEmptyConfirm = emptyView
       .render()
       .find((node) => node.type === ConfirmDialogView)!;
     (removeEmptyConfirm.props.onClose as (value: boolean) => void)(true);
     await Promise.resolve();
-    expect(emptyView.input.state.locales.supported).not.toContain("es");
+    expect(emptyView.input.state.locales.supported).not.toContain("zh-CN");
     expect(
       emptyView.render().find((node) => node.type === ConfirmDialogView),
     ).toBeUndefined();

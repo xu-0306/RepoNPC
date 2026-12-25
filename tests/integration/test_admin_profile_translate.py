@@ -138,6 +138,8 @@ def test_profile_translate_http_validation_matrix_never_calls_provider(translati
     app, _, _, state = translation_app
     payloads = [
         *[{"items": items} for items in INVALID_ITEMS],
+        {"items": [_item(source_locale="es")]},
+        {"items": [_item(target_locale="es")]},
         {},
         {"items": None},
         {"items": {}},

@@ -316,14 +316,13 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).not.toContain("Retry all available projects");
   });
 
-  it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
+  it.each(["zh-TW", "zh-CN", "en"] as const)(
     "announces a pending cancellation and disables duplicate submission in %s",
     (locale) => {
       const [cancel, pending] = {
         "zh-TW": ["取消分析", "正在取消分析。"],
         "zh-CN": ["取消分析", "正在取消分析。"],
         en: ["Cancel analysis", "Cancelling analysis[.]"],
-        es: ["Cancel analysis", "Cancelling analysis[.]"],
       }[locale];
       const markup = renderToStaticMarkup(
         <BatchAnalysisPanel
@@ -409,7 +408,7 @@ describe("BatchAnalysisPanel", () => {
       "The checks before analysis didn’t finish. Run them again.",
     );
     expect(markup).toContain(
-      '<button type="button">Run the checks again</button>',
+      '<button class="px-button px-button--secondary" type="button">Run the checks again</button>',
     );
     expect(markup).not.toContain("UNSAFE_SERVER_DETAIL");
     expect(markup).toContain("request-safe-42");
@@ -727,8 +726,8 @@ describe("BatchAnalysisPanel", () => {
         expect(blocked).toContain("dave/project-four");
         expect(blocked).toContain(
           locale === "zh-TW"
-            ? '<button type="button">重新檢查</button>'
-            : '<button type="button">Run the checks again</button>',
+            ? '<button class="px-button px-button--secondary" type="button">重新檢查</button>'
+            : '<button class="px-button px-button--secondary" type="button">Run the checks again</button>',
         );
         expect(blocked).not.toContain(
           locale === "zh-TW" ? "請在約" : "Try again in about",
@@ -805,7 +804,7 @@ describe("BatchAnalysisPanel", () => {
     expect(markup).toContain("GitHub is temporarily unavailable.");
     expect(markup).not.toContain("repository selection changed");
     expect(markup).toContain(
-      '<button type="button">Run the checks again</button>',
+      '<button class="px-button px-button--secondary" type="button">Run the checks again</button>',
     );
   });
 
@@ -824,7 +823,7 @@ describe("BatchAnalysisPanel", () => {
     );
 
     expect(markup).toContain(
-      '<button type="button">Run the checks again</button>',
+      '<button class="px-button px-button--secondary" type="button">Run the checks again</button>',
     );
   });
 
@@ -869,7 +868,7 @@ describe("BatchAnalysisPanel", () => {
       ])
         expect(markup).not.toContain(`>${label}</button>`);
       expect(markup).toContain(
-        '<button type="button">Run the checks again</button>',
+        '<button class="px-button px-button--secondary" type="button">Run the checks again</button>',
       );
       expect(markup).not.toMatch(
         /<button[^>]*disabled[^>]*>Run the checks again/,
@@ -1040,7 +1039,6 @@ it.each([
   ["zh-TW", "已取消"],
   ["zh-CN", "已取消"],
   ["en", "Cancelled"],
-  ["es", "Cancelado"],
 ] as const)("says a project was cancelled in %s", (locale, text) => {
   expect(
     repositoryErrorMessage({ scope: "repository", code: "CANCELLED" }, locale),

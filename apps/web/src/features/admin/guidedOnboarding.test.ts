@@ -6,21 +6,54 @@ import { PROFILE_FIELDS } from "./profileTranslation";
 
 import {
   contributionSuggestionTargets,
+  draftContentDigest,
   formatRepositorySize,
   guidedErrorMessage,
   guidedOnboardingFromConfig,
   guidedOnboardingReducer,
+  hasDisabledRepositories,
+  hasRetiredDraftLanguage,
+  hasUnmappedYamlFeatures,
+  hasYamlComment,
   normalizeGithubAccount,
   initialGuidedOnboardingState,
   parseGuidedOnboarding,
   profileIsComplete,
   serializeGuidedOnboarding,
+  storedConfigMatchesGuidedState,
   withSharedRole,
   type ContributionProposal,
   type GuidedOnboardingState,
   type RepositoryAnalysis,
   type RepositoryMetadata,
 } from "./guidedOnboarding";
+
+it("keeps partial Spanish text even after a draft's language list changed", () => {
+  const progress = {
+    version: 1,
+    locales: { default: "en", supported: ["en"] },
+    profile: { bio: { en: "es" } },
+  };
+  expect(hasRetiredDraftLanguage(JSON.stringify(progress))).toBe(false);
+  expect(
+    hasRetiredDraftLanguage(
+      JSON.stringify({
+        ...progress,
+        profile: { bio: { en: "English", es: "Original" } },
+      }),
+    ),
+  ).toBe(true);
+  expect(
+    hasRetiredDraftLanguage(
+      JSON.stringify({
+        ...progress,
+        repositories: [
+          { confirmedContribution: { summary: { es: "Original" } } },
+        ],
+      }),
+    ),
+  ).toBe(true);
+});
 
 describe("repository size", () => {
   it.each([
@@ -572,7 +605,7 @@ describe("new profile starter text", () => {
     });
   });
 
-  it.each(["es", "zh-CN"] as const)(
+  it.each(["zh-CN"] as const)(
     "starts %s empty beside the English greeting",
     (tag) => {
       const { profile } = initialGuidedOnboardingState(false, tag);
@@ -1178,7 +1211,7 @@ describe("guidedOnboardingReducer", () => {
     const two = {
       ...base,
       repositories: [base.repositories[0], base.repositories[0]],
-      sharedRole: { "zh-TW": "  AI 協作開發者  ", en: "   ", es: "Autora" },
+      sharedRole: { "zh-TW": "  AI 協作開發者  ", en: "   ", "zh-CN": "作者" },
     };
     const model = {
       role: { "zh-TW": "軟體開發人員", en: "Developer" },
@@ -1301,6 +1334,72 @@ describe("guidedOnboardingReducer", () => {
     expect(() =>
       guidedOnboardingReducer(state, { type: "SET_MODE", mode: "guided" }),
     ).toThrow("ONBOARDING_RAW_YAML_UNMAPPED");
+  });
+
+  it("persists unmapped raw YAML status and synced draft digest across reload", () => {
+    const syncedYaml = "schema_version: 1\nlocales:\n  default: en\n";
+    const commentedYaml = `${syncedYaml}# custom owner comment\n`;
+    expect(draftContentDigest(syncedYaml)).not.toBe(
+      draftContentDigest(commentedYaml),
+    );
+
+    let state = guidedOnboardingReducer(selectedState(), {
+      type: "CONFIRM_SELECTION",
+    });
+    state = guidedOnboardingReducer(state, {
+      type: "CONTINUE_TO_CONTRIBUTIONS",
+    });
+    state = guidedOnboardingReducer(state, {
+      type: "SET_OWNER_STATEMENT",
+      slug: metadata.slug,
+      statement: "Maintained parser.",
+    });
+    state = guidedOnboardingReducer(state, {
+      type: "CONFIRM_CONTRIBUTION",
+      slug: metadata.slug,
+      contribution: proposal,
+    });
+    state = guidedOnboardingReducer(state, { type: "CONTINUE_TO_PROFILE" });
+    state = guidedOnboardingReducer(state, { type: "SET_PROFILE", profile });
+    state = guidedOnboardingReducer(state, {
+      type: "DRAFT_READY",
+      syncedDraftDigest: draftContentDigest(syncedYaml),
+    });
+
+    const resumedSynced = parseGuidedOnboarding(
+      serializeGuidedOnboarding(state),
+    );
+    expect(resumedSynced?.mode).toBe("guided");
+    expect(resumedSynced?.rawYamlHasUnmappedChanges).toBe(false);
+    expect(resumedSynced?.syncedDraftDigest).toBe(
+      draftContentDigest(syncedYaml),
+    );
+
+    const unmapped = guidedOnboardingReducer(resumedSynced!, {
+      type: "MARK_RAW_YAML_UNMAPPED",
+      value: true,
+    });
+    expect(unmapped.syncedDraftDigest).toBeUndefined();
+    const resumedUnmapped = parseGuidedOnboarding(
+      serializeGuidedOnboarding(unmapped),
+    );
+    expect(resumedUnmapped?.mode).toBe("advanced");
+    expect(resumedUnmapped?.rawYamlHasUnmappedChanges).toBe(true);
+    expect(resumedUnmapped?.syncedDraftDigest).toBeUndefined();
+    expect(() =>
+      guidedOnboardingReducer(resumedUnmapped!, {
+        type: "SET_MODE",
+        mode: "guided",
+      }),
+    ).toThrow("ONBOARDING_RAW_YAML_UNMAPPED");
+
+    // Legacy payloads without the new fields parse cleanly as before.
+    const legacy = JSON.parse(serializeGuidedOnboarding(state));
+    delete legacy.rawYamlHasUnmappedChanges;
+    delete legacy.syncedDraftDigest;
+    const resumedLegacy = parseGuidedOnboarding(JSON.stringify(legacy));
+    expect(resumedLegacy?.rawYamlHasUnmappedChanges).toBe(false);
+    expect(resumedLegacy?.syncedDraftDigest).toBeUndefined();
   });
 });
 
@@ -1622,3 +1721,155 @@ it.each(["manual", "model"] as const)(
     expect(edited.repositories[0].proposal?.role.en).toBe("Edited role");
   },
 );
+
+describe("YAML comment detection and stored config compatibility", () => {
+  it("detects real YAML comments while ignoring hash symbols inside quotes, block scalars, and scalars like C#", () => {
+    expect(hasYamlComment("schema_version: 1\n# Manual note\n")).toBe(true);
+    expect(hasYamlComment("schema_version: 1 # inline note\n")).toBe(true);
+    expect(hasYamlComment("bio:\n  en: I'm a developer\n# Keep this\n")).toBe(
+      true,
+    );
+    expect(hasYamlComment("headline: {en: 'I''m #1'}\n")).toBe(false);
+    expect(
+      hasYamlComment("bio:\n  en: |-\n    Intro\n# Real comment after block\n"),
+    ).toBe(true);
+
+    expect(hasYamlComment("bio:\n  en: 'C# and #1 developer'\n")).toBe(false);
+    expect(hasYamlComment('bio:\n  en: "C# and #1 developer"\n')).toBe(false);
+    expect(hasYamlComment("bio:\n  en: C# developer\n")).toBe(false);
+    expect(
+      hasYamlComment(
+        "bio:\n  en: |-\n    Intro line\n    # Markdown heading inside block scalar\n  zh-TW: 哈囉\n",
+      ),
+    ).toBe(false);
+    expect(
+      hasYamlComment("character:\n  scene:\n    accent: '#ff00aa'\n"),
+    ).toBe(false);
+    expect(
+      hasYamlComment("links:\n  - url: https://example.com#section\n"),
+    ).toBe(false);
+  });
+
+  it("matches appearance updates and legacy include normalization, while rejecting comments, disabled repos, and diverged guided fields", () => {
+    const baseState: GuidedOnboardingState = {
+      ...selectedState(),
+      locales: { default: "en", supported: ["en"] },
+      selectionConfirmed: true,
+      step: "draft",
+      profileConfirmed: true,
+      profile: {
+        displayName: "Octo Cat",
+        githubLogin: "octocat",
+        aliasesText: "octo",
+        headline: { en: "Builder" } as LocalizedText,
+        bio: { en: "C# tools" } as LocalizedText,
+        greeting: { en: "Hi!" } as LocalizedText,
+      },
+      repositories: [
+        {
+          ...selectedState().repositories[0],
+          selected: true,
+          include: [
+            "*.md",
+            "*.markdown",
+            "docs/**",
+            "src/**",
+            "apps/**",
+            "pyproject.toml",
+            "package.json",
+            "Cargo.toml",
+          ],
+          exclude: [],
+          confirmedContribution: {
+            evidence_class: "OWNER_ASSERTION",
+            role: { en: "Maintainer" } as LocalizedText,
+            summary: { en: "Built the demo." } as LocalizedText,
+            claims: [],
+          },
+        },
+      ],
+    };
+    const parsedConfig = {
+      schema_version: 1,
+      locales: { default: "en", supported: ["en"] },
+      profile: {
+        display_name: "Octo Cat",
+        github_login: "octocat",
+        aliases: ["octo"],
+        headline: { en: "Builder" },
+        bio: { en: "C# tools" },
+        greeting: { en: "Hi!" },
+      },
+      repositories: [
+        {
+          slug: baseState.repositories[0].metadata.slug,
+          enabled: true,
+          ref: null,
+          include: ["**"],
+          exclude: [],
+          role: { en: "Maintainer" },
+          summary: { en: "Built the demo." },
+          tags: [],
+          claims: [],
+        },
+      ],
+      character: { scene: { theme: "night" } },
+    };
+    const cleanYaml =
+      "schema_version: 1\nlocales:\n  default: en\n  supported: [en]\ncharacter:\n  scene:\n    theme: night\n";
+
+    expect(
+      storedConfigMatchesGuidedState(parsedConfig, cleanYaml, baseState),
+    ).toBe(true);
+    expect(hasDisabledRepositories(parsedConfig)).toBe(false);
+    expect(hasUnmappedYamlFeatures(parsedConfig, cleanYaml)).toBe(false);
+
+    // Rejects YAML comments.
+    expect(
+      storedConfigMatchesGuidedState(
+        parsedConfig,
+        `${cleanYaml}# manual comment\n`,
+        baseState,
+      ),
+    ).toBe(false);
+    // Rejects disabled repositories.
+    const withDisabledRepo = {
+      ...parsedConfig,
+      repositories: [
+        ...parsedConfig.repositories,
+        {
+          ...parsedConfig.repositories[0],
+          slug: "octocat/other",
+          enabled: false,
+        },
+      ],
+    };
+    expect(hasDisabledRepositories(withDisabledRepo)).toBe(true);
+    expect(
+      storedConfigMatchesGuidedState(withDisabledRepo, cleanYaml, baseState),
+    ).toBe(false);
+    // Rejects diverged guided fields (e.g. concurrent edit to display_name or tags).
+    expect(
+      storedConfigMatchesGuidedState(
+        {
+          ...parsedConfig,
+          profile: { ...parsedConfig.profile, display_name: "Other Tab" },
+        },
+        cleanYaml,
+        baseState,
+      ),
+    ).toBe(false);
+    expect(
+      storedConfigMatchesGuidedState(
+        {
+          ...parsedConfig,
+          repositories: [
+            { ...parsedConfig.repositories[0], tags: ["foreign-tag"] },
+          ],
+        },
+        cleanYaml,
+        baseState,
+      ),
+    ).toBe(false);
+  });
+});

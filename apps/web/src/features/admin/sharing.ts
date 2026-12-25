@@ -32,7 +32,6 @@ const CARD_ALT: Record<LanguageTag, string> = {
   "zh-TW": "看我的作品",
   "zh-CN": "看我的作品",
   en: "See my work",
-  es: "Mira mi trabajo",
 };
 
 export function githubAccount(value: string): string | null {

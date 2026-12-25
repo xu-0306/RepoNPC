@@ -132,7 +132,7 @@ it("lets checklist and converter content scroll freely, with only the converter 
   expect(converter).toContain("new ResizeObserver(reserve)");
 });
 
-it("composes a compact phone header and two-row navigation without squeezing desktop chrome", () => {
+it("composes a compact phone header and single-row scrollable navigation without squeezing desktop chrome", () => {
   const css = readFileSync(
     new URL("../../styles.css", import.meta.url),
     "utf8",
@@ -140,7 +140,7 @@ it("composes a compact phone header and two-row navigation without squeezing des
   const phone = css.slice(css.lastIndexOf("@media (max-width: 760px)"));
   expect(phone).toMatch(/\.admin-workspace__scene\s*\{\s*display: none/);
   expect(phone).toMatch(
-    /\.admin-workspace__header\s*\{[^}]*gap: 4px;[^}]*grid-template-columns: minmax\(0, 1fr\);[^}]*padding: 8px 12px/s,
+    /\.admin-workspace__header\s*\{[^}]*display: flex;[^}]*flex-wrap: wrap;[^}]*gap: 4px 8px;[^}]*padding: 6px 12px/s,
   );
   expect(phone).toMatch(
     /\.admin-workspace__brand\s*\{[^}]*gap: 8px;[^}]*min-height: 44px/s,
@@ -153,13 +153,13 @@ it("composes a compact phone header and two-row navigation without squeezing des
     /\.admin-workspace__locale\s*\{[^}]*display: flex;[^}]*flex-wrap: wrap/s,
   );
   expect(phone).toMatch(
-    /\.admin-workspace__utilities\s*\{[^}]*flex-wrap: wrap/s,
+    /\.admin-workspace__utilities\s*\{\s*display: contents/s,
   );
   expect(phone).toMatch(
-    /\.admin-workspace__modes\s*\{[^}]*repeat\(6, minmax\(0, 1fr\)\)/s,
+    /\.admin-workspace__modes\s*\{[^}]*display: flex;[^}]*overflow-x: auto/s,
   );
   expect(phone).toMatch(
-    /\.admin-workspace__advanced-tab\s*\{\s*grid-column: span 4/s,
+    /\.admin-workspace__modes \.px-tab\s*\{[^}]*min-height: 44px;[^}]*white-space: nowrap/s,
   );
   expect(phone).toMatch(
     /\.character-converter__confirm\s*\{[^}]*grid-template-columns: repeat\(2,/s,
@@ -196,13 +196,13 @@ it("uses pixel base rules without legacy tokens or a model-step remap", () => {
     "utf8",
   );
   expect(css).toMatch(
-    /\.admin-workspace form button\[type="submit"\]:not\(\.px-button\)\s*\{[^}]*background: var\(--px-accent\);[^}]*border-color: var\(--px-line\);[^}]*color: var\(--px-accent-ink\)/s,
+    /\.admin-workspace\s+form\s+button\[type="submit"\]:not\(\.px-button\):not\(:disabled\):not\(\s*\[aria-disabled="true"\]\s*\)\s*\{[^}]*background: var\(--px-accent\);[^}]*border-color: var\(--px-line\);[^}]*color: var\(--px-accent-ink\)/s,
   );
   expect(css).toMatch(
-    /(?:^|\n)button\s*\{[^}]*border: 2px solid var\(--px-line\);[^}]*border-radius: 0;[^}]*background: var\(--px-surface-alt\);[^}]*box-shadow: 3px 3px 0 var\(--px-shadow\);[^}]*color: var\(--px-ink\)/s,
+    /(?:^|\n)button\s*\{[^}]*border: 2px solid var\(--px-line\);[^}]*border-radius: 0;[^}]*background: var\(--px-surface-alt\);[^}]*box-shadow: 4px 4px 0 var\(--px-shadow\);[^}]*color: var\(--px-ink\)[^}]*font-weight: 400/s,
   );
   expect(css).toMatch(
-    /(?:^|\n)button:hover:not\(:disabled\)\s*\{\s*box-shadow: 4px 4px 0 var\(--px-shadow\);\s*\}/s,
+    /(?:^|\n)button:hover:not\(:disabled\):not\(\[aria-disabled="true"\]\)\s*\{\s*box-shadow: 5px 5px 0 var\(--px-shadow\);\s*transform: translate\(-1px, -1px\);\s*\}/s,
   );
   expect(css).not.toMatch(/--(?:ui|admin)-(?!progress\b)[a-z-]+/);
   expect(css).not.toMatch(/\.model-checklist\s*\{[^}]*--/s);

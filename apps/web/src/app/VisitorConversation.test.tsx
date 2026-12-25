@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { messages, outsideScopeStatus } from "../i18n/messages";
+import { messages } from "../i18n/messages";
 import { CHAT_STAGES } from "./visitorChat";
 
 import {
@@ -148,7 +148,6 @@ describe("VisitorConversation", () => {
     ["zh-TW", "這次沒有答出來", "作品集裡沒有這項資訊"],
     ["zh-CN", "这次没有答出来", "作品集里没有这项信息"],
     ["en", "No answer this time", "Not in this portfolio"],
-    ["es", "No answer this time", "Not in this portfolio"],
   ] as const)(
     "keeps the approved result texts in %s",
     (locale, temporary, absent) => {
@@ -160,18 +159,19 @@ describe("VisitorConversation", () => {
           copy.complete,
           copy.unanswered,
           copy.notInPortfolio,
-          outsideScopeStatus[locale],
+          copy.outsideScope,
         ]).size,
       ).toBe(4);
     },
   );
-  it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
+  it.each(["zh-TW", "zh-CN", "en"] as const)(
     "announces exactly the visible terminal status in %s",
     (locale) => {
       for (const status of [
         "complete",
         "unanswered",
         "notInPortfolio",
+        "outsideScope",
         "failed",
         "cancelled",
       ] as const) {
@@ -200,7 +200,7 @@ describe("VisitorConversation", () => {
       }
     },
   );
-  it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
+  it.each(["zh-TW", "zh-CN", "en"] as const)(
     "announces exactly the visible pending stage in %s",
     (locale) => {
       for (const stage of [undefined, ...CHAT_STAGES]) {
@@ -295,15 +295,20 @@ describe("VisitorConversation", () => {
           }))}
         />,
       );
-      const lists = markup.match(/<ul class="answer-suggestions">.*?<\/ul>/g);
+      const lists = markup.match(
+        /<ul[^>]*class="answer-suggestions"[^>]*>.*?<\/ul>/g,
+      );
       expect(lists).toHaveLength(2);
       for (const list of lists!) {
         expect(list.match(/<button/g)).toHaveLength(2);
         expect(list).toContain(
-          `<button lang="${locale}" type="button">Approved?</button>`,
+          `aria-label="${messages[locale].suggestionActionApproved}"`,
         );
         expect(list).toContain(
-          `<button disabled="" lang="${locale}" type="button">Stale?</button>`,
+          `<button class="px-chip" data-suggestion-action="approved" lang="${locale}" type="button">Approved?</button>`,
+        );
+        expect(list).toContain(
+          `<button class="px-chip" data-suggestion-action="unavailable" disabled="" lang="${locale}" type="button">Stale?</button>`,
         );
       }
     },
@@ -405,7 +410,7 @@ describe("VisitorConversation", () => {
     expect(markup).toContain('href="https://example.com/contact"');
     expect(markup).toContain("Portfolio contact");
     expect(markup).toMatch(
-      /<ul class="answer-suggestions"><li><button lang="en" type="button">Which project uses retrieval\?<\/button>/,
+      /<ul aria-label="Ask directly" class="answer-suggestions"><li><button class="px-chip" data-suggestion-action="ask" lang="en" type="button">Which project uses retrieval\?<\/button>/,
     );
   });
 
@@ -430,34 +435,106 @@ describe("VisitorConversation", () => {
 
       expect(markup).toMatch(
         new RegExp(
-          `<ul class="answer-suggestions"><li><button lang="${locale}" type="button">Approved FAQ<\\/button>`,
+          `<ul aria-label="${messages[locale].suggestionActionApproved}" class="answer-suggestions"><li><button class="px-chip" data-suggestion-action="approved" lang="${locale}" type="button">Approved FAQ<\\/button>`,
         ),
       );
+      expect(markup).not.toContain(messages[locale].suggestionActionAsk);
       expect(markup).toMatch(
         /<button class="px-button px-button--secondary" disabled="" type="button">(?:Retry this question|重試這個問題)<\/button>/,
       );
     },
   );
 
-  it("keeps stale suggestions disabled offline even with no pending request", () => {
+  it.each(["zh-TW", "zh-CN", "en"] as const)(
+    "keeps stale suggestions disabled offline with unavailable label in %s",
+    (locale) => {
+      const markup = renderToStaticMarkup(
+        <VisitorConversation
+          canAskSuggestion={() => false}
+          chatAvailable={false}
+          locale={locale}
+          onRetry={vi.fn()}
+          pending={false}
+          turns={[
+            {
+              ...failedTurn,
+              suggestedQuestions: ["Stale FAQ"],
+            },
+          ]}
+        />,
+      );
+
+      expect(markup).toMatch(
+        new RegExp(
+          `<ul aria-label="${messages[locale].suggestionActionUnavailable}" class="answer-suggestions"><li><button class="px-chip" data-suggestion-action="unavailable" disabled="" lang="${locale}" type="button">Stale FAQ<\\/button>`,
+        ),
+      );
+      expect(markup).not.toContain(messages[locale].suggestionActionAsk);
+    },
+  );
+
+  it.each(["zh-TW", "zh-CN", "en"] as const)(
+    "localizes offlineFaqNoMatchWithoutSuggestions turns in %s",
+    (locale) => {
+      const markup = renderToStaticMarkup(
+        <VisitorConversation
+          chatAvailable={false}
+          locale={locale}
+          onRetry={vi.fn()}
+          pending={false}
+          turns={[
+            {
+              id: "offline-empty",
+              role: "assistant",
+              content: "ignored",
+              contentKey: "offlineFaqNoMatchWithoutSuggestions",
+            },
+          ]}
+        />,
+      );
+      expect(markup).toContain(
+        messages[locale].offlineFaqNoMatchWithoutSuggestions,
+      );
+    },
+  );
+
+  it("renders interactive markers only for verified citations and preserves immutable GitHub links", () => {
+    const s1 = citationWithClass("S1", "REPOSITORY_FACT");
+    const s2 = {
+      ...citationWithClass("S2", "OWNER_ASSERTION"),
+      url: "https://github.com/owner/repo/blob/0123456789abcdef/README.md#L1-L5",
+    };
     const markup = renderToStaticMarkup(
       <VisitorConversation
-        canAskSuggestion={() => false}
-        chatAvailable={false}
-        locale="en"
+        chatAvailable
+        locale="zh-TW"
         onRetry={vi.fn()}
         pending={false}
         turns={[
           {
-            ...failedTurn,
-            suggestedQuestions: ["Stale FAQ"],
+            id: "verified-citations",
+            role: "assistant",
+            content:
+              "先看實作 [S1]，以及 **重點 [S2]**；忽略 `[S1]` 和未核對 [S99]。",
+            citations: [s1, s2],
           },
         ]}
       />,
     );
-
-    expect(markup).toMatch(
-      /<ul class="answer-suggestions"><li><button disabled="" lang="en" type="button">Stale FAQ<\/button>/,
+    expect(markup).toContain(
+      '<button aria-label="查看來源 S1" class="citation-marker" data-citation-id="S1" type="button">[S1]</button>',
+    );
+    expect(markup).toContain(
+      '<strong>重點 <button aria-label="查看來源 S2" class="citation-marker" data-citation-id="S2" type="button">[S2]</button></strong>',
+    );
+    expect(markup).toContain("<code>[S1]</code>");
+    expect(markup).toContain("未核對 [S99]");
+    expect(markup).not.toContain('data-citation-id="S99"');
+    expect(markup).toContain(
+      `<a data-citation-id="S1" href="${s1.url}" lang="zh-TW" rel="noopener noreferrer" target="_blank">`,
+    );
+    expect(markup).toContain(
+      `<a data-citation-id="S2" href="${s2.url}" lang="zh-TW" rel="noopener noreferrer" target="_blank">`,
     );
   });
 });

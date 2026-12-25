@@ -1,3 +1,9 @@
+import {
+  AdminRequestError,
+  invalidSiteLanguages,
+  parseConfigValidationFields,
+  validationFromConfigIssues,
+} from "./adminRequestError";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -6,12 +12,16 @@ import {
   AdminPage,
   batchAnalysisResult,
   contributionSuggestionBody,
+  draftCreationBlockerCode,
+  mergeMaintenanceStatusIntoAdminStatus,
+  shareDraftBlockedMessage,
   shouldApplyContributionResponse,
   shouldApplyBatchSnapshot,
   takeLocalLaunchGrant,
   safeDraftForSessionStorage,
   elapsedSeconds,
 } from "./AdminPage";
+import { initialGuidedOnboardingState } from "./guidedOnboarding";
 import { analysisModelConfirmationMessage } from "./analysisModelConfirmation";
 import { modelConnectionFailureMessage } from "./modelConnectionFeedback";
 import { adminErrorStateReducer, initialAdminErrorState } from "./adminErrors";
@@ -726,3 +736,152 @@ it.each(["zh-TW", "en"] as const)(
     );
   },
 );
+
+describe("share draft blocker and maintenance status sync helpers", () => {
+  it("identifies specific missing prerequisites before creating a draft from Preview & share", () => {
+    const empty = initialGuidedOnboardingState();
+    expect(draftCreationBlockerCode(empty)).toBe(
+      "ONBOARDING_REPOSITORIES_REQUIRED",
+    );
+    expect(
+      draftCreationBlockerCode({ ...empty, rawYamlHasUnmappedChanges: true }),
+    ).toBe("ONBOARDING_RAW_YAML_UNMAPPED");
+    expect(
+      shareDraftBlockedMessage(
+        "zh-TW",
+        "ONBOARDING_REPOSITORIES_REQUIRED",
+        empty,
+      ),
+    ).toContain("選擇並確認公開專案");
+    expect(
+      shareDraftBlockedMessage("en", "ONBOARDING_PROFILE_REQUIRED", empty),
+    ).toContain("basic profile is incomplete");
+  });
+
+  it("merges maintenance pin and unpin results into admin index status while preserving last_checked_at", () => {
+    const previous = {
+      active_bundle_id: "20261210T171937Z-new",
+      previous_bundle_id: "20261209T080000Z-old",
+      pinned_bundle_id: null,
+      last_checked_at: "2026-12-10T18:00:00Z",
+    };
+    const pinned = mergeMaintenanceStatusIntoAdminStatus(previous, {
+      active_bundle_id: "20261209T080000Z-old",
+      previous_bundle_id: "20261210T171937Z-new",
+      pinned_bundle_id: "20261209T080000Z-old",
+      last_backup_at: null,
+      local_ready: true,
+      gateway_configured: false,
+      externally_verified: false,
+    });
+    expect(pinned).toEqual({
+      active_bundle_id: "20261209T080000Z-old",
+      previous_bundle_id: "20261210T171937Z-new",
+      pinned_bundle_id: "20261209T080000Z-old",
+      last_checked_at: "2026-12-10T18:00:00Z",
+    });
+  });
+});
+
+describe("CONFIG_INVALID 422 field parsing and language repair guidance", () => {
+  it("parses root '$' locale keys mismatch errors, flags invalidSiteLanguages, and renders trilingual guidance without leaking secrets", () => {
+    const rawFields = [
+      {
+        path: "$",
+        code: "value_error",
+        message:
+          "Value error, profile.headline locale keys mismatch; missing=['en'], extra=['es', 'sk-secret-token-12345']",
+      },
+      {
+        path: "$",
+        code: "value_error",
+        message:
+          "Value error, profile.suggested_questions locale keys mismatch",
+      },
+      {
+        path: "$",
+        code: "value_error",
+        message:
+          "Value error, repositories.octocat/demo.role locale keys mismatch; missing=[], extra=['es']",
+      },
+      {
+        path: "profile.api_key",
+        code: "secret_field",
+        message: "leaked secret ghp_1234567890abcdef",
+      },
+    ];
+    const error = new AdminRequestError(
+      "CONFIG_INVALID",
+      422,
+      undefined,
+      undefined,
+      rawFields,
+      "CONFIG_INVALID",
+    );
+
+    expect(invalidSiteLanguages(error)).toBe(true);
+    expect(error.configIssues).toHaveLength(4);
+    expect(error.configIssues[0].localeMismatch).toEqual({
+      targetPath: "profile.headline",
+      missing: ["en"],
+      extra: ["es"],
+    });
+
+    for (const locale of ["zh-TW", "zh-CN", "en"] as const) {
+      const result = validationFromConfigIssues(error.configIssues, locale);
+      expect(result.valid).toBe(false);
+      expect(result.errors).toHaveLength(4);
+      expect(result.errors?.[0].path).toBe("profile.headline");
+      expect(result.errors?.[1].path).toBe("profile.suggested_questions");
+      expect(result.errors?.[2].path).toBe("repositories.octocat/demo.role");
+      expect(result.errors?.[3].path).toBe("profile.api_key");
+      const joined = (result.errors ?? [])
+        .map((issue) => issue.message)
+        .join("\n");
+      expect(joined).not.toContain("sk-secret-token-12345");
+      expect(joined).not.toContain("ghp_1234567890abcdef");
+      if (locale === "zh-TW") {
+        expect(joined).toContain("缺少：en");
+        expect(joined).toContain("多出：es");
+        expect(joined).toContain("金鑰");
+      } else if (locale === "zh-CN") {
+        expect(joined).toContain("缺少：en");
+        expect(joined).toContain("多出：es");
+        expect(joined).toContain("密钥");
+      } else {
+        expect(joined).toContain("missing: en");
+        expect(joined).toContain("extra: es");
+        expect(joined).toContain("Secrets");
+      }
+    }
+  });
+
+  it("drops unsafe paths and never echoes arbitrary raw server error messages", () => {
+    const parsed = parseConfigValidationFields([
+      {
+        path: "profile.display_name",
+        code: "value_error",
+        message: "super-secret-password-value",
+      },
+      {
+        path: "bad path with spaces",
+        code: "value_error",
+        message: "ignored",
+      },
+    ]);
+    expect(parsed).toEqual([
+      { path: "profile.display_name", code: "value_error" },
+    ]);
+    const validation = validationFromConfigIssues(parsed, "en");
+    expect(validation.errors?.[0].message).not.toContain(
+      "super-secret-password-value",
+    );
+    expect(
+      invalidSiteLanguages(
+        new AdminRequestError("CONFIG_INVALID", 422, undefined, undefined, [
+          { path: "profile.display_name", code: "string_too_short" },
+        ]),
+      ),
+    ).toBe(false);
+  });
+});

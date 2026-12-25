@@ -2,6 +2,8 @@
 
 ## ADR-109 walkthrough fixes
 
+The walkthrough also checks the three supported visitor languages, keyboard navigation from a matched citation marker, 44px source controls, and the computed styles of the discovery and confirmation buttons at all three admin text sizes.
+
 Run `node tests/browser/check-walkfix.mjs <installed-playwright-index.mjs> <chromium-executable>` from the repository root. The check builds a synthetic fixture under `.tmp/walkfix`, fulfills requests inside Playwright, and writes measurements to `.tmp/walkfix/out/browser.json`. An optional third argument sets the fixture output directory. The review check compares language row positions at 1440, 768 and 375 px, and keyboard retry verifies scroll and the focused project status. It checks review and visitor layout, native keyboard and IME handling, citation excerpts as text, project retry feedback and diagnostics, contribution disclosure state and announcements, profile field validation, and README button typography.
 
 ## Admin UX continuation (2026-10-11)

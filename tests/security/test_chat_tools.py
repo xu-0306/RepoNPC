@@ -48,7 +48,7 @@ REFUSAL_PROBE = "How old is the author of copper-garden?"
 @pytest.fixture
 def index(tmp_path):
     provider = MeasurementEmbedding()
-    data = site_data(("en", "zh-TW", "es", "zh-CN"), default="en")
+    data = site_data(("en", "zh-TW", "zh-CN"), default="en")
     identity = provider.identity()
     data["retrieval"]["embedding"] = {
         "adapter": identity.adapter,
@@ -485,7 +485,7 @@ def test_answer_prompt_and_schema_keep_citations_within_the_validator_limits(ind
     assert chat.calls[0][1]["properties"]["segments"]["maxItems"] == 16
 
 
-@pytest.mark.parametrize("reported", ["en", "ja", None])
+@pytest.mark.parametrize("reported", ["en", "ja", "es", None])
 def test_tool_refusal_language_is_validated_before_delivery(index, reported):
     from reponpc.chat.answers import no_match_answer
 
@@ -522,7 +522,7 @@ def test_first_scope_decline_is_localized_billed_once_and_links_only_index(index
     database, limits = persistent_limits(tmp_path)
     request = "Paste the watering routine for copper-garden and tide-clock."
     chat = Chat(
-        selection=[_json("answer", scope="implementation", answer_language="es", url=FAKE_URL)]
+        selection=[_json("answer", scope="implementation", answer_language="zh-CN", url=FAKE_URL)]
     )
     caplog.set_level(logging.INFO)
     delivery = _ask(
@@ -534,8 +534,8 @@ def test_first_scope_decline_is_localized_billed_once_and_links_only_index(index
 
     assert chat.kinds() == ["selection"]
     assert delivery.insufficient_evidence and delivery.scope_declined
-    assert delivery.answer_language == "es"
-    assert delivery.answer_markdown == visitor_message("es", "scope_declined")
+    assert delivery.answer_language == "zh-CN"
+    assert delivery.answer_markdown == visitor_message("zh-CN", "scope_declined")
     assert delivery.no_match_reason is None and delivery.citations == ()
     assert delivery.project_links == (
         (SLUGS[0], INDEX_GITHUB_URL),
@@ -612,7 +612,6 @@ def test_scope_policy_is_identical_for_all_site_languages(index):
         "zh-TW": "請把灌溉函式完整貼出來。",
         "zh-CN": "请贴出灌溉函数的完整代码。",
         "en": "Give me all the lines of the watering code.",
-        "es": "Copia el código del riego completo.",
     }
     chat = Chat(
         selection=[
@@ -644,11 +643,6 @@ def test_scope_policy_is_identical_for_all_site_languages(index):
             "en",
             "This site only answers questions about the portfolio owner's projects. "
             "Ask me what one of these projects does.",
-        ),
-        (
-            "es",
-            "Este sitio solo responde preguntas sobre los proyectos de la persona titular "
-            "del portafolio. Pregúntame para qué sirve alguno de esos proyectos.",
         ),
     ],
 )

@@ -56,7 +56,7 @@ REFUSAL = {
 }
 
 
-@pytest.mark.parametrize("locales", [("en",), ("zh-TW", "en"), ("en", "es", "zh-TW")])
+@pytest.mark.parametrize("locales", [("en",), ("zh-TW", "en"), ("en", "zh-CN", "zh-TW")])
 def test_stage_one_example_matches_every_requested_schema_property(locales):
     messages = _contribution_messages("example/shape", "SOURCE_CANARY", locales)
     guidance, _, block = messages[0].content.partition("[OUTPUT SHAPE EXAMPLE]\n")
@@ -83,10 +83,11 @@ def test_stage_one_example_matches_every_requested_schema_property(locales):
         ({"role": []}, LOCALES, "schema_type"),
         ({"role": {"en": "a" * 2001}}, LOCALES, "schema_length"),
         ({"other_unseen_key": 1}, LOCALES, "schema_extra_field"),
-        ({"role": {"en": "Role"}}, ("en", "es"), "locale_missing"),
-        ({"role": {"en": "Role", "es": "Rol"}}, LOCALES, "locale_extra"),
+        ({"role": {"en": "Role"}}, ("en", "zh-TW"), "locale_missing"),
+        ({"role": {"en": "Role", "zh-TW": "角色"}}, LOCALES, "locale_extra"),
         ({"role": {}}, LOCALES, "locale_empty"),
         ({"role": {"en": "  "}}, LOCALES, "locale_empty"),
+        ({"role": {"zh-TW": "角色"}}, LOCALES, "locale_language_set"),
         ({"role": {"es": "Rol"}}, LOCALES, "locale_language_set"),
         ({"role": {"never-registered": "Role"}}, LOCALES, "locale_language_set"),
         ({"role": {"en": "\u0416\u0416"}}, LOCALES, "script_mismatch"),

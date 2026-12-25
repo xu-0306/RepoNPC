@@ -278,4 +278,78 @@ describe("PagesSharePanel", () => {
 
     expect(markup).not.toContain('href="/api/admin/sharing/export"');
   });
+
+  it.each(["zh-TW", "en"] as const)(
+    "shows pre-download approved question count and showcase mode hint without blocking download in %s",
+    (locale) => {
+      const zh = locale === "zh-TW";
+      const zeroHtml = renderToStaticMarkup(
+        <PagesSharePanel
+          locale={locale}
+          request={vi.fn()}
+          observedState={configuredState}
+          onStateChange={vi.fn()}
+          onOperationPendingChange={vi.fn()}
+          npcPrepared
+          approvedQuestionsCount={0}
+          liveChatActive={false}
+        />,
+      );
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <PagesSharePanel
+            locale={chromeLocale}
+            request={vi.fn()}
+            observedState={configuredState}
+            onStateChange={vi.fn()}
+            onOperationPendingChange={vi.fn()}
+            npcPrepared
+            approvedQuestionsCount={0}
+            liveChatActive={false}
+          />,
+        ),
+      );
+      expect(zeroHtml).toContain('data-testid="pages-questions-summary"');
+      expect(zeroHtml).toContain('href="#visitor-questions-heading"');
+      expect(zeroHtml).toContain(
+        zh ? "作品展示模式" : "portfolio showcase mode",
+      );
+      expect(
+        zeroHtml.match(
+          /<button\b[^>]*data-testid="pages-site-download"[^>]*>/,
+        )?.[0],
+      ).not.toContain('disabled=""');
+
+      const twoHtml = renderToStaticMarkup(
+        <PagesSharePanel
+          locale={locale}
+          request={vi.fn()}
+          observedState={configuredState}
+          onStateChange={vi.fn()}
+          onOperationPendingChange={vi.fn()}
+          npcPrepared
+          approvedQuestionsCount={2}
+          liveChatActive={false}
+        />,
+      );
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <PagesSharePanel
+            locale={chromeLocale}
+            request={vi.fn()}
+            observedState={configuredState}
+            onStateChange={vi.fn()}
+            onOperationPendingChange={vi.fn()}
+            npcPrepared
+            approvedQuestionsCount={2}
+            liveChatActive={false}
+          />,
+        ),
+      );
+      expect(twoHtml).toContain(
+        zh ? "目前已核准 2 題訪客問答" : "2 approved visitor answers",
+      );
+      expect(twoHtml).toContain('href="#visitor-questions-heading"');
+    },
+  );
 });

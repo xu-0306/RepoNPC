@@ -52,7 +52,6 @@ def test_project_wording_survives_while_owner_claims_and_inflation_drop(tag):
         "zh-TW": ("開發工具提供其他功能。", "這個專案實作了 API。"),
         "zh-CN": ("开发工具提供其他功能。", "这个项目实现了 API。"),
         "en": ("The tool implements an API.", "Built with FastAPI."),
-        "es": ("El proyecto implementa una API.", "Estas herramientas usan FastAPI."),
     }.get(tag, ("Python API.", "FastAPI."))
     selected = dict(
         [evidence("S1"), evidence("S2", evidence_class="OWNER_ASSERTION", content="Python API")]

@@ -30,7 +30,8 @@ def test_documented_examples() -> None:
         ("en", "zh-CN"), (("zh-TW", "zh-CN"),)
     )
     assert plan_languages(["zh-TW", "en"]) == LanguagePlan(("zh-TW", "en"), ())
-    assert plan_languages(["es"]) == LanguagePlan(("es",), ())
+    assert plan_languages(["en"]) == LanguagePlan(("en",), ())
+    assert plan_languages(["zh-CN"]) == LanguagePlan(("zh-CN",), ())
 
 
 @pytest.mark.parametrize("site", ORDERED_SUBSETS, ids="-".join)
@@ -50,9 +51,10 @@ def test_an_empty_or_repeating_set_is_rejected(site: list[str]) -> None:
         plan_languages(site)
 
 
-def test_an_unknown_tag_is_rejected() -> None:
+@pytest.mark.parametrize("tag", ["xx", "es"])
+def test_an_unknown_tag_is_rejected(tag: str) -> None:
     with pytest.raises(KeyError):
-        plan_languages(["en", "xx"])
+        plan_languages(["en", tag])
 
 
 def test_analysis_locales_are_registry_languages_written_by_the_model() -> None:
@@ -61,7 +63,9 @@ def test_analysis_locales_are_registry_languages_written_by_the_model() -> None:
 
 
 def test_require_enabled_accepts_members_and_names_the_rest() -> None:
-    assert require_enabled("es", ("en", "es")) == "es"
-    with pytest.raises(LocaleNotEnabledError, match="zh-CN"):
-        require_enabled("zh-CN", iter(("en", "es")))
+    assert require_enabled("zh-CN", ("en", "zh-CN")) == "zh-CN"
+    with pytest.raises(LocaleNotEnabledError, match="zh-TW"):
+        require_enabled("zh-TW", iter(("en", "zh-CN")))
+    with pytest.raises(LocaleNotEnabledError, match="es"):
+        require_enabled("es", languages.language_tags())
     assert issubclass(LocaleNotEnabledError, ValueError)

@@ -996,6 +996,7 @@ export function BatchCleanupAction({
   return (
     <>
       <button
+        className="px-button px-button--secondary"
         aria-busy={actions.pending === "clear-old" || undefined}
         disabled={
           actions.pending !== null || batchMutationResultUnknown(actions)
@@ -1165,6 +1166,7 @@ function PreflightRetryButton({
   return (
     <>
       <button
+        className="px-button px-button--secondary"
         aria-describedby={
           !canRetry ? "batch-preflight-retry-reason" : undefined
         }
@@ -1695,8 +1697,6 @@ export function repositoryErrorMessage(
   if (reason) return adminCopy(locale, reasonMessages)[reason];
 
   const code = safeRepositoryErrorCode(error.code);
-  // The admin chrome shows English for Spanish, but a cancel is named in Spanish.
-  if (code === "CANCELLED" && locale === "es") return "Cancelado";
   const codeMessages: Record<
     ReturnType<typeof chromeLocale>,
     Record<string, string>

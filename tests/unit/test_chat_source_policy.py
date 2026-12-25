@@ -38,7 +38,7 @@ def test_every_language_gets_document_attribution_and_plain_answer_guidance(loca
 
 @pytest.mark.parametrize("locale", language_tags())
 def test_prompt_lists_the_validator_owner_reference_words(locale):
-    site_locales = tuple(tag for tag in ("es", "zh-CN", "zh-TW", "en") if tag != locale)
+    site_locales = tuple(tag for tag in ("zh-CN", "zh-TW", "en") if tag != locale)
     site_locales = (locale, *site_locales)
     aliases = ("fixture-dev", "\uff26IXTURE-dev", " https://private.invalid/?key=fixture-secret ")
     policy = _provider_messages(

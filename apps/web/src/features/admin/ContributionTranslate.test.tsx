@@ -175,7 +175,7 @@ describe("ContributionTranslate disabled reason", () => {
 });
 
 describe("planContributionTranslation", () => {
-  const texts = { "zh-TW": "中文", en: "", es: "" };
+  const texts = { "zh-TW": "中文", en: "", "zh-CN": "" };
   it.each([
     {
       name: "starts from the default language before any edit",
@@ -194,20 +194,20 @@ describe("planContributionTranslation", () => {
     {
       name: "fills every other empty language and leaves filled ones alone",
       input: {
-        supported: ["zh-TW", "en", "es"],
+        supported: ["zh-TW", "en", "zh-CN"],
         lastEdited: undefined,
-        texts: { "zh-TW": "中文", en: "", es: "Hola" },
+        texts: { "zh-TW": "中文", en: "", "zh-CN": "简体" },
       },
       expected: { source: "zh-TW", targets: ["en"], overwrite: false },
     },
     {
       name: "targets all other languages when none is empty",
       input: {
-        supported: ["zh-TW", "en", "es"],
-        lastEdited: "es",
-        texts: { "zh-TW": "中文", en: "English", es: "Hola" },
+        supported: ["zh-TW", "en", "zh-CN"],
+        lastEdited: "zh-CN",
+        texts: { "zh-TW": "中文", en: "English", "zh-CN": "简体" },
       },
-      expected: { source: "es", targets: ["zh-TW", "en"], overwrite: true },
+      expected: { source: "zh-CN", targets: ["zh-TW", "en"], overwrite: true },
     },
     {
       name: "falls back to a filled column when the default is empty",
@@ -220,7 +220,7 @@ describe("planContributionTranslation", () => {
     },
     {
       name: "ignores a last-edited language the site no longer supports",
-      input: { supported: ["zh-TW", "en"], lastEdited: "es" },
+      input: { supported: ["zh-TW", "en"], lastEdited: "zh-CN" },
       expected: { source: "zh-TW", targets: ["en"], overwrite: false },
     },
   ])("$name", ({ input, expected }) => {
@@ -255,8 +255,8 @@ describe("ContributionTranslate", () => {
 
   it("sends the source text once per empty language and applies the answers", async () => {
     const view = setup({
-      supported: ["zh-TW", "en", "es"],
-      texts: { "zh-TW": "中文描述", en: "", es: "" },
+      supported: ["zh-TW", "en", "zh-CN"],
+      texts: { "zh-TW": "中文描述", en: "", "zh-CN": "" },
     });
     expect(text(action(view.render()))).toBe(
       "Translate 繁體中文 to the empty languages",
@@ -265,7 +265,7 @@ describe("ContributionTranslate", () => {
     await flush();
     expect(view.translate).toHaveBeenCalledTimes(1);
     expect(view.translate.mock.calls[0][0]).toEqual(
-      ["en", "es"].map((target) => ({
+      ["en", "zh-CN"].map((target) => ({
         field: "summary",
         source_locale: "zh-TW",
         target_locale: target,
@@ -274,7 +274,7 @@ describe("ContributionTranslate", () => {
     );
     expect(view.onApply).toHaveBeenCalledExactlyOnceWith([
       { locale: "en", text: "Translated: 中文描述" },
-      { locale: "es", text: "Translated: 中文描述" },
+      { locale: "zh-CN", text: "Translated: 中文描述" },
     ]);
   });
 

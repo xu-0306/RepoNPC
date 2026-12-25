@@ -26,7 +26,7 @@ def validate(texts, *, locale="en", dropped_tail=False):
     [
         ("en", "Available tasks:"),
         ("zh-TW", "可以安排的工作："),
-        ("es", "Opciones:\n"),
+        ("en", "Options:\n"),
         ("zh-CN", "可以处理的项目﹕ "),
     ],
 )

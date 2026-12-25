@@ -202,6 +202,7 @@ export function GpuRuntimeSupport({
             <span id={`${id}-consent`}>{copy.consent}</span>
           </CheckboxField>
           <button
+            className="px-button px-button--primary"
             type="button"
             disabled={!consented || pending || active || blocked}
             aria-describedby={[
@@ -238,6 +239,7 @@ export function GpuRuntimeSupport({
                   : copy.unknown}
               </p>
               <button
+                className="px-button px-button--secondary"
                 type="button"
                 disabled={pending}
                 aria-describedby={`${id}-status`}

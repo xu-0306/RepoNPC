@@ -15,14 +15,12 @@ const matched = (browser: string) => matchLocale([browser], tags, tags[0]);
 const traditional = matched("zh-Hant");
 const simplified = matched("zh-Hans");
 const english = matched("en");
-const spanish = matched("es");
 
 export const SITE_SETS: LanguageTag[][] = [
   ...new Map(
     [
       initialGuidedOnboardingState(false, traditional).locales.supported,
       [english],
-      [spanish],
       [simplified, english],
       tags,
       [...tags.slice(2), ...tags.slice(0, 2)],

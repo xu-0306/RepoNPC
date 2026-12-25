@@ -56,7 +56,7 @@ export function ModelEditor({
       </summary>
       {children}
       <button
-        className="model-editor__close"
+        className="px-button px-button--secondary model-editor__close"
         disabled={pending}
         onClick={() => {
           if (editorRef.current) {

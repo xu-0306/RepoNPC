@@ -34,6 +34,7 @@ export function DeleteSettingButton({
   return (
     <>
       <ConfirmButton
+        className="px-button px-button--danger-quiet model-card__danger"
         locale={locale}
         title={title}
         description={description}

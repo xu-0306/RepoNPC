@@ -1,13 +1,61 @@
 import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
-import type { ReactNode } from "react";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AdminWorkspace, type AdminWorkspaceProps } from "./AdminWorkspace";
 import { OnboardingStepper } from "./OnboardingStepper";
 import { GUIDED_PROGRESS_COPY } from "./GuidedOnboardingView";
 import { initialGuidedOnboardingState } from "./guidedOnboarding";
 import { LANGUAGES } from "../../i18n/languages";
+
+const hooks = vi.hoisted(() => ({
+  direct: false,
+  values: [] as unknown[],
+  cursor: 0,
+}));
+
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return {
+    ...actual,
+    useState: (initial: unknown) => {
+      if (!hooks.direct) return actual.useState(initial);
+      const index = hooks.cursor++;
+      if (!(index in hooks.values)) {
+        hooks.values[index] =
+          typeof initial === "function"
+            ? (initial as () => unknown)()
+            : initial;
+      }
+      return [
+        hooks.values[index],
+        (next: unknown) => {
+          hooks.values[index] =
+            typeof next === "function"
+              ? (next as (prev: unknown) => unknown)(hooks.values[index])
+              : next;
+        },
+      ];
+    },
+    useRef: (initial: unknown) => {
+      if (!hooks.direct) return actual.useRef(initial);
+      const index = hooks.cursor++;
+      if (!(index in hooks.values)) hooks.values[index] = { current: initial };
+      return hooks.values[index];
+    },
+    useEffect: (fn: () => void | (() => void), deps?: unknown[]) =>
+      hooks.direct ? undefined : actual.useEffect(fn, deps),
+  };
+});
+
+afterEach(() => {
+  hooks.direct = false;
+  hooks.values = [];
+  hooks.cursor = 0;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 // Node omits overlay portals. Expose authored popover content for the existing
 // markup assertions; browser focus and dismissal still need browser checks.
@@ -521,3 +569,366 @@ it.each([
     );
   },
 );
+
+it.each(["zh-TW", "en"] as const)(
+  "locks tab switching and logout with an accessible status during save-to-prepare handoff in %s and unlocks when cleared",
+  (locale) => {
+    const locked = renderToStaticMarkup(
+      <AdminWorkspace
+        {...props({
+          locale,
+          workspaceMode: "publish",
+          navigationLocked: true,
+          guidedView: <h2 id="guided-onboarding-heading">Guide</h2>,
+          characterAssetView: (
+            <h2 id="admin-character-converter-heading">Character</h2>
+          ),
+          publicationView: <h2 id="local-publication-heading">Publish</h2>,
+          maintenanceView: <h2 id="admin-maintenance-heading">Maintenance</h2>,
+        })}
+      />,
+    );
+    expect(locked).toContain('id="admin-navigation-lock-reason" role="status"');
+    expect(locked).toMatch(
+      /<button[^>]*class="admin-workspace__logout[^"]*"[^>]*aria-describedby="admin-navigation-lock-reason"[^>]*disabled=""[^>]*>/,
+    );
+    const tabs = locked.match(
+      /<button[^>]+class="px-tab(?: admin-workspace__advanced-tab)?"[^>]*>/g,
+    )!;
+    expect(tabs).toHaveLength(5);
+    expect(
+      tabs.every(
+        (tab) =>
+          tab.includes('disabled=""') &&
+          tab.includes('aria-describedby="admin-navigation-lock-reason"'),
+      ),
+    ).toBe(true);
+    expectAdminChrome((chrome) =>
+      renderToStaticMarkup(
+        <AdminWorkspace
+          {...props({
+            locale: chrome,
+            workspaceMode: "publish",
+            navigationLocked: true,
+            guidedView: <h2 id="guided-onboarding-heading">Guide</h2>,
+            publicationView: <h2 id="local-publication-heading">Publish</h2>,
+          })}
+        />,
+      ),
+    );
+
+    const unlocked = renderToStaticMarkup(
+      <AdminWorkspace
+        {...props({
+          locale,
+          workspaceMode: "publish",
+          navigationLocked: false,
+          guidedView: <h2 id="guided-onboarding-heading">Guide</h2>,
+          publicationView: <h2 id="local-publication-heading">Publish</h2>,
+        })}
+      />,
+    );
+    expect(unlocked).not.toContain("admin-navigation-lock-reason");
+    expect(unlocked).not.toMatch(
+      /<button[^>]*class="admin-workspace__logout[^"]*"[^>]*disabled=""/,
+    );
+  },
+);
+
+it("renders focusable blocked feedback with recovery actions on non-guided pages only", () => {
+  const blockedNotice = {
+    key: 1,
+    message: "Cannot return directly to guided setup.",
+    detail: "Your draft is kept unchanged.",
+    actions: [
+      {
+        label: "Continue editing settings file",
+        variant: "primary" as const,
+        onClick: vi.fn(),
+      },
+      {
+        label: "Download current draft (reponpc.yml)",
+        variant: "secondary" as const,
+        onClick: vi.fn(),
+      },
+    ],
+  };
+  const advanced = renderToStaticMarkup(
+    <AdminWorkspace
+      {...props({
+        workspaceMode: "advanced",
+        guidedView: <div>Guided</div>,
+        blockedNotice,
+      })}
+    />,
+  );
+  expect(advanced).toContain(
+    'id="admin-workspace-blocked-notice" role="alert" tabindex="-1"',
+  );
+  expect(advanced).toContain("Cannot return directly to guided setup.");
+  expect(advanced).toContain("Your draft is kept unchanged.");
+  expect(advanced).toContain("Continue editing settings file");
+  expect(advanced).toContain("Download current draft (reponpc.yml)");
+
+  const guided = renderToStaticMarkup(
+    <AdminWorkspace
+      {...props({
+        workspaceMode: "guided",
+        guidedView: <p role="alert">Guided error</p>,
+        blockedNotice,
+      })}
+    />,
+  );
+  expect(guided).not.toContain("admin-workspace-blocked-notice");
+});
+
+it.each(["zh-TW", "en"] as const)(
+  "formats timestamped website data versions and last-checked times on the advanced page in %s",
+  (locale) => {
+    const activeId = "20261210T171937Z-a1b2c3d4";
+    const pinnedId = "20261209T080000Z-prev0001";
+    const checkedAt = "2026-12-10T18:30:00Z";
+    const markup = renderToStaticMarkup(
+      <AdminWorkspace
+        {...props({
+          locale,
+          workspaceMode: "advanced",
+          status: {
+            active_bundle_id: activeId,
+            previous_bundle_id: pinnedId,
+            pinned_bundle_id: pinnedId,
+            last_checked_at: checkedAt,
+          },
+        })}
+      />,
+    );
+    const expectedActive = new Intl.DateTimeFormat(locale, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date("2026-12-10T17:19:37Z"));
+    const expectedChecked = new Intl.DateTimeFormat(locale, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(checkedAt));
+    expect(markup).toContain(
+      `<time dateTime="2026-12-10T17:19:37.000Z" title="${activeId}">${expectedActive}</time>`,
+    );
+    expect(markup).toContain(`<code>${activeId}</code>`);
+    expect(markup).toContain(`<code>${pinnedId}</code>`);
+    expect(markup).toContain(
+      `<time dateTime="${checkedAt}">${expectedChecked}</time>`,
+    );
+  },
+);
+
+it("does not pull viewport back to an in-page anchor link on pointer/touch focus, while uncovering keyboard-obscured controls", () => {
+  hooks.direct = true;
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    frames.push(cb);
+    return frames.length;
+  });
+  const elementFromPoint = vi.fn();
+  const activeElementRef: { current: unknown } = { current: null };
+  vi.stubGlobal("document", {
+    elementFromPoint,
+    get activeElement() {
+      return activeElementRef.current;
+    },
+  });
+  const now = vi.spyOn(Date, "now").mockReturnValue(5000);
+  hooks.cursor = 0;
+  const root = AdminWorkspace(
+    props({ workspaceMode: "publish", publicationView: <div /> }),
+  ) as ReactElement<Record<string, unknown>>;
+  expect(isValidElement(root)).toBe(true);
+  const onPointerDownCapture = root.props.onPointerDownCapture as () => void;
+  const onTouchStartCapture = root.props.onTouchStartCapture as () => void;
+  const onKeyDownCapture = root.props.onKeyDownCapture as () => void;
+  const onFocusCapture = root.props.onFocusCapture as (event: {
+    target: unknown;
+  }) => void;
+
+  const makeTarget = (
+    tagName: string,
+    href: string | null,
+    rect = { left: 10, top: 20, width: 100, height: 32 },
+  ) => ({
+    tagName,
+    hasAttribute: () => false,
+    getAttribute: (name: string) => (name === "href" ? href : null),
+    closest: () => null,
+    getBoundingClientRect: () => rect,
+    contains: (other: unknown) => other === target,
+    scrollIntoView: vi.fn(),
+  });
+  let target = makeTarget("A", "#pages-share-panel-heading", {
+    left: 10,
+    top: -2400,
+    width: 100,
+    height: 32,
+  });
+
+  // 1. Fast pointer click on an in-page anchor link skips rAF scroll-back immediately.
+  activeElementRef.current = target;
+  onPointerDownCapture();
+  onFocusCapture({ target });
+  expect(frames).toHaveLength(0);
+  expect(target.scrollIntoView).not.toHaveBeenCalled();
+
+  // 2. Touch tap on an in-page anchor link also skips scroll-back immediately.
+  now.mockReturnValue(7000);
+  onTouchStartCapture();
+  now.mockReturnValue(7100);
+  onFocusCapture({ target });
+  expect(frames).toHaveLength(0);
+  expect(target.scrollIntoView).not.toHaveBeenCalled();
+
+  // 3. Even without a pointer timestamp (e.g. synthetic focus + hash scroll),
+  //    off-screen anchor (elementFromPoint -> null) must not scroll back to top.
+  onKeyDownCapture();
+  elementFromPoint.mockReturnValue(null);
+  onFocusCapture({ target });
+  expect(frames).toHaveLength(1);
+  frames.shift()!(0);
+  expect(target.scrollIntoView).not.toHaveBeenCalled();
+
+  // 4. If focus already moved elsewhere before rAF fires, do not scroll the stale target.
+  const fixedOverlay = { tagName: "DIV" };
+  elementFromPoint.mockReturnValue(fixedOverlay);
+  activeElementRef.current = { tagName: "H2" };
+  onFocusCapture({ target });
+  expect(frames).toHaveLength(1);
+  frames.shift()!(0);
+  expect(target.scrollIntoView).not.toHaveBeenCalled();
+
+  // 5. Keyboard Tab onto a control covered inside the viewport by a fixed bar still uncovers it.
+  target = makeTarget("BUTTON", null, {
+    left: 16,
+    top: 760,
+    width: 140,
+    height: 40,
+  });
+  activeElementRef.current = target;
+  elementFromPoint.mockReturnValue(fixedOverlay);
+  onKeyDownCapture();
+  onFocusCapture({ target });
+  expect(frames).toHaveLength(1);
+  frames.shift()!(0);
+  expect(target.scrollIntoView).toHaveBeenCalledWith({
+    block: "center",
+    behavior: "instant",
+  });
+});
+
+it("offers direct reponpc.yml download and post-validation Preview & share save guidance in all three locales", () => {
+  const onDownloadDraft = vi.fn();
+  const onWorkspaceModeChange = vi.fn();
+
+  // Trilingual check for invalidLanguages + direct download button.
+  expectAdminChrome(
+    (locale) =>
+      renderToStaticMarkup(
+        <AdminWorkspace
+          {...props({
+            locale,
+            workspaceMode: "advanced",
+            guidedView: <div />,
+            publicationView: <div />,
+            invalidLanguages: true,
+            validation: {
+              valid: false,
+              errors: [
+                {
+                  path: "profile.headline",
+                  code: "value_error",
+                  message: "Error",
+                },
+              ],
+              warnings: [],
+            },
+            onDownloadDraft,
+            onWorkspaceModeChange,
+          })}
+        />,
+      ),
+    [
+      "reponpc.yml",
+      "zh-TW",
+      "zh-CN",
+      "en",
+      "locales.supported",
+      "locales.default",
+    ],
+    ["profile.headline", "Error"],
+  );
+
+  // Trilingual check for valid draft guidance pointing to Preview & share -> Save draft only.
+  expectAdminChrome(
+    (locale) =>
+      renderToStaticMarkup(
+        <AdminWorkspace
+          {...props({
+            locale,
+            workspaceMode: "advanced",
+            guidedView: <div />,
+            publicationView: <div />,
+            validation: { valid: true, errors: [], warnings: [] },
+            onDownloadDraft,
+            onWorkspaceModeChange,
+          })}
+        />,
+      ),
+    ["reponpc.yml"],
+  );
+
+  const zhValid = renderToStaticMarkup(
+    <AdminWorkspace
+      {...props({
+        locale: "zh-TW",
+        workspaceMode: "advanced",
+        guidedView: <div />,
+        publicationView: <div />,
+        validation: { valid: true, errors: [], warnings: [] },
+        onDownloadDraft,
+        onWorkspaceModeChange,
+      })}
+    />,
+  );
+  expect(zhValid).toContain("下載目前草稿（reponpc.yml）");
+  expect(zhValid).toContain("只儲存草稿");
+  expect(zhValid).toContain("前往預覽與分享");
+
+  const enValid = renderToStaticMarkup(
+    <AdminWorkspace
+      {...props({
+        locale: "en",
+        workspaceMode: "advanced",
+        guidedView: <div />,
+        publicationView: <div />,
+        validation: { valid: true, errors: [], warnings: [] },
+        onDownloadDraft,
+        onWorkspaceModeChange,
+      })}
+    />,
+  );
+  expect(enValid).toContain("Download current draft (reponpc.yml)");
+  expect(enValid).toContain("Save draft only");
+  expect(enValid).toContain("Open Preview &amp; share");
+
+  // Download button is disabled when draft is empty.
+  const emptyDraftMarkup = renderToStaticMarkup(
+    <AdminWorkspace
+      {...props({
+        locale: "en",
+        draft: "   ",
+        workspaceMode: "advanced",
+        guidedView: <div />,
+        onDownloadDraft,
+      })}
+    />,
+  );
+  expect(emptyDraftMarkup).toMatch(
+    /<button[^>]*disabled=""[^>]*>Download current draft \(reponpc\.yml\)<\/button>/,
+  );
+});

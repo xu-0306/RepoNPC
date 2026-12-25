@@ -321,6 +321,7 @@ export function EmbeddingProfilePanel({
           <p>{copy.probeAuthoritative}</p>
           {onLoadInstalled && (
             <button
+              className="px-button px-button--secondary"
               type="button"
               disabled={pending || installedState?.status === "loading"}
               onClick={() => onLoadInstalled(connection)}
@@ -378,7 +379,12 @@ export function EmbeddingProfilePanel({
           ) : null}
         </details>
       )}
-      <button disabled={pending} onClick={onRefresh} type="button">
+      <button
+        className="px-button px-button--secondary"
+        disabled={pending}
+        onClick={onRefresh}
+        type="button"
+      >
         {copy.refresh}
       </button>
       {pending && <p role="status">{copy.pending}</p>}
@@ -468,127 +474,134 @@ export function EmbeddingProfilePanel({
                       )}
                 </p>
               )}
-              {onUpdate &&
-                profile.provider !== "builtin_onnx" &&
-                !profile.active &&
-                profile.status !== "reindexing" && (
-                  <button
-                    type="button"
-                    disabled={pending}
-                    aria-label={`${copyFor(locale, "編輯", "Edit")} ${embeddingModelName(profile)} · ${connectionLabel(connections, profile.connection_reference, locale)}`}
-                    onClick={() => edit(profile)}
-                  >
-                    {copyFor(locale, "編輯", "Edit")}
-                  </button>
-                )}
-              <button
-                disabled={pending || profile.status === "reindexing"}
-                aria-label={`${copyFor(locale, "測試模型", "Test model")} ${embeddingModelName(profile)} · ${connectionLabel(connections, profile.connection_reference, locale)}`}
-                onClick={() => onProbe(profile.profile_id)}
-                type="button"
-              >
-                {pending && pendingProfileId === profile.profile_id
-                  ? copyFor(locale, "正在測試…", "Testing…")
-                  : copyFor(locale, "測試模型", "Test model")}
-              </button>
-              {managementActions && !profile.active && (
-                <>
-                  <ConfirmButton
-                    locale={locale}
-                    title={copyFor(
-                      locale,
-                      "重建索引並啟用？",
-                      "Rebuild and activate?",
-                    )}
-                    description={copyFor(
-                      locale,
-                      "更換資料查找模型需要完整重建索引。重建完成前會保留目前公開資料。",
-                      "Changing the content finder model requires a full reindex. Current public data remains available until it finishes.",
-                    )}
-                    confirmLabel={copyFor(
-                      locale,
-                      "重建並啟用",
-                      "Rebuild and activate",
-                    )}
-                    disabled={
-                      pending ||
-                      !profile.last_probed_at ||
-                      Boolean(profile.last_error_code) ||
-                      !["ready", "reindex_required"].includes(profile.status)
-                    }
-                    onConfirm={() => onActivate(profile.profile_id)}
-                  >
-                    {profile.status === "reindex_required"
-                      ? copyFor(
-                          locale,
-                          "更新網站資料並啟用",
-                          "Update website data and activate",
-                        )
-                      : copy.activate}
-                  </ConfirmButton>
-                </>
-              )}
-              <DeleteSettingButton
-                locale={locale}
-                name={embeddingModelName(profile)}
-                kind="model"
-                pending={pending}
-                blockedReason={
-                  profile.active
-                    ? copyFor(
-                        locale,
-                        "公開網站正在使用此模型，請先到進階設定切換模型後再刪除。",
-                        "The public site uses this model. Switch to another model in advanced settings before deleting it.",
-                      )
-                    : profile.status === "reindexing"
-                      ? copyFor(
-                          locale,
-                          "此模型正在重建索引，完成後才能刪除。",
-                          "This model is rebuilding the index. Wait for completion before deleting it.",
-                        )
-                      : undefined
-                }
-                onDelete={() => onDelete(profile.profile_id)}
-              />
-              {managementActions &&
-                profile.provider === "ollama" &&
-                !profile.active && (
+              <div className="model-card__actions">
+                {onUpdate &&
+                  profile.provider !== "builtin_onnx" &&
+                  !profile.active &&
+                  profile.status !== "reindexing" && (
+                    <button
+                      className="px-button px-button--secondary"
+                      type="button"
+                      disabled={pending}
+                      aria-label={`${copyFor(locale, "編輯", "Edit")} ${embeddingModelName(profile)} · ${connectionLabel(connections, profile.connection_reference, locale)}`}
+                      onClick={() => edit(profile)}
+                    >
+                      {copyFor(locale, "編輯", "Edit")}
+                    </button>
+                  )}
+                <button
+                  className="px-button px-button--secondary"
+                  disabled={pending || profile.status === "reindexing"}
+                  aria-label={`${copyFor(locale, "測試模型", "Test model")} ${embeddingModelName(profile)} · ${connectionLabel(connections, profile.connection_reference, locale)}`}
+                  onClick={() => onProbe(profile.profile_id)}
+                  type="button"
+                >
+                  {pending && pendingProfileId === profile.profile_id
+                    ? copyFor(locale, "正在測試…", "Testing…")
+                    : copyFor(locale, "測試模型", "Test model")}
+                </button>
+                {managementActions && !profile.active && (
                   <>
                     <ConfirmButton
+                      className="px-button px-button--primary"
                       locale={locale}
-                      title={
-                        chromeLocale(locale) === "zh-TW"
-                          ? adminTemplate(
-                              locale,
-                            )`由 Ollama 安裝「${profile.model_id}」？`
-                          : `Install “${profile.model_id}” through Ollama?`
+                      title={copyFor(
+                        locale,
+                        "重建索引並啟用？",
+                        "Rebuild and activate?",
+                      )}
+                      description={copyFor(
+                        locale,
+                        "更換資料查找模型需要完整重建索引。重建完成前會保留目前公開資料。",
+                        "Changing the content finder model requires a full reindex. Current public data remains available until it finishes.",
+                      )}
+                      confirmLabel={copyFor(
+                        locale,
+                        "重建並啟用",
+                        "Rebuild and activate",
+                      )}
+                      disabled={
+                        pending ||
+                        !profile.last_probed_at ||
+                        Boolean(profile.last_error_code) ||
+                        !["ready", "reindex_required"].includes(profile.status)
                       }
-                      description={copy.installModelConfirm}
-                      confirmLabel={copyFor(locale, "安裝", "Install")}
-                      disabled={pending}
-                      onConfirm={() => onOllamaPull(profile.profile_id)}
+                      onConfirm={() => onActivate(profile.profile_id)}
                     >
-                      {copy.pullModel}
-                    </ConfirmButton>
-                    <ConfirmButton
-                      locale={locale}
-                      title={
-                        chromeLocale(locale) === "zh-TW"
-                          ? adminTemplate(
-                              locale,
-                            )`由 Ollama 刪除「${profile.model_id}」？`
-                          : `Delete “${profile.model_id}” through Ollama?`
-                      }
-                      description={copy.deleteModelConfirm}
-                      confirmLabel={copyFor(locale, "刪除", "Delete")}
-                      destructive
-                      disabled={pending}
-                      onConfirm={() => onOllamaDelete(profile.profile_id)}
-                    >
-                      {copy.deleteModel}
+                      {profile.status === "reindex_required"
+                        ? copyFor(
+                            locale,
+                            "更新網站資料並啟用",
+                            "Update website data and activate",
+                          )
+                        : copy.activate}
                     </ConfirmButton>
                   </>
                 )}
+                {managementActions &&
+                  profile.provider === "ollama" &&
+                  !profile.active && (
+                    <>
+                      <ConfirmButton
+                        className="px-button px-button--secondary"
+                        locale={locale}
+                        title={
+                          chromeLocale(locale) === "zh-TW"
+                            ? adminTemplate(
+                                locale,
+                              )`由 Ollama 安裝「${profile.model_id}」？`
+                            : `Install “${profile.model_id}” through Ollama?`
+                        }
+                        description={copy.installModelConfirm}
+                        confirmLabel={copyFor(locale, "安裝", "Install")}
+                        disabled={pending}
+                        onConfirm={() => onOllamaPull(profile.profile_id)}
+                      >
+                        {copy.pullModel}
+                      </ConfirmButton>
+                      <ConfirmButton
+                        className="px-button px-button--danger-quiet model-card__danger"
+                        locale={locale}
+                        title={
+                          chromeLocale(locale) === "zh-TW"
+                            ? adminTemplate(
+                                locale,
+                              )`由 Ollama 刪除「${profile.model_id}」？`
+                            : `Delete “${profile.model_id}” through Ollama?`
+                        }
+                        description={copy.deleteModelConfirm}
+                        confirmLabel={copyFor(locale, "刪除", "Delete")}
+                        destructive
+                        disabled={pending}
+                        onConfirm={() => onOllamaDelete(profile.profile_id)}
+                      >
+                        {copy.deleteModel}
+                      </ConfirmButton>
+                    </>
+                  )}
+                <DeleteSettingButton
+                  locale={locale}
+                  name={embeddingModelName(profile)}
+                  kind="model"
+                  pending={pending}
+                  blockedReason={
+                    profile.active
+                      ? copyFor(
+                          locale,
+                          "公開網站正在使用此模型，請先到進階設定切換模型後再刪除。",
+                          "The public site uses this model. Switch to another model in advanced settings before deleting it.",
+                        )
+                      : profile.status === "reindexing"
+                        ? copyFor(
+                            locale,
+                            "此模型正在重建索引，完成後才能刪除。",
+                            "This model is rebuilding the index. Wait for completion before deleting it.",
+                          )
+                        : undefined
+                  }
+                  onDelete={() => onDelete(profile.profile_id)}
+                />
+              </div>
               <details className="model-card__technical">
                 <summary>{copy.technical}</summary>
                 <dl>
@@ -760,7 +773,11 @@ export function EmbeddingProfilePanel({
                 />
               </label>
             </details>
-            <button disabled={pending} type="submit">
+            <button
+              className="px-button px-button--primary"
+              disabled={pending}
+              type="submit"
+            >
               {editingId
                 ? copyFor(locale, "儲存修改", "Save changes")
                 : copy.create}

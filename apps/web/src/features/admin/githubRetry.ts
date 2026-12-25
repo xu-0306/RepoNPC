@@ -20,13 +20,6 @@ export function githubRateLimitDetail(
   nowMs: number = Date.now(),
 ): string {
   const waiting = retryAfterSeconds !== undefined && retryAfterSeconds > 0;
-  if (locale === "es") {
-    const why =
-      "GitHub solo permite 60 lecturas por hora a las aplicaciones sin sesión iniciada y la cuota de esta hora está casi agotada. No se pierde nada: el progreso terminado y tus ajustes se conservan.";
-    return waiting
-      ? `${why} Inténtalo de nuevo en unos ${formatDuration(retryAfterSeconds, locale)}. Se espera hacia las ${clockAfter(retryAfterSeconds, locale, nowMs)}; mientras tanto puedes configurar otras cosas.`
-      : `${why} La cuota se renueva cada hora; inténtalo más tarde y mientras tanto puedes configurar otras cosas.`;
-  }
   const why = copyFor(
     locale,
     "GitHub 對未登入的程式每小時只開放 60 次讀取，這個小時的額度快用完了。沒有任何內容遺失，已完成的進度與設定都會保留。",
@@ -56,9 +49,6 @@ export function githubRateLimitMessage(
   nowMs: number = Date.now(),
 ): string {
   const detail = githubRateLimitDetail(locale, retryAfterSeconds, nowMs);
-  if (locale === "es") {
-    return `RepoNPC pausó las tareas que necesitan datos nuevos para evitar un bloqueo de GitHub. ${detail}`;
-  }
   return `${githubRateLimitLabel(locale)}${copyFor(locale, "。", ". ")}${detail}`;
 }
 
@@ -81,9 +71,7 @@ export function formatDuration(
 
   const estimate = style === "estimate";
   if (estimate && seconds < 60) {
-    return locale === "es"
-      ? "menos de un minuto"
-      : copyFor(locale, "不到 1 分鐘", "less than a minute");
+    return copyFor(locale, "不到 1 分鐘", "less than a minute");
   }
   const totalMinutes = estimate ? Math.round(seconds / 60) : wholeMinutes;
   const hours = Math.floor(totalMinutes / 60);
@@ -103,7 +91,7 @@ export function formatDuration(
   const duration = parts.join(" ");
   if (!estimate) return duration;
   if (chinese) return adminTemplate(locale)`約 ${duration}`;
-  return locale === "es" ? `alrededor de ${duration}` : `about ${duration}`;
+  return `about ${duration}`;
 }
 
 function clockAfter(seconds: number, locale: Locale, nowMs: number): string {

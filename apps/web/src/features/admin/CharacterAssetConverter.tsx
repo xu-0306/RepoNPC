@@ -731,7 +731,10 @@ export function CharacterAssetConverter({
         <p>{copy.subtitle}</p>
       </header>
       <div className="character-converter__workbench px-panel px-panel--raised">
-        <div className="character-converter__editor">
+        <div
+          className="character-converter__editor"
+          data-has-result={result ? "true" : "false"}
+        >
           <div className="character-converter__animation-preview">
             <h2>{copy.animationPreview}</h2>
             <div className="character-converter__pedestal px-panel px-panel--inset">
@@ -910,6 +913,7 @@ export function CharacterAssetConverter({
                       <code>{candidate.source_path}</code>
                       <button
                         aria-label={`${copy.useCandidate}: ${candidate.source_path}`}
+                        className="px-button px-button--secondary"
                         disabled={pending || disabled}
                         onClick={() => void prepare(candidate.candidate_id)}
                         type="button"
@@ -968,6 +972,7 @@ export function CharacterAssetConverter({
                     >
                       <button
                         aria-pressed={cleanupChoice === "cleaned"}
+                        className="px-button px-button--secondary"
                         disabled={pending || disabled}
                         onClick={() => void chooseCleanup("cleaned")}
                         type="button"
@@ -976,6 +981,7 @@ export function CharacterAssetConverter({
                       </button>
                       <button
                         aria-pressed={cleanupChoice === "original"}
+                        className="px-button px-button--secondary"
                         disabled={pending || disabled}
                         onClick={() => void chooseCleanup("original")}
                         type="button"
@@ -995,6 +1001,7 @@ export function CharacterAssetConverter({
                     </h3>
                     <p>{copy.alignmentHelp}</p>
                     <button
+                      className="px-button px-button--secondary"
                       disabled={pending || disabled}
                       onClick={() => void suggestAlignment()}
                       type="button"
@@ -1036,6 +1043,7 @@ export function CharacterAssetConverter({
                               (_, frame) => (
                                 <button
                                   aria-pressed={selectedFrame === frame}
+                                  className="px-button px-button--secondary"
                                   disabled={pending}
                                   key={frame}
                                   onClick={() => selectFrame(frame)}
@@ -1077,6 +1085,7 @@ export function CharacterAssetConverter({
                                       </span>
                                       <input
                                         aria-invalid={!offsetDraftValid}
+                                        className="px-field px-field--compact"
                                         disabled={pending || disabled}
                                         max={maximum}
                                         min={minimum}
@@ -1115,6 +1124,7 @@ export function CharacterAssetConverter({
                                   ] as const
                                 ).map(([label, dx, dy]) => (
                                   <button
+                                    className="px-button px-button--secondary"
                                     disabled={pending || !canNudge(dx, dy)}
                                     key={label}
                                     onClick={() => nudgeFrame(dx, dy)}
@@ -1125,6 +1135,7 @@ export function CharacterAssetConverter({
                                 ))}
                               </div>
                               <button
+                                className="px-button px-button--secondary"
                                 onClick={() => setSelectedFrame(null)}
                                 type="button"
                               >
@@ -1135,6 +1146,7 @@ export function CharacterAssetConverter({
                         </details>
                         <div className="character-converter__alignment-actions">
                           <button
+                            className="px-button px-button--primary"
                             disabled={
                               pending ||
                               disabled ||
@@ -1149,6 +1161,7 @@ export function CharacterAssetConverter({
                               : copy.alignmentApply}
                           </button>
                           <button
+                            className="px-button px-button--secondary"
                             disabled={
                               pending || (!hasAlignmentEdits && !alignedAsset)
                             }

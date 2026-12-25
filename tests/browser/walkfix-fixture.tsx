@@ -14,13 +14,13 @@ const params = new URLSearchParams(location.search);
 const view = params.get("view");
 const adminLocale = params.get("locale") === "en" ? "en" : "zh-TW";
 const noAction = () => {};
-const supported = ["zh-TW", "zh-CN", "en", "es"];
+const supported = ["zh-TW", "zh-CN", "en"];
 const profile = {
   schema_version: 1,
   locale: "zh-TW",
   available_locales: supported.map((tag, index) => ({
     tag,
-    endonym: ["繁體中文", "简体中文", "English", "Español"][index],
+    endonym: ["繁體中文", "简体中文", "English"][index],
   })),
   profile: {
     display_name: "Fixture owner",
@@ -44,6 +44,7 @@ const profile = {
 };
 
 function VisitorFixture() {
+  const [locale, setLocale] = useState("zh-TW");
   const [question, setQuestion] = useState("");
   const [submitted, setSubmitted] = useState([]);
   return (
@@ -52,8 +53,8 @@ function VisitorFixture() {
         chatAvailable
         canAskSuggestion={() => true}
         characterState="idle"
-        locale="zh-TW"
-        onLocaleChange={noAction}
+        locale={locale}
+        onLocaleChange={setLocale}
         onQuestionChange={setQuestion}
         onRecheckStatus={noAction}
         onRetry={noAction}
@@ -61,7 +62,7 @@ function VisitorFixture() {
         onSelectSuggestion={setQuestion}
         onSubmit={() => setSubmitted((current) => [...current, question])}
         pending={false}
-        profile={profile}
+        profile={{ ...profile, locale }}
         profileError={false}
         question={question}
         reducedMotion
@@ -72,10 +73,11 @@ function VisitorFixture() {
                 {
                   id: "answer",
                   role: "assistant",
-                  content: "Use the project's helper.",
+                  content:
+                    "Use the project's helper [S1]. Keep [S2] and `[S1]` as text.",
                   citations: [
                     {
-                      id: "source",
+                      id: "S1",
                       evidence_class: "REPOSITORY_FACT",
                       repository: "fixture/project",
                       commit_sha: "a".repeat(40),
@@ -115,14 +117,20 @@ function AdminFixture() {
   const [state, setState] = useState(() => ({
     ...initialGuidedOnboardingState(),
     step: view === "retry" ? "analysis" : view,
-    locales: { default: "zh-TW", supported: ["zh-TW", "en"] },
-    selectionConfirmed: true,
+    githubAccount: "fixture",
+    locales: {
+      default: "zh-TW",
+      supported: view === "profile" ? supported : ["zh-TW", "en"],
+    },
+    selectionConfirmed: view !== "repositories",
     profileConfirmed: view === "draft",
     profile:
       view === "profile"
         ? {
             ...initialGuidedOnboardingState().profile,
-            greeting: { "zh-TW": "", en: "" },
+            headline: { "zh-TW": "", "zh-CN": "", en: "" },
+            bio: { "zh-TW": "", "zh-CN": "", en: "" },
+            greeting: { "zh-TW": "", "zh-CN": "", en: "" },
           }
         : {
             displayName: "Fixture Owner",

@@ -115,6 +115,29 @@ interface ShareMetadata {
 }
 type Request = <T>(path: string, options?: RequestInit) => Promise<T>;
 
+const SHARE_NAV_TARGETS = [
+  "#local-publication-heading",
+  "#publication-appearance",
+  "#visitor-questions-heading",
+  "#pages-share-panel-heading",
+  "#github-share-guide-heading",
+  "#visitor-gateway-heading",
+] as const;
+
+type ShareNavTarget = (typeof SHARE_NAV_TARGETS)[number];
+
+function isShareNavTarget(value: string): value is ShareNavTarget {
+  return (SHARE_NAV_TARGETS as readonly string[]).includes(value);
+}
+
+function initialShareNavTarget(): ShareNavTarget {
+  if (typeof window !== "undefined") {
+    const hash = window.location?.hash ?? "";
+    if (isShareNavTarget(hash)) return hash;
+  }
+  return "#local-publication-heading";
+}
+
 function MissingDescriptionMessage({
   locale,
   minutes,
@@ -228,8 +251,8 @@ function publicationErrorMessage(
     case "SHARING_EXPORT_TOO_LARGE":
       return copyFor(
         locale,
-        "README 超過 GitHub 可顯示的 500 KiB 上限。請縮減公開介紹或作品文字，套用後重新匯出、上傳並核對 Pages 網站，再重試。原有 README 不會被改動。",
-        "README exceeds GitHub's 500 KiB display limit. Shorten the public introduction or project text, apply it, then export, upload and verify the Pages site again before retrying. Your existing README is unchanged.",
+        "README 超過 GitHub 可顯示的 500 KiB 上限。請重新核對 Pages 網站及名片後再試。原有 README 不會被改動。",
+        "README exceeds GitHub's 500 KiB display limit. Check the Pages site and card again before retrying. Your existing README is unchanged.",
       );
     case "PORTFOLIO_BUSY":
     case "EMBEDDING_REINDEX_ACTIVE":
@@ -331,6 +354,7 @@ export function LocalPublishingWorkspace({
   repositories,
   onAddClaim,
   onActiveSceneChange,
+  onSavePendingChange,
   draftUnsaved = false,
 }: {
   locale: AdminLocale;
@@ -347,6 +371,7 @@ export function LocalPublishingWorkspace({
   repositories: string[];
   onAddClaim: (repository: string, kind: ClaimKind) => void;
   onActiveSceneChange?: (state: SceneAppearanceState | null) => void;
+  onSavePendingChange?: (pending: boolean) => void;
   draftUnsaved?: boolean;
 }) {
   const zh = chromeLocale(locale) === "zh-TW";
@@ -402,6 +427,80 @@ export function LocalPublishingWorkspace({
   }, [pagesLogin]);
   const onActiveSceneChangeRef = useRef(onActiveSceneChange);
   onActiveSceneChangeRef.current = onActiveSceneChange;
+  const onSavePendingChangeRef = useRef(onSavePendingChange);
+  onSavePendingChangeRef.current = onSavePendingChange;
+  const draftSavePendingRef = useRef(false);
+  const pagesOperationPendingRef = useRef(false);
+  const readmeDownloadPendingRef = useRef(false);
+  const savePendingRef = useRef(false);
+  const navClickUntil = useRef(0);
+  const clickedNavTargetRef = useRef<ShareNavTarget | null>(null);
+  const [pendingPagesUrl, setPendingPagesUrl] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<ShareNavTarget>(
+    initialShareNavTarget(),
+  );
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [liveChatToggled, setLiveChatToggled] = useState<boolean | null>(null);
+  const [approvedQuestionsCount, setApprovedQuestionsCount] = useState<
+    number | null
+  >(null);
+  const liveChatOpen =
+    liveChatToggled ?? Boolean(pagesSharingState?.live_chat_origin);
+  function syncNavigationLock() {
+    const next =
+      draftSavePendingRef.current ||
+      pagesOperationPendingRef.current ||
+      readmeDownloadPendingRef.current;
+    if (savePendingRef.current === next) return;
+    savePendingRef.current = next;
+    onSavePendingChangeRef.current?.(next);
+  }
+  function revealNavTarget(target: ShareNavTarget) {
+    if (
+      typeof document === "undefined" ||
+      typeof document.getElementById !== "function"
+    ) {
+      return;
+    }
+    const element = document.getElementById(target.slice(1));
+    if (!element) return;
+    const focusTarget =
+      element.tagName === "DETAILS"
+        ? ((element.querySelector?.("summary") as HTMLElement | null) ??
+          element)
+        : element;
+    element.scrollIntoView?.({ block: "start", behavior: "instant" });
+    if (focusTarget.tagName !== "SUMMARY") {
+      focusTarget.tabIndex = -1;
+    }
+    focusTarget.focus?.({ preventScroll: true });
+  }
+  function selectNavSection(target: ShareNavTarget) {
+    navClickUntil.current = Date.now() + 600;
+    clickedNavTargetRef.current = target;
+    setActiveSection(target);
+    revealNavTarget(target);
+  }
+  function openOptionalSection(
+    target: "#publication-appearance" | "#visitor-gateway-heading",
+    detailsId: "publication-appearance" | "publication-live-chat",
+  ) {
+    if (detailsId === "publication-appearance") {
+      setAppearanceOpen(true);
+    } else {
+      setLiveChatToggled(true);
+    }
+    if (
+      typeof document !== "undefined" &&
+      typeof document.getElementById === "function"
+    ) {
+      const panel = document.getElementById(detailsId);
+      if (panel && "open" in panel) {
+        (panel as HTMLDetailsElement).open = true;
+      }
+    }
+    selectNavSection(target);
+  }
   const [previewPending, setPreviewPending] = useState(false);
   const [previewError, setPreviewError] = useState<
     ((locale: LanguageTag) => string) | null
@@ -419,6 +518,106 @@ export function LocalPublishingWorkspace({
     return () => {
       mounted.current = false;
       previewGeneration.current += 1;
+      draftSavePendingRef.current = false;
+      pagesOperationPendingRef.current = false;
+      readmeDownloadPendingRef.current = false;
+      syncNavigationLock();
+    };
+  }, []);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncFromHash = () => {
+      const hash = window.location?.hash ?? "";
+      if (!isShareNavTarget(hash)) return;
+      navClickUntil.current = Date.now() + 600;
+      clickedNavTargetRef.current = hash;
+      setActiveSection(hash);
+      if (hash === "#publication-appearance") {
+        setAppearanceOpen(true);
+        const panel =
+          typeof document !== "undefined" &&
+          typeof document.getElementById === "function"
+            ? document.getElementById("publication-appearance")
+            : null;
+        if (panel && "open" in panel) {
+          (panel as HTMLDetailsElement).open = true;
+        }
+      } else if (hash === "#visitor-gateway-heading") {
+        setLiveChatToggled(true);
+        const panel =
+          typeof document !== "undefined" &&
+          typeof document.getElementById === "function"
+            ? document.getElementById("publication-live-chat")
+            : null;
+        if (panel && "open" in panel) {
+          (panel as HTMLDetailsElement).open = true;
+        }
+      }
+      revealNavTarget(hash);
+    };
+    syncFromHash();
+    const clearPinnedOnScroll = () => {
+      if (Date.now() >= navClickUntil.current) {
+        clickedNavTargetRef.current = null;
+      }
+    };
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("hashchange", syncFromHash);
+      window.addEventListener("scroll", clearPinnedOnScroll, { passive: true });
+    }
+    let observer: IntersectionObserver | null = null;
+    if (
+      typeof IntersectionObserver === "function" &&
+      typeof document !== "undefined" &&
+      typeof document.getElementById === "function"
+    ) {
+      const idToTarget = new Map<Element, ShareNavTarget>();
+      const visibleTargets = new Set<ShareNavTarget>();
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const matched = idToTarget.get(entry.target);
+            if (!matched) continue;
+            if (entry.isIntersecting) visibleTargets.add(matched);
+            else visibleTargets.delete(matched);
+          }
+          if (Date.now() < navClickUntil.current) return;
+          if (
+            clickedNavTargetRef.current &&
+            visibleTargets.has(clickedNavTargetRef.current)
+          ) {
+            return;
+          }
+          const firstVisible = SHARE_NAV_TARGETS.find((target) =>
+            visibleTargets.has(target),
+          );
+          if (firstVisible) {
+            clickedNavTargetRef.current = null;
+            setActiveSection(firstVisible);
+          }
+        },
+        { rootMargin: "0px 0px -20% 0px", threshold: 0 },
+      );
+      for (const target of SHARE_NAV_TARGETS) {
+        const observedId =
+          target === "#visitor-gateway-heading"
+            ? "publication-live-chat"
+            : target.slice(1);
+        const element =
+          document.getElementById(observedId) ??
+          document.getElementById(target.slice(1));
+        if (element) {
+          idToTarget.set(element, target);
+          observer.observe(element);
+        }
+      }
+    }
+    return () => {
+      if (typeof window.removeEventListener === "function") {
+        window.removeEventListener("hashchange", syncFromHash);
+        window.removeEventListener("scroll", clearPinnedOnScroll);
+      }
+      observer?.disconnect();
     };
   }, []);
   useEffect(() => {
@@ -487,9 +686,12 @@ export function LocalPublishingWorkspace({
     const poll = async () => {
       const generation = sceneGeneration.current;
       const sharingGeneration = pagesGeneration.current;
+      const pollSharing = !pagesOperationPendingRef.current;
       const [statusResult, sharingResult] = await Promise.allSettled([
         request<PublicationStatus>("/api/admin/portfolio/status"),
-        request<PagesSharingState>("/api/admin/sharing/state"),
+        pollSharing
+          ? request<PagesSharingState>("/api/admin/sharing/state")
+          : Promise.resolve(null),
       ]);
       if (!closed && sceneGeneration.current === generation) {
         setStatusLoading(false);
@@ -502,7 +704,11 @@ export function LocalPublishingWorkspace({
           setStatus(null);
           onActiveSceneChangeRef.current?.(null);
         }
-        if (pagesGeneration.current === sharingGeneration) {
+        if (
+          pollSharing &&
+          !pagesOperationPendingRef.current &&
+          pagesGeneration.current === sharingGeneration
+        ) {
           setPagesSharingState(
             sharingResult.status === "fulfilled" ? sharingResult.value : null,
           );
@@ -598,55 +804,62 @@ export function LocalPublishingWorkspace({
     prepareNpcLabel(targetLocale, Boolean(status?.index_ready));
   const prepareLabel = prepareLabelFor(locale);
   async function save(prepare: boolean) {
-    const saved = await request<LocalDraftBody>("/api/admin/portfolio", {
-      method: "PUT",
-      body: JSON.stringify(body),
-    });
-    if (!mounted.current) return;
-    onStored(saved);
-    if (prepare) {
-      try {
-        const result = await request<PublicationStatus>(
-          "/api/admin/portfolio/prepare",
-          {
-            method: "POST",
-            body: JSON.stringify({
-              expected_revision: saved.revision,
-              selection_generation: selection?.selection.generation,
-              confirmed: true,
-            }),
-          },
-        );
-        if (mounted.current) setStatus(result);
-      } catch (error) {
-        if (mounted.current)
-          setNotice({
-            scope: "local",
-            error: true,
-            message: (targetLocale) =>
-              copyFor(
-                targetLocale,
-                "草稿已儲存在本機，但尚無法確認 NPC 準備結果。",
-                "The draft was saved locally, but NPC preparation could not be confirmed. ",
-              ) +
-              publicationErrorMessage(
-                targetLocale,
-                error,
-                null,
-                Boolean(status?.index_ready),
-              ),
-          });
-      }
-    } else
-      setNotice({
-        scope: "local",
-        message: (locale) =>
-          chromeLocale(locale) === "zh-TW"
-            ? adminTemplate(
-                locale,
-              )`已儲存在本機。訪客內容尚未變更。要更新訪客內容，按「${prepareLabelFor(locale)}」。接著完成${sectionRef("zh-TW", "pages")}（Pages）。再完成${sectionRef("zh-TW", "profile")}（README）。`
-            : `Saved locally. Visitor content has not changed. To update visitor content, select ${prepareLabelFor(locale)}. Then complete ${sectionRef("en", "pages")} (Pages). Next, complete ${sectionRef("en", "profile")} (README).`,
+    draftSavePendingRef.current = true;
+    syncNavigationLock();
+    try {
+      const saved = await request<LocalDraftBody>("/api/admin/portfolio", {
+        method: "PUT",
+        body: JSON.stringify(body),
       });
+      if (!mounted.current) return;
+      onStored(saved);
+      if (prepare) {
+        try {
+          const result = await request<PublicationStatus>(
+            "/api/admin/portfolio/prepare",
+            {
+              method: "POST",
+              body: JSON.stringify({
+                expected_revision: saved.revision,
+                selection_generation: selection?.selection.generation,
+                confirmed: true,
+              }),
+            },
+          );
+          if (mounted.current) setStatus(result);
+        } catch (error) {
+          if (mounted.current)
+            setNotice({
+              scope: "local",
+              error: true,
+              message: (targetLocale) =>
+                copyFor(
+                  targetLocale,
+                  "草稿已儲存在本機，但尚無法確認 NPC 準備結果。",
+                  "The draft was saved locally, but NPC preparation could not be confirmed. ",
+                ) +
+                publicationErrorMessage(
+                  targetLocale,
+                  error,
+                  null,
+                  Boolean(status?.index_ready),
+                ),
+            });
+        }
+      } else
+        setNotice({
+          scope: "local",
+          message: (locale) =>
+            chromeLocale(locale) === "zh-TW"
+              ? adminTemplate(
+                  locale,
+                )`已儲存在本機。訪客內容尚未變更。要更新訪客內容，按「${prepareLabelFor(locale)}」。接著完成${sectionRef("zh-TW", "pages")}（Pages）。再完成${sectionRef("zh-TW", "profile")}（README）。`
+              : `Saved locally. Visitor content has not changed. To update visitor content, select ${prepareLabelFor(locale)}. Then complete ${sectionRef("en", "pages")} (Pages). Next, complete ${sectionRef("en", "profile")} (README).`,
+        });
+    } finally {
+      draftSavePendingRef.current = false;
+      syncNavigationLock();
+    }
   }
   async function checkProfile() {
     const chosen = githubAccount(account);
@@ -760,52 +973,64 @@ export function LocalPublishingWorkspace({
       }, 0);
       return;
     }
-    const response = await fetch(
-      `/api/admin/sharing/readme?locale=${contentLocale}`,
-      {
-        credentials: "same-origin",
-        cache: "no-store",
-      },
-    );
-    if (!response.ok) {
-      const failure = await response.json();
-      throw new Error(failure?.error?.code ?? "SHARING_EXPORT_UNAVAILABLE");
+    if (!previewOnly) {
+      readmeDownloadPendingRef.current = true;
+      syncNavigationLock();
     }
-    if (
-      response.headers.get("content-type") !== "text/markdown; charset=utf-8" ||
-      response.headers.get("content-disposition") !==
-        'attachment; filename="README.md"'
-    )
-      throw new Error("SHARING_EXPORT_INVALID");
-    const file = await response.blob();
-    if (!mounted.current || readmeKeyRef.current !== requestedKey) return;
-    if (previewOnly) {
-      const text = await file.text();
+    try {
+      const response = await fetch(
+        `/api/admin/sharing/readme?locale=${contentLocale}`,
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+        },
+      );
+      if (!response.ok) {
+        const failure = await response.json();
+        throw new Error(failure?.error?.code ?? "SHARING_EXPORT_UNAVAILABLE");
+      }
+      if (
+        response.headers.get("content-type") !==
+          "text/markdown; charset=utf-8" ||
+        response.headers.get("content-disposition") !==
+          'attachment; filename="README.md"'
+      )
+        throw new Error("SHARING_EXPORT_INVALID");
+      const file = await response.blob();
       if (!mounted.current || readmeKeyRef.current !== requestedKey) return;
-      setReadmePreview({ key: requestedKey, text });
-      setTimeout(() => {
-        if (mounted.current && readmeKeyRef.current === requestedKey)
-          document.getElementById("github-share-readme-preview")?.focus();
-      }, 0);
-      return;
+      if (previewOnly) {
+        const text = await file.text();
+        if (!mounted.current || readmeKeyRef.current !== requestedKey) return;
+        setReadmePreview({ key: requestedKey, text });
+        setTimeout(() => {
+          if (mounted.current && readmeKeyRef.current === requestedKey)
+            document.getElementById("github-share-readme-preview")?.focus();
+        }, 0);
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "README.md";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice({
+        scope: "share",
+        message: (locale) =>
+          copyFor(
+            locale,
+            "等候 README.md 下載完成。開啟下方的 GitHub 個人頁專案連結。上傳到專案最外層。已有 README 時，先比較內容。保留原有介紹。",
+            "Wait for README.md to finish downloading. Open the GitHub profile repository link below. Upload it outside all folders. Compare any existing README first. Keep your existing introduction.",
+          ),
+      });
+    } finally {
+      if (!previewOnly) {
+        readmeDownloadPendingRef.current = false;
+        syncNavigationLock();
+      }
     }
-    const url = URL.createObjectURL(file);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "README.md";
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNotice({
-      scope: "share",
-      message: (locale) =>
-        copyFor(
-          locale,
-          "等候 README.md 下載完成。開啟下方的 GitHub 個人頁專案連結。上傳到專案最外層。已有 README 時，先比較內容。保留原有介紹。",
-          "Wait for README.md to finish downloading. Open the GitHub profile repository link below. Upload it outside all folders. Compare any existing README first. Keep your existing introduction.",
-        ),
-    });
   }
   const links = chosen
     ? {
@@ -922,28 +1147,84 @@ export function LocalPublishingWorkspace({
           )}
         >
           <a
-            aria-current="step"
+            aria-current={
+              activeSection === "#local-publication-heading"
+                ? "step"
+                : undefined
+            }
             className="px-chip"
             href="#local-publication-heading"
+            onClick={() => selectNavSection("#local-publication-heading")}
           >
             {`${sectionNumber("prepare")} ${copyFor(locale, "預覽與試聊", "Preview & try")}`}
           </a>
-          <a className="px-chip" href="#publication-appearance">
+          <a
+            aria-current={
+              activeSection === "#publication-appearance" ? "step" : undefined
+            }
+            className="px-chip"
+            href="#publication-appearance"
+            onClick={() =>
+              openOptionalSection(
+                "#publication-appearance",
+                "publication-appearance",
+              )
+            }
+          >
             {copyFor(locale, "外觀（選填）", "Appearance (optional)")}
           </a>
-          <a className="px-chip" href="#pages-share-panel-heading">
+          <a
+            aria-current={
+              activeSection === "#visitor-questions-heading"
+                ? "step"
+                : undefined
+            }
+            className="px-chip"
+            href="#visitor-questions-heading"
+            onClick={() => selectNavSection("#visitor-questions-heading")}
+          >
+            {copyFor(
+              locale,
+              "訪客問答（選填）",
+              "Visitor questions (optional)",
+            )}
+          </a>
+          <a
+            aria-current={
+              activeSection === "#pages-share-panel-heading"
+                ? "step"
+                : undefined
+            }
+            className="px-chip"
+            href="#pages-share-panel-heading"
+            onClick={() => selectNavSection("#pages-share-panel-heading")}
+          >
             {`${sectionNumber("pages")} Pages`}
           </a>
-          <a className="px-chip" href="#github-share-guide-heading">
+          <a
+            aria-current={
+              activeSection === "#github-share-guide-heading"
+                ? "step"
+                : undefined
+            }
+            className="px-chip"
+            href="#github-share-guide-heading"
+            onClick={() => selectNavSection("#github-share-guide-heading")}
+          >
             {`${sectionNumber("profile")} README`}
           </a>
           <a
+            aria-current={
+              activeSection === "#visitor-gateway-heading" ? "step" : undefined
+            }
             className="px-chip"
             href="#visitor-gateway-heading"
-            onClick={() => {
-              const panel = document.getElementById("publication-live-chat");
-              if (panel instanceof HTMLDetailsElement) panel.open = true;
-            }}
+            onClick={() =>
+              openOptionalSection(
+                "#visitor-gateway-heading",
+                "publication-live-chat",
+              )
+            }
           >
             {`${sectionNumber("liveChat")} ${copyFor(locale, "即時聊天（選填）", "Live chat (optional)")}`}
           </a>
@@ -1255,6 +1536,8 @@ export function LocalPublishingWorkspace({
       <details
         id="publication-appearance"
         className="publication-optional px-panel"
+        open={appearanceOpen}
+        onToggle={(event) => setAppearanceOpen(event.currentTarget.open)}
       >
         <summary>
           {copyFor(
@@ -1349,6 +1632,7 @@ export function LocalPublishingWorkspace({
         request={request}
         repositories={repositories}
         bundleId={status?.active_bundle_id ?? null}
+        onApprovedCountChange={setApprovedQuestionsCount}
       />
       <PagesSharePanel
         account={account}
@@ -1356,19 +1640,25 @@ export function LocalPublishingWorkspace({
         locale={locale}
         request={request}
         observedState={pagesSharingState}
+        approvedQuestionsCount={approvedQuestionsCount}
+        liveChatActive={Boolean(pagesSharingState?.live_chat_origin)}
         onStateChange={(updated) => {
           pagesGeneration.current += 1;
           setPagesSharingState(updated);
         }}
         onOperationPendingChange={(value) => {
+          pagesOperationPendingRef.current = value;
           if (value) pagesGeneration.current += 1;
+          syncNavigationLock();
         }}
+        onPendingUrlChange={setPendingPagesUrl}
       />
       <GitHubShareGuide
         locale={locale}
         contentLocale={contentLocale}
         account={account}
         verifiedPagesUrl={verifiedPagesUrl}
+        pendingPagesUrl={pendingPagesUrl}
         profileStatus={metadata?.profile_status ?? "unchecked"}
         imageStatus={metadata?.image_status ?? "unchecked"}
         repositoryUrl={metadata?.repository_url ?? links?.repository ?? null}
@@ -1441,7 +1731,8 @@ export function LocalPublishingWorkspace({
       <details
         className="publication-optional px-panel"
         id="publication-live-chat"
-        open={Boolean(pagesSharingState?.live_chat_origin)}
+        open={liveChatOpen}
+        onToggle={(event) => setLiveChatToggled(event.currentTarget.open)}
       >
         <summary>
           {copyFor(locale, "即時聊天（選填）", "Live chat (optional)")}

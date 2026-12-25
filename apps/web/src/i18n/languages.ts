@@ -44,16 +44,6 @@ export const LANGUAGES = [
     title_max: 80,
     chrome: "en",
   },
-  {
-    tag: "es",
-    endonym: "Español",
-    english_name: "Spanish",
-    scripts: ["LATIN"],
-    direction: "ltr",
-    match: ["es"],
-    title_max: 80,
-    chrome: "en",
-  },
 ] as const satisfies readonly Language[];
 
 export type LanguageTag = (typeof LANGUAGES)[number]["tag"];

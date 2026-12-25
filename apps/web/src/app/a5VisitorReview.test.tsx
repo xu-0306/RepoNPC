@@ -135,13 +135,13 @@ describe("Main's independent shared visitor review", () => {
       }),
     );
     const buttons = markup.match(
-      /<ul class="answer-suggestions">([\s\S]*?)<\/ul>/,
+      /<ul[^>]*class="answer-suggestions"[^>]*>([\s\S]*?)<\/ul>/,
     )?.[1];
     expect(buttons).toContain(
-      '<button lang="en" type="button">Current approved FAQ</button>',
+      '<button class="px-chip" data-suggestion-action="approved" lang="en" type="button">Current approved FAQ</button>',
     );
     expect(buttons).toContain(
-      '<button disabled="" lang="en" type="button">Stale FAQ</button>',
+      '<button class="px-chip" data-suggestion-action="unavailable" disabled="" lang="en" type="button">Stale FAQ</button>',
     );
 
     const pendingMarkup = renderToStaticMarkup(
@@ -154,10 +154,10 @@ describe("Main's independent shared visitor review", () => {
       }),
     );
     const pendingButtons = pendingMarkup.match(
-      /<ul class="answer-suggestions">([\s\S]*?)<\/ul>/,
+      /<ul[^>]*class="answer-suggestions"[^>]*>([\s\S]*?)<\/ul>/,
     )?.[1];
     expect(pendingButtons).toContain(
-      '<button disabled="" lang="en" type="button">Current approved FAQ</button>',
+      '<button class="px-chip" data-suggestion-action="approved" disabled="" lang="en" type="button">Current approved FAQ</button>',
     );
   });
 

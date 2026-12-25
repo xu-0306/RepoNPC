@@ -12,7 +12,14 @@ from reponpc.admin.operations import AdminOperations
 from reponpc.cards.render import repository_count_text
 from tests.fixtures.bundles.site_languages import site_data
 
-SITES = [("zh-TW", "en"), ("en",), ("es",), ("zh-CN", "en"), ("zh-TW", "zh-CN", "en", "es")]
+SITES = [
+    ("zh-TW", "en"),
+    ("en",),
+    ("zh-CN",),
+    ("zh-CN", "en"),
+    ("zh-TW", "zh-CN", "en"),
+    ("zh-CN", "en", "zh-TW"),
+]
 
 
 @pytest.mark.parametrize("tags", SITES, ids="-".join)

@@ -5,8 +5,17 @@ import { CharacterRenderer } from "../features/character/CharacterRenderer";
 import { chromeLocale, type LanguageTag } from "../i18n/languages";
 import { messageLocale, messages } from "../i18n/messages";
 import { VisitorConversation } from "./VisitorConversation";
-import { followsNewestEntry } from "./visitorFocus";
 import {
+  focusNewAnswerIfNeeded,
+  followsNewestEntry,
+  handleCitationToggle,
+  isFocusLost,
+  isReadingCitationDetails,
+  syncOpenedCitations,
+} from "./visitorFocus";
+import {
+  linkUsesAccent,
+  schemeLabelText,
   sceneSwatchStyle,
   sceneThemesForScheme,
   sceneThemeStyle,
@@ -28,6 +37,7 @@ interface ExtendedProps extends VisitorPageProps {
 export function VisitorPage(props: ExtendedProps) {
   const {
     locale,
+    availableLocales: availableLocalesProp,
     onLocaleChange,
     profile,
     profileError,
@@ -48,6 +58,7 @@ export function VisitorPage(props: ExtendedProps) {
     onCancel,
     suggestions,
     canAskSuggestion,
+    isApprovedSuggestion,
     onSelectSuggestion,
     profileErrorRef,
     chatStatusRef,
@@ -67,17 +78,33 @@ export function VisitorPage(props: ExtendedProps) {
     compactPreview = false,
   } = props;
   const copy = messages[locale];
-  const availableLocales = profile?.available_locales ?? [];
+  const availableLocales =
+    availableLocalesProp ??
+    (profileError ? [] : (profile?.available_locales ?? []));
   const generatedId = useId().replaceAll(":", "");
   const idPrefix = mode === "preview" ? `preview-${generatedId}` : generatedId;
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const languageSwitcherRef = useRef<HTMLElement>(null);
+  const pendingLocaleFocusRef = useRef<LanguageTag | null>(null);
+  const currentLocaleStateRef = useRef<{
+    profileLocale?: LanguageTag;
+    locale: LanguageTag;
+    profileError: boolean;
+  }>({ profileLocale: profile?.locale, locale, profileError });
+  currentLocaleStateRef.current = {
+    profileLocale: profile?.locale,
+    locale,
+    profileError,
+  };
   const projectsTriggerRef = useRef<HTMLButtonElement>(null);
   const projectsDialogRef = useRef<HTMLDialogElement>(null);
   const appearanceTriggerRef = useRef<HTMLButtonElement>(null);
   const appearancePanelRef = useRef<HTMLElement>(null);
   const conversationScrollRef = useRef<HTMLDivElement>(null);
-  const followingConversationRef = useRef(true);
+  const followingConversationRef = useRef(false);
+  const lastTurnIdRef = useRef<string | undefined>(undefined);
+  const openCitationsRef = useRef<Set<Element>>(new Set());
   const scene: PublicScene | null =
     sceneOverride === undefined
       ? (profile?.character.scene ?? null)
@@ -95,11 +122,20 @@ export function VisitorPage(props: ExtendedProps) {
   const chosenScheme = canChooseScheme
     ? scene.schemes.find((scheme) => scheme.id === visitorScheme)
     : undefined;
+  const activeThemes = scene
+    ? canChooseScheme
+      ? sceneThemesForScheme(scene, visitorScheme ?? "")
+      : scene.themes
+    : null;
   const sceneStyle = sceneThemeStyle(
-    scene && canChooseScheme
-      ? { ...scene, themes: sceneThemesForScheme(scene, visitorScheme ?? "") }
-      : scene,
+    scene && activeThemes ? { ...scene, themes: activeThemes } : scene,
   );
+  const linkAccentLight = activeThemes
+    ? linkUsesAccent(activeThemes.light)
+    : false;
+  const linkAccentDark = activeThemes
+    ? linkUsesAccent(activeThemes.dark)
+    : false;
   const npcPlate = chosenScheme?.npc_plate ?? scene?.npc_plate;
   const sceneDim =
     scene?.background_dim === "auto"
@@ -120,14 +156,48 @@ export function VisitorPage(props: ExtendedProps) {
     mode === "visitor" && scene?.visitor_mode_toggle !== false;
   const showAppearance =
     mode === "visitor" && (canChooseScheme || canToggleMode);
-  const suggestionsList = [...new Set(suggestions)].slice(0, 8);
   const visibleTurns = sampleConversation ? sampleTurns(locale) : turns;
   const latestTurn = visibleTurns.at(-1);
+  const hasConversation =
+    (askMode === "live" || askMode === "answers") && visibleTurns.length > 0;
   const hasRestingState =
     askMode === "live" && !chatAvailable && !chatStatusLoading;
-  const restingSuggestions = suggestionsList
+  const uniqueSuggestions = [...new Set(suggestions)];
+  const approvedPredicate =
+    isApprovedSuggestion ?? (hasRestingState ? canAskSuggestion : undefined);
+  const approvedSuggestions =
+    askMode === "live" && approvedPredicate
+      ? uniqueSuggestions.filter((suggestion) => approvedPredicate(suggestion))
+      : [];
+  const draftPool =
+    askMode === "live"
+      ? uniqueSuggestions.filter(
+          (suggestion) => !approvedPredicate?.(suggestion),
+        )
+      : [];
+  const draftSuggestions =
+    askMode === "live"
+      ? draftPool.slice(
+          0,
+          Math.max(0, 8 - (hasRestingState ? 0 : approvedSuggestions.length)),
+        )
+      : [];
+  const suggestionsList =
+    askMode === "answers"
+      ? uniqueSuggestions
+      : [...approvedSuggestions, ...draftSuggestions];
+  const restingSuggestions = uniqueSuggestions
     .filter(canAskSuggestion)
     .slice(0, 3);
+  const hasRestingFaq = offlineFaqAvailable || restingSuggestions.length > 0;
+  const draftSuggestionsUnavailable =
+    !chatAvailable &&
+    draftSuggestions.every((suggestion) => !canAskSuggestion(suggestion));
+  const draftGroupLabel = chatStatusLoading
+    ? copy.statusLoading
+    : draftSuggestionsUnavailable
+      ? copy.suggestionActionUnavailable
+      : copy.suggestionActionFill;
   const titleId = `${idPrefix}-profile-title`;
   const chatId = `${idPrefix}-chat-title`;
   const inputId = `${idPrefix}-portfolio-question`;
@@ -135,24 +205,78 @@ export function VisitorPage(props: ExtendedProps) {
   const appearanceId = `${idPrefix}-appearance-panel`;
   const PageRoot = mode === "preview" ? "div" : "main";
   const DialogueHeading = mode === "preview" ? "h2" : "h1";
-  const dialogueTitle =
-    pending || characterState === "think"
+  const dialogueTitle = profileError
+    ? copy.dialogueUnavailable
+    : pending || characterState === "think"
       ? copy.dialogueThinking
       : hasRestingState
         ? copy.dialogueResting
-        : (profile?.profile.greeting ??
-          (sampleContent ? sampleGreeting(locale) : copy.dialogueAvailable));
+        : askMode !== "live"
+          ? copy.dialogueAvailable
+          : (profile?.profile.greeting ??
+            (sampleContent ? sampleGreeting(locale) : copy.dialogueAvailable));
   // Without a loaded portfolio there is nothing to ask: no FAQ, chips or input.
   const nothingToAsk = Boolean(profileError);
   const dialogueBody = nothingToAsk
     ? ""
     : hasRestingState
-      ? copy.dialogueFaq
+      ? hasRestingFaq
+        ? copy.dialogueFaq
+        : copy.dialogueRestingNoFaq
       : askMode === "answers"
         ? copy.dialogueAnswers
         : askMode === "showcase"
-          ? copy.dialogueShowcase
+          ? profile?.repositories.length
+            ? copy.dialogueShowcase
+            : ""
           : (profile?.profile.headline ?? copy.dialoguePrompt);
+
+  useEffect(() => {
+    if (profileError) {
+      pendingLocaleFocusRef.current = null;
+      return;
+    }
+    const target = pendingLocaleFocusRef.current;
+    if (!target) return;
+    const button =
+      languageSwitcherRef.current?.querySelector<HTMLButtonElement>(
+        `button[data-locale-tag="${target}"]`,
+      );
+    if (!button) return;
+    const doc = typeof document === "undefined" ? undefined : document;
+    const active = doc?.activeElement ?? null;
+    if (isFocusLost(doc)) {
+      button.focus();
+    } else if (active && active !== button) {
+      pendingLocaleFocusRef.current = null;
+      return;
+    }
+    if (profile?.locale === target) {
+      pendingLocaleFocusRef.current = null;
+    }
+  }, [locale, profile?.locale, profileError, availableLocales.length]);
+
+  useEffect(() => {
+    if (
+      typeof document === "undefined" ||
+      typeof document.addEventListener !== "function" ||
+      !pendingLocaleFocusRef.current
+    )
+      return;
+    const onFocusIn = (event: FocusEvent) => {
+      const target = pendingLocaleFocusRef.current;
+      if (!target) return;
+      const button =
+        languageSwitcherRef.current?.querySelector<HTMLButtonElement>(
+          `button[data-locale-tag="${target}"]`,
+        );
+      if (event.target && event.target !== button) {
+        pendingLocaleFocusRef.current = null;
+      }
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, [locale, profileError, profile?.locale]);
 
   useEffect(() => {
     const dialog = projectsDialogRef.current;
@@ -211,15 +335,28 @@ export function VisitorPage(props: ExtendedProps) {
     const panel = appearancePanelRef.current;
     if (!panel) return;
     panel
-      .querySelector<HTMLElement>('[aria-pressed="true"], input:checked')
+      .querySelector<HTMLElement>(
+        '[aria-pressed="true"], input:checked, button:not([disabled])',
+      )
       ?.focus();
     const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
+      const target = event.target as Node | null;
       if (
+        target &&
         !panel.contains(target) &&
         !appearanceTriggerRef.current?.contains(target)
       ) {
-        closeAppearance();
+        setAppearanceOpen(false);
+      }
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target as Node | null;
+      if (
+        target &&
+        !panel.contains(target) &&
+        !appearanceTriggerRef.current?.contains(target)
+      ) {
+        setAppearanceOpen(false);
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -230,15 +367,30 @@ export function VisitorPage(props: ExtendedProps) {
     };
     window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
+    const hasDocFocus =
+      typeof document !== "undefined" &&
+      typeof document.addEventListener === "function";
+    if (hasDocFocus) document.addEventListener("focusin", onFocusIn);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
+      if (hasDocFocus) document.removeEventListener("focusin", onFocusIn);
     };
   }, [appearanceOpen]);
 
   useEffect(() => {
     const scroll = conversationScrollRef.current;
-    if (!scroll) return;
+    if (!scroll) {
+      openCitationsRef.current.clear();
+      return;
+    }
+    syncOpenedCitations(scroll, openCitationsRef.current);
+    followingConversationRef.current = followsNewestEntry(
+      askMode,
+      scroll,
+      hasConversation,
+    );
+    if (!followingConversationRef.current) return;
     const containers = [
       scroll,
       scroll.closest<HTMLElement>(".visitor-layout"),
@@ -259,39 +411,77 @@ export function VisitorPage(props: ExtendedProps) {
           element.scrollHeight - element.scrollTop - element.clientHeight <= 44,
       );
     };
+    const onToggle = (event: Event) => {
+      if (handleCitationToggle(event.target, openCitationsRef.current)) {
+        followingConversationRef.current = false;
+      }
+    };
     const observer = new ResizeObserver(() => {
-      if (followingConversationRef.current) {
+      const citationOpened = syncOpenedCitations(
+        scroll,
+        openCitationsRef.current,
+      );
+      if (
+        citationOpened ||
+        isReadingCitationDetails(
+          typeof document === "undefined" ? undefined : document,
+          scroll,
+        )
+      ) {
+        followingConversationRef.current = false;
+      } else if (followingConversationRef.current) {
         for (const element of containers)
           element.scrollTop = element.scrollHeight;
       }
       previousSizes = sizes();
     });
+    scroll.addEventListener("toggle", onToggle, true);
     for (const element of containers) {
       element.addEventListener("scroll", onScroll);
       observer.observe(element);
     }
     return () => {
       observer.disconnect();
+      scroll.removeEventListener("toggle", onToggle, true);
       for (const element of containers)
         element.removeEventListener("scroll", onScroll);
     };
-  }, []);
+  }, [askMode, hasConversation]);
 
   useEffect(() => {
+    const isNewTurn = latestTurn?.id !== lastTurnIdRef.current;
+    lastTurnIdRef.current = latestTurn?.id;
+    if (!hasConversation) return;
+    const scroll = conversationScrollRef.current;
+    const citationOpened = syncOpenedCitations(
+      scroll,
+      openCitationsRef.current,
+    );
+    if (isNewTurn) followingConversationRef.current = true;
+    else if (citationOpened) followingConversationRef.current = false;
     if (!followingConversationRef.current) return;
     // On short phones the page scrolls instead of the log (visitor.css), so move both.
-    const scroll = conversationScrollRef.current;
     for (const el of [scroll, scroll?.closest(".visitor-layout")]) {
       if (el) el.scrollTop = el.scrollHeight;
     }
-  }, [latestTurn?.content, latestTurn?.id, visibleTurns.length, pending]);
-
-  useEffect(() => {
-    followingConversationRef.current = followsNewestEntry(
-      askMode,
-      conversationScrollRef.current,
-    );
-  }, [askMode]);
+    if (
+      isNewTurn &&
+      !pending &&
+      latestTurn?.role === "assistant" &&
+      !latestTurn.process
+    ) {
+      focusNewAnswerIfNeeded(askMode, latestTurn.id, scroll);
+    }
+  }, [
+    askMode,
+    hasConversation,
+    latestTurn?.content,
+    latestTurn?.id,
+    latestTurn?.process,
+    latestTurn?.role,
+    visibleTurns.length,
+    pending,
+  ]);
 
   function closeProjects() {
     setProjectsOpen(false);
@@ -304,6 +494,24 @@ export function VisitorPage(props: ExtendedProps) {
   }
 
   function projectCards() {
+    if (profileError) {
+      return (
+        <p role="alert" lang={messageLocale(locale)}>
+          {copy.profileUnavailable}
+        </p>
+      );
+    }
+    if (!profile && !sampleContent) {
+      return (
+        <p
+          className="visitor-loading"
+          role="status"
+          lang={messageLocale(locale)}
+        >
+          {copy.profileLoading}
+        </p>
+      );
+    }
     if (!profile?.repositories.length) {
       return (
         <p lang={sampleContent ? chromeLocale(locale) : messageLocale(locale)}>
@@ -388,6 +596,8 @@ export function VisitorPage(props: ExtendedProps) {
       data-preview-mode={mode === "preview" ? previewMode : undefined}
       data-npc-plate-light={npcPlate?.light}
       data-npc-plate-dark={npcPlate?.dark}
+      data-link-accent-light={linkAccentLight ? "true" : "false"}
+      data-link-accent-dark={linkAccentDark ? "true" : "false"}
       lang={messageLocale(locale)}
       style={heroStyle}
     >
@@ -424,14 +634,26 @@ export function VisitorPage(props: ExtendedProps) {
             <nav
               aria-label={copy.languageLabel}
               className="visitor-language-switcher"
+              ref={languageSwitcherRef}
             >
               {availableLocales.map(({ tag, endonym }) => (
                 <button
                   aria-pressed={locale === tag}
                   className="px-chip"
+                  data-locale-tag={tag}
                   key={tag}
                   lang={tag}
-                  onClick={() => onLocaleChange(tag)}
+                  onClick={() => {
+                    const current = currentLocaleStateRef.current;
+                    pendingLocaleFocusRef.current =
+                      !current.profileLocale ||
+                      current.profileError ||
+                      tag !== current.profileLocale ||
+                      tag !== current.locale
+                        ? tag
+                        : null;
+                    onLocaleChange(tag);
+                  }}
                   type="button"
                 >
                   {endonym}
@@ -459,6 +681,7 @@ export function VisitorPage(props: ExtendedProps) {
       {showAppearance && appearanceOpen && (
         <section
           aria-labelledby={`${appearanceId}-title`}
+          aria-modal="false"
           className="visitor-appearance-panel px-panel"
           id={appearanceId}
           ref={appearancePanelRef}
@@ -477,6 +700,31 @@ export function VisitorPage(props: ExtendedProps) {
               ×
             </button>
           </div>
+          {canToggleMode && (
+            <fieldset className="visitor-mode-control">
+              <legend className="px-label">{copy.modeLabel}</legend>
+              <div className="visitor-mode-control__choices">
+                {(["system", "light", "dark"] as const).map((option) => (
+                  <button
+                    aria-pressed={visitorMode === option}
+                    className="px-chip"
+                    key={option}
+                    onClick={() => {
+                      if (onVisitorModeChange) onVisitorModeChange(option);
+                      else window.RepoNPCSceneMode?.set(option);
+                    }}
+                    type="button"
+                  >
+                    {option === "system"
+                      ? copy.modeSystem
+                      : option === "light"
+                        ? copy.modeLight
+                        : copy.modeDark}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
           {canChooseScheme && scene && (
             <fieldset className="visitor-scheme-choices">
               <legend className="px-label">{copy.schemeChoiceLabel}</legend>
@@ -500,34 +748,9 @@ export function VisitorPage(props: ExtendedProps) {
                       aria-hidden="true"
                       className="visitor-scheme-swatch"
                     />
-                    <span lang={chromeLocale(locale)}>
-                      {scheme.label[chromeLocale(locale)]}
+                    <span lang={messageLocale(locale)}>
+                      {schemeLabelText(scheme.label, locale)}
                     </span>
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-          )}
-          {canToggleMode && (
-            <fieldset className="visitor-mode-control">
-              <legend className="px-label">{copy.modeLabel}</legend>
-              <div className="visitor-mode-control__choices">
-                {(["system", "light", "dark"] as const).map((option) => (
-                  <button
-                    aria-pressed={visitorMode === option}
-                    className="px-chip"
-                    key={option}
-                    onClick={() => {
-                      if (onVisitorModeChange) onVisitorModeChange(option);
-                      else window.RepoNPCSceneMode?.set(option);
-                    }}
-                    type="button"
-                  >
-                    {option === "system"
-                      ? copy.modeSystem
-                      : option === "light"
-                        ? copy.modeLight
-                        : copy.modeDark}
                   </button>
                 ))}
               </div>
@@ -579,7 +802,7 @@ export function VisitorPage(props: ExtendedProps) {
           >
             <div className="px-tab px-display">
               RepoNPC
-              {!chatStatusLoading && askMode === "live" && (
+              {!chatStatusLoading && askMode === "live" && !profileError && (
                 <>
                   {" "}
                   <span className="px-badge">
@@ -591,7 +814,11 @@ export function VisitorPage(props: ExtendedProps) {
             <DialogueHeading
               id={`${idPrefix}-dialogue-title`}
               lang={
-                pending || characterState === "think" || hasRestingState
+                profileError ||
+                askMode !== "live" ||
+                pending ||
+                characterState === "think" ||
+                hasRestingState
                   ? messageLocale(locale)
                   : (profile?.locale ??
                     (sampleContent
@@ -639,12 +866,18 @@ export function VisitorPage(props: ExtendedProps) {
         <section aria-labelledby={chatId} className="visitor-log px-panel">
           <header className="visitor-log__heading">
             <div>
-              <p className="visitor-eyebrow">{copy.sceneTitle}</p>
+              {askMode === "live" && (
+                <p className="visitor-eyebrow">{copy.sceneTitle}</p>
+              )}
               <h2 className="px-display" id={chatId}>
-                {askMode === "showcase" ? copy.projectsTitle : copy.chatTitle}
+                {askMode === "showcase"
+                  ? copy.projectsTitle
+                  : askMode === "answers"
+                    ? copy.questionsTitle
+                    : copy.chatTitle}
               </h2>
             </div>
-            {askMode === "answers" && (
+            {askMode !== "live" && !profileError && (
               <div className="visitor-chat-status">
                 <p role="status">{copy.statusNoLiveChat}</p>
               </div>
@@ -694,38 +927,120 @@ export function VisitorPage(props: ExtendedProps) {
                 {copy.profileLoading}
               </p>
             )}
-            {askMode === "showcase" && projectCards()}
+            {askMode === "showcase" && profile && projectCards()}
             {!nothingToAsk &&
               askMode !== "showcase" &&
               suggestionsList.length > 0 && (
                 <div
                   className="visitor-suggestions"
-                  aria-label={copy.suggested}
+                  aria-label={
+                    askMode === "answers" ? copy.questionsTitle : copy.suggested
+                  }
                 >
-                  <h3 className="px-label">{copy.suggested}</h3>
-                  <div className="visitor-suggestion-list">
-                    {suggestionsList.map((suggestion) => (
-                      <button
-                        className="px-chip"
-                        disabled={pending || !canAskSuggestion(suggestion)}
-                        key={suggestion}
-                        lang={locale}
-                        onClick={() => onSelectSuggestion(suggestion)}
-                        type="button"
-                      >
-                        {suggestion}
-                      </button>
-                    ))}
-                  </div>
+                  <h3 className="px-label">
+                    {askMode === "answers"
+                      ? copy.clickOnlyNote
+                      : copy.suggested}
+                  </h3>
+                  {askMode === "answers" ? (
+                    <div className="visitor-suggestion-list">
+                      {suggestionsList.map((suggestion) => (
+                        <button
+                          className="px-chip"
+                          data-suggestion-action="approved"
+                          disabled={pending || !canAskSuggestion(suggestion)}
+                          key={suggestion}
+                          lang={locale}
+                          onClick={() => onSelectSuggestion(suggestion)}
+                          type="button"
+                        >
+                          {suggestion}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="visitor-suggestion-groups">
+                      {approvedSuggestions.length > 0 && (
+                        <div
+                          aria-labelledby={`${idPrefix}-suggestions-approved`}
+                          className="visitor-suggestion-group"
+                          role="group"
+                        >
+                          <p
+                            className="visitor-suggestion-group__label px-meta"
+                            id={`${idPrefix}-suggestions-approved`}
+                          >
+                            {copy.suggestionActionApproved}
+                          </p>
+                          <div className="visitor-suggestion-list">
+                            {approvedSuggestions.map((suggestion) => (
+                              <button
+                                className="px-chip"
+                                data-suggestion-action="approved"
+                                disabled={
+                                  pending || !canAskSuggestion(suggestion)
+                                }
+                                key={suggestion}
+                                lang={locale}
+                                onClick={() => onSelectSuggestion(suggestion)}
+                                type="button"
+                              >
+                                {suggestion}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {draftSuggestions.length > 0 && (
+                        <div
+                          aria-labelledby={`${idPrefix}-suggestions-fill`}
+                          className="visitor-suggestion-group"
+                          role="group"
+                        >
+                          <p
+                            className="visitor-suggestion-group__label px-meta"
+                            id={`${idPrefix}-suggestions-fill`}
+                          >
+                            {draftGroupLabel}
+                          </p>
+                          <div className="visitor-suggestion-list">
+                            {draftSuggestions.map((suggestion) => (
+                              <button
+                                className="px-chip"
+                                data-suggestion-action={
+                                  draftSuggestionsUnavailable
+                                    ? "unavailable"
+                                    : "fill"
+                                }
+                                disabled={
+                                  pending || !canAskSuggestion(suggestion)
+                                }
+                                key={suggestion}
+                                lang={locale}
+                                onClick={() => onSelectSuggestion(suggestion)}
+                                type="button"
+                              >
+                                {suggestion}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             <VisitorConversation
               chatAvailable={chatAvailable}
               locale={locale}
               ownerName={profile?.profile.display_name}
+              onCitationJump={() => {
+                followingConversationRef.current = false;
+              }}
               onRetry={onRetry}
               canAskSuggestion={canAskSuggestion}
               pending={pending}
+              showOriginLanguage={mode !== "preview"}
               turns={visibleTurns}
               characterAssetUrl={characterAssetUrl(profile)}
               characterFrameDurationMs={profile?.character.frame_duration_ms}
@@ -734,23 +1049,20 @@ export function VisitorPage(props: ExtendedProps) {
               reducedMotion={reducedMotion}
             />
             {!nothingToAsk &&
-              askMode !== "showcase" &&
+              askMode === "live" &&
               visibleTurns.length === 0 && (
                 <div className="visitor-welcome-card px-panel--inset">
                   <h3 className="px-label">{copy.visitorWelcome}</h3>
                   <p>
-                    {askMode === "answers"
-                      ? copy.answersWelcomeText
+                    {hasRestingState
+                      ? hasRestingFaq
+                        ? copy.visitorWelcomeRestingFaq
+                        : copy.visitorWelcomeRestingNoFaq
                       : copy.visitorWelcomeText}
                   </p>
                 </div>
               )}
           </div>
-          {!nothingToAsk && askMode === "answers" && (
-            <div className="visitor-question-form">
-              <p className="px-meta">{copy.clickOnlyNote}</p>
-            </div>
-          )}
           {!nothingToAsk && askMode === "live" && (
             <form
               className="visitor-question-form"
@@ -798,7 +1110,13 @@ export function VisitorPage(props: ExtendedProps) {
                       event.currentTarget.form?.requestSubmit();
                     }
                   }}
-                  placeholder={copy.inputPlaceholder}
+                  placeholder={
+                    hasRestingState
+                      ? hasRestingFaq
+                        ? copy.inputPlaceholderRestingFaq
+                        : copy.inputPlaceholderRestingUnavailable
+                      : copy.inputPlaceholder
+                  }
                   ref={questionInputRef}
                   rows={2}
                   value={question}
@@ -871,56 +1189,75 @@ export function VisitorPage(props: ExtendedProps) {
               ×
             </button>
           </div>
-          <section
-            className="visitor-profile-card"
-            lang={profile?.locale ?? messageLocale(locale)}
-          >
-            <h3 className="px-display">
-              {profile?.profile.display_name ?? "RepoNPC"}
-            </h3>
-            <p className="visitor-profile-card__headline">
-              {profile?.profile.headline ?? copy.subtitle}
-            </p>
-            {profile?.profile.bio !== "" && (
-              <p
-                lang={
-                  !profile && sampleContent ? chromeLocale(locale) : undefined
-                }
+          {profileError ? (
+            <div className="visitor-alert">
+              <p role="alert">{copy.profileUnavailable}</p>
+              <button
+                className="px-button px-button--secondary"
+                onClick={onRetryProfile}
+                type="button"
               >
-                {profile?.profile.bio ??
-                  (sampleContent ? sampleAbout(locale) : copy.profileLoading)}
-              </p>
-            )}
-            {profile?.profile.location && <p>{profile.profile.location}</p>}
-            {profile?.profile.links.length ? (
-              <nav
-                aria-label={copy.linksTitle}
-                lang={messageLocale(locale)}
-                className="visitor-profile-links"
+                {copy.retryProfile}
+              </button>
+            </div>
+          ) : (
+            <>
+              <section
+                className="visitor-profile-card"
+                lang={profile?.locale ?? messageLocale(locale)}
               >
-                {profile.profile.links.map((link) => (
-                  <a
-                    href={link.url}
-                    lang={profile.locale}
-                    key={link.url}
-                    rel="noopener noreferrer"
-                    target="_blank"
+                <h3 className="px-display">
+                  {profile?.profile.display_name ?? "RepoNPC"}
+                </h3>
+                <p className="visitor-profile-card__headline">
+                  {profile?.profile.headline ?? copy.subtitle}
+                </p>
+                {profile?.profile.bio !== "" && (
+                  <p
+                    lang={
+                      !profile && sampleContent
+                        ? chromeLocale(locale)
+                        : undefined
+                    }
                   >
-                    {link.label}
-                  </a>
-                ))}
-              </nav>
-            ) : null}
-          </section>
-          <section
-            aria-labelledby={`${idPrefix}-projects-title`}
-            className="visitor-projects"
-          >
-            <h3 className="px-display" id={`${idPrefix}-projects-title`}>
-              {copy.projectsTitle}
-            </h3>
-            {projectCards()}
-          </section>
+                    {profile?.profile.bio ??
+                      (sampleContent
+                        ? sampleAbout(locale)
+                        : copy.profileLoading)}
+                  </p>
+                )}
+                {profile?.profile.location && <p>{profile.profile.location}</p>}
+                {profile?.profile.links.length ? (
+                  <nav
+                    aria-label={copy.linksTitle}
+                    lang={messageLocale(locale)}
+                    className="visitor-profile-links"
+                  >
+                    {profile.profile.links.map((link) => (
+                      <a
+                        href={link.url}
+                        lang={profile.locale}
+                        key={link.url}
+                        rel="noopener noreferrer"
+                        target="_blank"
+                      >
+                        {link.label}
+                      </a>
+                    ))}
+                  </nav>
+                ) : null}
+              </section>
+              <section
+                aria-labelledby={`${idPrefix}-projects-title`}
+                className="visitor-projects"
+              >
+                <h3 className="px-display" id={`${idPrefix}-projects-title`}>
+                  {copy.projectsTitle}
+                </h3>
+                {projectCards()}
+              </section>
+            </>
+          )}
         </div>
       </dialog>
     </PageRoot>

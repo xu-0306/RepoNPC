@@ -243,7 +243,6 @@ describe("visitor no-match UX", () => {
     ["zh-TW", "這題不在介紹範圍內"],
     ["zh-CN", "这题不在介绍范围内"],
     ["en", "This site doesn’t cover this question"],
-    ["es", "Esta pregunta queda fuera del alcance del sitio"],
   ] as const)(
     "distinguishes success, temporary failure, absent information and a scope decline in %s",
     async (locale, outsideScope) => {
@@ -281,10 +280,8 @@ describe("visitor no-match UX", () => {
             turns={[view.render().turns.at(-1)!]}
           />,
         );
-        const lang =
-          locale === "es" && status === "outsideScope" ? ' lang="es"' : "";
         expect(markup).toContain(
-          `<p class="chat-process__status" role="status" aria-live="polite"${lang}>${expected[index]}</p>`,
+          `<p class="chat-process__status" role="status" aria-live="polite">${expected[index]}</p>`,
         );
         expect(markup.includes(`>${messages[locale].askAgain}</button>`)).toBe(
           status === "unanswered",
@@ -412,8 +409,9 @@ describe("visitor no-match UX", () => {
       expect(
         view
           .markup()
-          .split(`<button lang="${locale}" type="button">${next}</button>`)
-          .length - 1,
+          .split(
+            `<button class="px-chip" data-suggestion-action="ask" lang="${locale}" type="button">${next}</button>`,
+          ).length - 1,
       ).toBe(1);
       expect(view.markup()).toContain(
         `<h3 class="px-label">${messages[locale].suggested}</h3>`,
@@ -461,15 +459,18 @@ describe("visitor no-match UX", () => {
   );
 
   it.each(["zh-TW", "en"] as const)(
-    "uses offline copy according to displayed suggestions and retains FAQ success/history in %s",
+    "disables resting input with zero FAQs and retains offline FAQ lookup and history when FAQs exist in %s",
     async (locale) => {
-      const view = await app(locale, [], [], false);
-      await view.submit("Unknown question");
-      expect(view.render().turns[1].content).toBe(
-        messages[locale].offlineFaqNoMatchWithoutSuggestions,
+      const restingEmpty = await app(locale, [], [], false);
+      expect(restingEmpty.render().askMode).toBe("live");
+      expect(restingEmpty.render().offlineFaqAvailable).toBe(false);
+      expect(restingEmpty.markup()).toMatch(/<textarea[^>]*disabled=""/);
+      expect(restingEmpty.markup()).toMatch(
+        /<button class="px-button px-button--primary" disabled="" type="submit">/,
       );
-      expect(view.render().characterState).toBe("idle");
-      expect(view.markup()).not.toContain('class="answer-suggestions"');
+      await restingEmpty.submit("Unknown question");
+      expect(restingEmpty.render().turns).toHaveLength(0);
+      expect(restingEmpty.render().characterState).toBe("offline");
       hooks.values = [];
       const offline = await app(locale, [], ["Approved?"], false);
       await offline.submit("Unknown question");
@@ -495,7 +496,7 @@ describe("visitor no-match UX", () => {
 });
 
 describe("a published site without live chat", () => {
-  it.each(["zh-TW", "en"] as const)(
+  it.each(["zh-TW", "zh-CN", "en"] as const)(
     "offers only the approved questions, without a chat box, in %s",
     async (locale) => {
       const send = vi.fn();
@@ -507,6 +508,12 @@ describe("a published site without live chat", () => {
       const view = await app(locale, [unapproved], [approved], false, false);
       const copy = messages[locale];
       expect(view.markup()).toContain(copy.dialogueAnswers);
+      expect(view.markup()).toContain(copy.questionsTitle);
+      expect(view.markup()).not.toContain("Greeting");
+      expect(view.markup()).not.toContain(copy.visitorWelcomeText);
+      expect(view.markup().indexOf(copy.clickOnlyNote)).toBeLessThan(
+        view.markup().indexOf(approved),
+      );
       expect(view.markup()).toContain(copy.statusNoLiveChat);
       expect(view.markup()).toContain(copy.clickOnlyNote);
       expect(view.markup()).not.toContain(copy.dialogueResting);
@@ -524,10 +531,13 @@ describe("a published site without live chat", () => {
     },
   );
 
-  it.each(["zh-TW", "en"] as const)(
+  it.each(["zh-TW", "zh-CN", "en"] as const)(
     "shows only the work when no answer is approved in %s",
     async (locale) => {
       const view = await app(locale, ["Anything?"], [], false, false);
+      const copy = messages[locale];
+      expect(view.markup()).toContain(copy.noProjects);
+      expect(view.markup()).not.toContain(copy.dialogueShowcase);
       view.render().profile!.repositories.push({
         slug: "owner/project",
         summary: "A small tool",
@@ -535,8 +545,11 @@ describe("a published site without live chat", () => {
         tags: [],
         demo_url: null,
       });
-      const copy = messages[locale];
       expect(view.render().askMode).toBe("showcase");
+      expect(view.markup()).toContain(copy.statusNoLiveChat);
+      expect(view.markup()).toContain(copy.dialogueAvailable);
+      expect(view.markup()).not.toContain("Greeting");
+      expect(view.markup()).not.toContain(copy.clickOnlyNote);
       expect(view.markup()).toContain(copy.dialogueShowcase);
       expect(view.markup()).toContain(
         'href="https://github.com/owner/project"',
@@ -550,20 +563,29 @@ describe("a published site without live chat", () => {
     },
   );
 
-  it("reads the work list from the top instead of following it down", () => {
+  it("keeps the top visible without turns and follows newest entries once a conversation exists", () => {
     const layout = { scrollTop: 300 };
     const log = { scrollTop: 500, closest: () => layout as HTMLElement };
-    expect(followsNewestEntry("live", log)).toBe(true);
-    expect(followsNewestEntry("answers", log)).toBe(true);
+    expect(followsNewestEntry("live", log, true)).toBe(true);
+    expect(followsNewestEntry("answers", log, true)).toBe(true);
     expect([log.scrollTop, layout.scrollTop]).toEqual([500, 300]);
-    expect(followsNewestEntry("showcase", log)).toBe(false);
+    expect(followsNewestEntry("live", log, false)).toBe(false);
+    expect([log.scrollTop, layout.scrollTop]).toEqual([0, 0]);
+    log.scrollTop = 500;
+    layout.scrollTop = 300;
+    expect(followsNewestEntry("answers", log, false)).toBe(false);
+    expect([log.scrollTop, layout.scrollTop]).toEqual([0, 0]);
+    log.scrollTop = 500;
+    layout.scrollTop = 300;
+    expect(followsNewestEntry("showcase", log, false)).toBe(false);
     expect([log.scrollTop, layout.scrollTop]).toEqual([0, 0]);
   });
 
-  it("keeps the chat box when live chat exists but is offline", async () => {
+  it("keeps the chat box disabled when live chat is resting with zero FAQs", async () => {
     const view = await app("en", [], [], false);
     expect(view.render().askMode).toBe("live");
-    expect(view.markup()).toContain("<textarea");
+    expect(view.render().offlineFaqAvailable).toBe(false);
+    expect(view.markup()).toMatch(/<textarea[^>]*disabled=""/);
     expect(view.markup()).toContain(messages.en.restingBadge);
   });
 });
@@ -624,19 +646,20 @@ describe("locale changes in conversation history", () => {
     },
   );
 
-  it.each(["zh-TW", "en"] as const)(
-    "localizes app-owned offline non-answers without suggestions in %s",
+  it.each(["zh-TW", "zh-CN", "en"] as const)(
+    "blocks offline submission when resting has zero FAQs in %s",
     async (locale) => {
-      const view = await app(locale, [], [], false);
+      const view = await app(locale, ["Draft prompt?"], [], false);
+      expect(view.render().offlineFaqAvailable).toBe(false);
       await view.submit("Unknown question");
-      const next = locale === "zh-TW" ? "en" : "zh-TW";
-      view.render().onLocaleChange(next);
+      expect(view.render().turns).toHaveLength(0);
       expect(view.markup()).toContain(
-        messages[next].offlineFaqNoMatchWithoutSuggestions,
+        messages[locale].suggestionActionUnavailable,
       );
       expect(view.markup()).not.toContain(
-        messages[locale].offlineFaqNoMatchWithoutSuggestions,
+        messages[locale].suggestionActionFill,
       );
+      expect(view.markup()).toContain('data-suggestion-action="unavailable"');
     },
   );
 
@@ -808,4 +831,359 @@ it("displays the server's invitation and suggestions for a decline without proje
   expect(markup).toContain("Ask me what one of these projects does.");
   expect(markup).toContain(suggestion);
   expect(markup).not.toContain("See GitHub for code details.");
+});
+
+describe("visitor UI gap regressions", () => {
+  it.each([
+    [0, "showcase"],
+    [1, "answers"],
+    [8, "answers"],
+    [9, "answers"],
+    [10, "answers"],
+  ] as const)(
+    "exposes all %i approved questions in pure Q&A mode without an input box",
+    async (count, expectedMode) => {
+      for (const locale of ["zh-TW", "en"] as const) {
+        hooks.values = [];
+        const questions = Array.from(
+          { length: count },
+          (_, index) => `Approved Q${index + 1} (${locale})?`,
+        );
+        const view = await app(locale, [], questions, false, false);
+        expect(view.render().askMode).toBe(expectedMode);
+        const markup = view.markup();
+        expect(markup).not.toContain("<textarea");
+        if (count === 0) {
+          expect(markup).not.toContain("visitor-suggestions");
+          continue;
+        }
+        const suggestionButtons = markup.match(
+          /data-suggestion-action="approved"/g,
+        );
+        expect(suggestionButtons).toHaveLength(count);
+        for (const question of questions) {
+          expect(markup).toContain(question);
+        }
+        const lastQuestion = questions[count - 1]!;
+        view.render().onSelectSuggestion(lastQuestion);
+        expect(view.render().turns.at(-2)?.content).toBe(lastQuestion);
+        expect(view.render().turns.at(-1)?.content).toBe("Approved answer");
+      }
+    },
+  );
+
+  it("retains the 8-question curated cap in live chat mode", async () => {
+    const questions = Array.from({ length: 10 }, (_, i) => `Live Q${i + 1}?`);
+    const view = await app("en", questions, [], true, true);
+    expect(view.render().askMode).toBe("live");
+    const markup = view.markup();
+    expect(markup.match(/data-suggestion-action="fill"/g)).toHaveLength(8);
+    expect(markup).not.toContain("Live Q9?");
+    expect(markup).not.toContain("Live Q10?");
+  });
+
+  it.each(["zh-TW", "en"] as const)(
+    "distinguishes approved, fill-in, and direct follow-up suggestion actions while preserving behavior in %s",
+    async (locale) => {
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce(
+          reply("First reply", true, ["Follow up now?"], "no_content"),
+        )
+        .mockResolvedValueOnce(reply("Second reply", false));
+      vi.stubGlobal("fetch", send);
+      const copy = messages[locale];
+      const view = await app(
+        locale,
+        ["Draft prompt?"],
+        ["Approved FAQ?"],
+        true,
+        true,
+      );
+      const initialMarkup = view.markup();
+      expect(initialMarkup).toContain(copy.suggestionActionApproved);
+      expect(initialMarkup).toContain(copy.suggestionActionFill);
+      expect(initialMarkup).toContain(
+        `class="px-chip" data-suggestion-action="approved"`,
+      );
+      expect(initialMarkup).toContain(
+        `class="px-chip" data-suggestion-action="fill"`,
+      );
+
+      // Approved chip displays its answer immediately without calling fetch.
+      view.render().onSelectSuggestion("Approved FAQ?");
+      expect(send).not.toHaveBeenCalled();
+      expect(view.render().turns.at(-1)?.content).toBe("Approved answer");
+
+      // General suggestion chip fills the input without calling fetch.
+      view.render().onSelectSuggestion("Draft prompt?");
+      expect(send).not.toHaveBeenCalled();
+      expect(view.render().question).toBe("Draft prompt?");
+
+      // Submitting and clicking an in-turn follow-up sends a second chat request.
+      await view.submit("Ask live?");
+      expect(send).toHaveBeenCalledTimes(1);
+      const afterReplyMarkup = view.markup();
+      expect(afterReplyMarkup).toContain(copy.suggestionActionAsk);
+      expect(afterReplyMarkup).toContain(
+        `class="px-chip" data-suggestion-action="ask"`,
+      );
+      view.render().onRetry("Follow up now?");
+      await vi.waitFor(() => expect(view.render().pending).toBe(false));
+      expect(send).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("preserves visible static Q&A turns with original-language label across locale switches", async () => {
+    const view = await app("zh-TW", [], ["繁中核准題？"], false, false);
+    view.render().onSelectSuggestion("繁中核准題？");
+    expect(view.render().turns).toHaveLength(2);
+
+    // Switch to English: previously read Q&A remains visible and labeled.
+    view.render().onLocaleChange("en");
+    expect(view.render().turns).toHaveLength(2);
+    const englishMarkup = view.markup();
+    expect(englishMarkup).toContain("繁中核准題？");
+    expect(englishMarkup).toContain("Approved answer");
+    expect(englishMarkup).toContain(
+      messages.en.turnOriginalLanguage("繁體中文"),
+    );
+
+    // Switch back to Traditional Chinese: turns remain intact without redundant label.
+    view.render().onLocaleChange("zh-TW");
+    expect(view.render().turns).toHaveLength(2);
+    const zhMarkup = view.markup();
+    expect(zhMarkup).toContain("繁中核准題？");
+    expect(zhMarkup).not.toContain('class="turn__origin-lang px-meta"');
+  });
+
+  it.each(["zh-TW", "en"] as const)(
+    "omits available status badge on profile load failure and uses honest resting/online copy in %s",
+    async (locale) => {
+      const copy = messages[locale];
+      const online = await app(locale, ["A suggestion?"], [], true, true);
+      expect(online.markup()).toContain(copy.visitorWelcomeText);
+      expect(online.markup()).not.toContain("從下方問題開始");
+      expect(online.markup()).not.toContain("Choose a question below");
+
+      // Profile error even while chat status reports available: no "Available" badge.
+      const failedMarkup = renderToStaticMarkup(
+        <VisitorPage
+          {...online.render()}
+          chatAvailable
+          chatStatusLoading={false}
+          profile={null}
+          profileError
+        />,
+      );
+      expect(failedMarkup).toContain(copy.profileUnavailable);
+      expect(failedMarkup).toContain(copy.dialogueUnavailable);
+      expect(failedMarkup).toContain(copy.retryProfile);
+      expect(failedMarkup).not.toContain(
+        `<span class="px-badge">${copy.statusAvailable}</span>`,
+      );
+      expect(failedMarkup).not.toContain(copy.dialogueAvailable);
+
+      // Resting with approved FAQ: explains approved Q&A scope instead of inviting free-form chat.
+      hooks.values = [];
+      const restingWithFaq = await app(locale, [], ["Approved?"], false, true);
+      const restingFaqMarkup = restingWithFaq.markup();
+      expect(restingFaqMarkup).toContain(copy.dialogueFaq);
+      expect(restingFaqMarkup).toContain(
+        copy.visitorWelcomeRestingFaq.replaceAll("&", "&amp;"),
+      );
+      expect(restingFaqMarkup).not.toContain(copy.visitorWelcomeText);
+      expect(restingFaqMarkup).toContain(
+        copy.inputPlaceholderRestingFaq.replaceAll("&", "&amp;"),
+      );
+
+      // Resting without approved FAQ: does not promise FAQ lookup or free-form chat.
+      hooks.values = [];
+      const restingNoFaq = await app(locale, ["Draft?"], [], false, true);
+      const restingNoFaqMarkup = restingNoFaq.markup();
+      expect(restingNoFaqMarkup).toContain(
+        copy.dialogueRestingNoFaq.replaceAll("&", "&amp;"),
+      );
+      expect(restingNoFaqMarkup).toContain(copy.visitorWelcomeRestingNoFaq);
+      expect(restingNoFaqMarkup).not.toContain(copy.visitorWelcomeText);
+      expect(restingNoFaqMarkup).toContain(copy.suggestionActionUnavailable);
+      expect(restingNoFaqMarkup).not.toContain(copy.suggestionActionFill);
+      expect(restingNoFaqMarkup).toMatch(/<textarea[^>]*disabled=""/);
+    },
+  );
+
+  it.each(["zh-TW", "zh-CN", "en"] as const)(
+    "exposes more than 8 approved FAQs in resting mode and keeps draft suggestions honestly labeled in %s",
+    async (locale) => {
+      const copy = messages[locale];
+      const faqs = Array.from(
+        { length: 12 },
+        (_, index) => `Approved resting Q${index + 1}?`,
+      );
+      const view = await app(
+        locale,
+        ["Live-only draft Q1?", "Live-only draft Q2?"],
+        faqs,
+        false,
+        true,
+      );
+      const markup = view.markup();
+      expect(markup.match(/data-suggestion-action="approved"/g)).toHaveLength(
+        12,
+      );
+      expect(markup).toContain("Approved resting Q12?");
+      expect(markup).toContain(copy.suggestionActionApproved);
+      expect(markup).toContain(copy.suggestionActionUnavailable);
+      expect(markup).not.toContain(copy.suggestionActionFill);
+      expect(markup).toContain('data-suggestion-action="unavailable"');
+    },
+  );
+
+  it("restores focus to the question input after a normal live reply when focus was lost, without stealing moved focus", async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(reply("First reply", false))
+      .mockResolvedValueOnce(reply("Second reply", false));
+    vi.stubGlobal("fetch", send);
+
+    const body = {} as HTMLElement;
+    const html = { lang: "en", dataset: {} } as unknown as HTMLElement;
+    const otherControl = { isConnected: true } as unknown as Element;
+    const doc = {
+      documentElement: html,
+      body,
+      activeElement: body as Element,
+    };
+    vi.stubGlobal("document", doc);
+
+    const view = await app("en", []);
+    const focusInput = vi.fn();
+    const inputRef = view.render().questionInputRef!;
+    inputRef.current = {
+      focus: focusInput,
+      disabled: false,
+    } as unknown as HTMLTextAreaElement;
+
+    const runEffects = () => {
+      for (const effect of hooks.effects.splice(0)) {
+        const cleanup = effect();
+        if (typeof cleanup === "function") cleanups.push(cleanup as () => void);
+      }
+    };
+
+    // Normal completion with focus lost on body -> restores focus to textarea.
+    await view.submit("First question");
+    view.render();
+    runEffects();
+    expect(focusInput).toHaveBeenCalledTimes(1);
+
+    // Normal completion while user moved focus to another control -> does NOT steal focus.
+    doc.activeElement = otherControl;
+    await view.submit("Second question");
+    view.render();
+    runEffects();
+    expect(focusInput).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows honest loading and error states inside the projects dialog", async () => {
+    const view = await app("zh-TW", [], [], true, true);
+    const loadingHtml = renderToStaticMarkup(
+      <VisitorPage {...view.render()} profile={null} profileError={false} />,
+    );
+    const loadingDialog =
+      loadingHtml.match(/<dialog[\s\S]*?<\/dialog>/)?.[0] ?? "";
+    expect(loadingDialog).toContain(messages["zh-TW"].profileLoading);
+    expect(loadingDialog).not.toContain(messages["zh-TW"].noProjects);
+
+    const errorHtml = renderToStaticMarkup(
+      <VisitorPage {...view.render()} profile={null} profileError />,
+    );
+    const errorDialog = errorHtml.match(/<dialog[\s\S]*?<\/dialog>/)?.[0] ?? "";
+    expect(errorDialog).toContain(messages["zh-TW"].profileUnavailable);
+    expect(errorDialog).toContain(messages["zh-TW"].retryProfile);
+    expect(errorDialog).not.toContain(messages["zh-TW"].profileLoading);
+    expect(errorDialog).not.toContain(messages["zh-TW"].noProjects);
+  });
+
+  it("handles slow chat status failure without stealing focus and suppresses stale, retried, or unmounted failures", async () => {
+    const body = {} as HTMLElement;
+    const html = { lang: "en", dataset: {} } as unknown as HTMLElement;
+    const appearanceControl = { isConnected: true } as unknown as Element;
+    const doc = {
+      documentElement: html,
+      body,
+      activeElement: appearanceControl,
+    };
+    vi.stubGlobal("document", doc);
+
+    let rejectInitialStatus!: (error: Error) => void;
+    const initialStatus = new Promise<{ chat_available: boolean }>(
+      (_, reject) => {
+        rejectInitialStatus = reject;
+      },
+    );
+    const view = await app("en", [], [], true, true, initialStatus);
+    const focusStatus = vi.fn();
+    view.render().chatStatusRef!.current = {
+      focus: focusStatus,
+      isConnected: true,
+    } as unknown as HTMLParagraphElement;
+
+    const flushFocusEffects = () => {
+      view.render();
+      for (const effect of hooks.effects.slice(-2)) {
+        const cleanup = effect();
+        if (typeof cleanup === "function") cleanups.push(cleanup as () => void);
+      }
+    };
+
+    // Slow status failure while focus is inside Appearance panel -> never steals focus.
+    rejectInitialStatus(new Error("status unavailable"));
+    await vi.waitFor(() => expect(view.render().chatStatusLoading).toBe(false));
+    expect(view.render().chatAvailable).toBe(false);
+    flushFocusEffects();
+    expect(focusStatus).not.toHaveBeenCalled();
+
+    // Stale status rejection after a newer recheck succeeds must not revert chatAvailable or focus.
+    let rejectStaleStatus!: (error: Error) => void;
+    data.status
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectStaleStatus = reject;
+          }),
+      )
+      .mockResolvedValueOnce({ chat_available: true });
+    view.render().onRecheckStatus();
+    view.render().onRecheckStatus();
+    await vi.waitFor(() => expect(view.render().chatAvailable).toBe(true));
+    doc.activeElement = body;
+    rejectStaleStatus(new Error("stale failure"));
+    await Promise.resolve();
+    flushFocusEffects();
+    expect(view.render().chatAvailable).toBe(true);
+    expect(focusStatus).not.toHaveBeenCalled();
+
+    // Current recheck failure when focus IS lost focuses chatStatus once.
+    data.status.mockRejectedValueOnce(new Error("status unavailable"));
+    doc.activeElement = body;
+    view.render().onRecheckStatus();
+    await vi.waitFor(() => expect(view.render().chatAvailable).toBe(false));
+    flushFocusEffects();
+    expect(focusStatus).toHaveBeenCalledTimes(1);
+
+    // Unmounting while a slow status recheck is pending suppresses late rejection & focus.
+    let rejectAfterUnmount!: (error: Error) => void;
+    data.status.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectAfterUnmount = reject;
+        }),
+    );
+    view.render().onRecheckStatus();
+    for (const cleanup of cleanups.splice(0)) cleanup();
+    rejectAfterUnmount(new Error("after unmount"));
+    await Promise.resolve();
+    expect(focusStatus).toHaveBeenCalledTimes(1);
+  });
 });

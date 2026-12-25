@@ -1,38 +1,14 @@
 {
   "zh-TW": {
     "chat": "與我的 NPC 對話",
-    "projects": "作品",
-    "demo": "展示",
-    "card": "NPC 名片",
-    "explanation": "點擊名片或連結，到我的 RepoNPC 網站。",
-    "browse": "看我的作品",
-    "browse_explanation": "點擊名片或連結，到網站看我的作品。"
+    "browse": "看我的作品"
   },
   "zh-CN": {
     "chat": "与我的 NPC 对话",
-    "projects": "作品",
-    "demo": "展示",
-    "card": "NPC 名片",
-    "explanation": "点击名片或链接，到我的 RepoNPC 网站。",
-    "browse": "看我的作品",
-    "browse_explanation": "点击名片或链接，到网站看我的作品。"
+    "browse": "看我的作品"
   },
   "en": {
     "chat": "Chat with my NPC",
-    "projects": "Projects",
-    "demo": "Demo",
-    "card": "NPC card",
-    "explanation": "Select the card or the link to visit my RepoNPC site.",
-    "browse": "See my work",
-    "browse_explanation": "Select the card or the link to see my work on the site."
-  },
-  "es": {
-    "chat": "Habla con mi NPC",
-    "projects": "Proyectos",
-    "demo": "Demostración",
-    "card": "Tarjeta NPC",
-    "explanation": "Selecciona la tarjeta o el enlace para visitar mi sitio RepoNPC.",
-    "browse": "Mira mi trabajo",
-    "browse_explanation": "Selecciona la tarjeta o el enlace para ver mi trabajo en el sitio."
+    "browse": "See my work"
   }
 }

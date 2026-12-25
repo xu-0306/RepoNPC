@@ -159,6 +159,10 @@
 }
 
 .scene-preview__logical-page {
+  --px-text-body: 15px;
+  --px-text-control: 14px;
+  --px-text-field: 15px;
+  --px-text-meta: 13px;
   left: 0;
   overflow: visible;
   position: absolute;
@@ -406,7 +410,7 @@
 
 .scene-preview__sprites figcaption {
   color: var(--px-muted);
-  font-size: 13px;
+  font-size: var(--px-text-meta);
   text-align: center;
 }
 
@@ -437,8 +441,8 @@
 }
 
 .scene-preview__scheme-card:focus-within {
-  outline: 2px solid var(--px-accent);
-  outline-offset: 2px;
+  outline: 3px solid var(--px-focus);
+  outline-offset: 4px;
 }
 
 .scene-preview__scheme-choice {
@@ -470,7 +474,7 @@
 
 .scene-preview__miniature-label {
   display: block;
-  font-size: 13px;
+  font-size: var(--px-text-meta);
   font-weight: 700;
   padding: 0.35rem 0.5rem;
 }

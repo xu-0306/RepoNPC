@@ -375,14 +375,6 @@ it.each([
     "Code descriptions paused.",
     "AI provider returned 599",
   ],
-  [
-    "es",
-    "Esperando respuesta de la IA",
-    "Calculando",
-    "Resumen del razonamiento de la IA (sin verificar)",
-    "Se pausaron las descripciones del código.",
-    "El proveedor de IA respondió con 599",
-  ],
 ] as const)(
   "shows waiting, summaries, ETA and diagnostics as text in %s",
   (locale, waiting, calculating, summary, stopped, status) => {
@@ -418,7 +410,6 @@ it.each([
       "zh-TW": "約 1 分",
       "zh-CN": "约 1 分",
       en: "about 1 min",
-      es: "alrededor de 1 min",
     }[locale];
     expect(thinkingHtml).toContain(copy.eta(roundedMinute));
     expect(thinkingHtml).toContain(
@@ -508,24 +499,6 @@ it.each([
       "Elapsed 1 h 50 min 20 s",
     ],
     "The estimate below updates as batches finish. You can leave this page and come back.",
-  ],
-  [
-    "es",
-    "Tiempo restante estimado: ",
-    [
-      "menos de un minuto",
-      "alrededor de 25 min",
-      "alrededor de 1 h 40 min",
-      "alrededor de 3 h",
-      "alrededor de 1 h",
-    ],
-    [
-      "Transcurrido 0 min 20 s",
-      "Transcurrido 59 min 59 s",
-      "Transcurrido 1 h 0 min 0 s",
-      "Transcurrido 1 h 50 min 20 s",
-    ],
-    "La estimación de abajo se actualiza a medida que se completan los lotes. Puedes salir de esta página y volver.",
   ],
 ] as const)(
   "shows a minute-rounded ETA, elapsed time, and the updated hint in %s",

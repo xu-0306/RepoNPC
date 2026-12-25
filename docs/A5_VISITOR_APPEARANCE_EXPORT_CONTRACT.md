@@ -13,6 +13,17 @@ Date: 2026-09-29. Status: implementation of approved A5 / R08 scope.
 > **Amendment 2026-11-29 (ADR-122):** without a gateway origin the page no longer
 > shows a resting status or a disabled chat box. It offers only approved
 > questions, or only the work when none is approved for the page language.
+> As of 2026-12-25 (AC-197), both views label live chat as off. The NPC
+> points to the question buttons or the project links available on that page.
+> Both lists start at the top, including on short phone screens.
+
+> **Amendment 2026-12-25 (Spanish removal, FR-055):** Supported site and export
+> languages are `zh-TW`, `zh-CN`, and `en` only; Spanish (`es`) was removed due
+> to incomplete implementation. No schema, endpoint, or error-code change is
+> introduced. Existing deployed static exports and saved drafts/bundles are not
+> destructively rewritten, stored `es` browser display preferences are ignored
+> in favor of normal locale matching, and updated exports emit files only for
+> the active supported language set (`zh-TW`, `zh-CN`, `en`).
 
 The owner requested ChatGPT planning followed by `gpt-6-luna` with `max`
 reasoning. The received plan is recorded in

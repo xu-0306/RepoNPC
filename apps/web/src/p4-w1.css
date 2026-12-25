@@ -50,13 +50,14 @@
   background: var(--px-surface-alt);
   border: 2px solid var(--px-line);
   border-radius: 0;
-  box-shadow: 3px 3px 0 var(--px-shadow);
+  box-shadow: 4px 4px 0 var(--px-shadow);
   color: var(--px-ink);
   font-family: var(--px-font-body);
-  font-size: max(14px, 0.875rem);
-  line-height: 1.5;
+  font-size: var(--px-text-control);
+  font-weight: 400;
+  line-height: 1.8;
   min-height: 44px;
-  padding: 8px 12px;
+  padding: 8px 16px;
 }
 .guided-onboarding:is(
     [data-step="intro"],
@@ -70,10 +71,17 @@
   box-shadow: inset 3px 3px 0 var(--px-surface-alt);
   color: var(--px-ink);
   font-family: var(--px-font-body);
-  font-size: max(15px, 1rem);
+  font-size: var(--px-text-field);
+  font-weight: 400;
+  line-height: 1.5;
   min-height: 44px;
   min-width: 0;
+  padding: var(--px-field-pad-y) var(--px-field-pad-x);
   width: 100%;
+}
+.guided-onboarding:is([data-step="repositories"], [data-step="analysis"])
+  :is(input, select, textarea, button, summary, a, [role="alert"]) {
+  scroll-margin-block: 16px 200px;
 }
 .p4-w1-intro p,
 .p4-w1-repositories p,
@@ -81,7 +89,7 @@
   margin: 0;
 }
 .guided-analysis > p {
-  font-size: 15px;
+  font-size: var(--px-text-body);
   line-height: 1.5;
 }
 .p4-w1-intro__route {
@@ -122,7 +130,7 @@
 }
 .p4-w1-repositories > section > p {
   color: var(--px-muted);
-  font-size: 13px;
+  font-size: var(--px-text-meta);
   margin-bottom: 8px;
 }
 .p4-w1-repositories > section > ul {
@@ -150,7 +158,7 @@
 .p4-w1-repositories .checkbox-field {
   align-items: center;
   flex: 1;
-  font-size: 15px;
+  font-size: var(--px-text-body);
   min-height: 44px;
   padding-block: 4px;
 }
@@ -159,7 +167,6 @@
 }
 .p4-w1-repositories .px-badge {
   flex: none;
-  font-size: 14px;
 }
 .p4-w1-repository__details {
   display: contents;
@@ -201,12 +208,12 @@
   gap: 4px 12px;
 }
 .p4-w1-repository__id > code {
-  font-size: 14px;
+  font-size: var(--px-text-control);
   overflow-wrap: anywhere;
 }
 .p4-w1-repositories .guided-onboarding__repository-meta,
 .batch-analysis-panel .guided-onboarding__repository-meta {
-  font-size: 13px;
+  font-size: var(--px-text-meta);
   margin-block: 8px;
 }
 .p4-w1-confirm,
@@ -226,7 +233,7 @@
 .p4-w1-confirm > p,
 .guided-analysis__actions > p {
   flex-basis: 100%;
-  font-size: 13px;
+  font-size: var(--px-text-meta);
   margin: 0;
 }
 /* Equal-width action cells that wrap as a unit; the dock never mixes a
@@ -301,7 +308,7 @@
   margin-block: 4px;
 }
 .batch-analysis-panel h5 {
-  font-size: 15px;
+  font-size: var(--px-text-body);
 }
 .batch-analysis-panel .guided-onboarding__repository {
   border: 0;
@@ -333,7 +340,7 @@
 .guided-analysis__body a,
 .guided-analysis__source-chip a {
   box-sizing: border-box;
-  font-size: 14px;
+  font-size: var(--px-text-control);
   min-height: 44px;
 }
 @media (max-width: 760px) {
@@ -358,6 +365,14 @@
   }
   .p4-w1-confirm,
   .guided-analysis__actions {
+    border: 0;
+    border-top: 2px solid var(--px-line);
+    box-shadow: none;
+    margin: 8px -12px -12px;
+    padding: 10px 12px;
+    position: static;
+  }
+  .p4-w1-confirm[data-has-selection="true"] {
     border: 2px solid var(--px-line);
     bottom: 0;
     box-shadow: 0 -4px 0 var(--px-shadow);
@@ -371,17 +386,10 @@
   .guided-analysis__actions > button {
     width: 100%;
   }
-  .p4-w1-repositories > section > ul,
-  .guided-analysis:has(> .guided-analysis__actions) .guided-analysis__results,
-  .guided-analysis:has(> .guided-analysis__actions)
-    .guided-analysis__repositories,
-  .guided-analysis:has(> .guided-analysis__actions)
-    .batch-analysis-panel.guided-onboarding__step {
+  .p4-w1-repositories:has(.p4-w1-confirm[data-has-selection="true"])
+    > section
+    > ul {
     padding-bottom: 200px;
-  }
-  .guided-analysis:has(> .guided-analysis__actions)
-    .guided-analysis__results:has(+ .batch-analysis-panel) {
-    padding-bottom: 0;
   }
   .p4-w1-model-status dl {
     grid-template-columns: minmax(0, 1fr);
@@ -393,7 +401,7 @@
 .guided-onboarding
   :is(.p4-w1-intro, .p4-w1-repositories, .guided-analysis)
   > h2 {
-  font-size: 24px;
+  font-size: max(24px, 1.5rem);
   line-height: 1.4;
   max-width: none;
 }
@@ -404,9 +412,9 @@
   )
   :is(input:not([type="checkbox"]), select) {
   box-sizing: border-box;
-  height: 44px;
   line-height: 1.5;
-  padding: 8px 12px;
+  min-height: 44px;
+  padding: var(--px-field-pad-y) var(--px-field-pad-x);
 }
 .p4-w1-repositories > section {
   display: grid;
@@ -414,7 +422,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 .p4-w1-repositories > section > label {
-  font-size: 14px;
+  font-size: var(--px-text-control);
   grid-column: 1;
   grid-row: 1;
 }
@@ -473,7 +481,7 @@
   gap: 4px;
 }
 .guided-analysis__actions > .guided-onboarding__analysis-action > p {
-  font-size: 13px;
+  font-size: var(--px-text-meta);
   margin: 0;
 }
 @media (max-width: 760px) {

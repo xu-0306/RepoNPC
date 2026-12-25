@@ -15,7 +15,7 @@
   width: 100%;
 }
 @media (max-width: 760px) {
-  .guided-onboarding:has(.p4-w1-confirm, .guided-analysis__actions) {
+  .guided-onboarding:has(.p4-w1-confirm[data-has-selection="true"]) {
     padding-bottom: var(--px-owner-actions-space, 0px);
   }
 }
@@ -266,7 +266,7 @@
     padding: 12px 12px 0;
   }
   .p4-w2.px-panel > h2 {
-    font-size: 18px;
+    font-size: max(18px, 1.125rem);
   }
   .p4-w2 .p4-w2__fields,
   .p4-w2-claim.p4-w2__fields,
@@ -364,7 +364,11 @@
 }
 .p5-contributions__chevron {
   color: var(--px-accent);
-  font-size: 14px;
+  display: grid;
+  font-size: var(--px-text-control);
+  line-height: 1.5;
+  place-items: center;
+  width: 1.5em;
 }
 .p5-contributions__project[open] > summary .p5-contributions__chevron {
   transform: rotate(90deg);
@@ -424,7 +428,7 @@
 }
 .p5-contribution__claim > header > .px-button {
   font-family: var(--px-font-body);
-  font-size: 14px;
+  font-size: var(--px-text-control);
   padding: 6px 10px;
 }
 .p4-w2--contributions .p4-w2__confirm {
@@ -436,11 +440,12 @@
 .guided-onboarding .guided-onboarding__step :is(h1, h2, h3, h4, h5, h6) {
   font-family: var(--px-font-body);
   font-size: 18px;
+  font-size: max(18px, 1.125rem);
   line-height: 1.4;
 }
 @media (max-width: 760px) {
   .p4-w2 .p5-contributions__header > h2 {
-    font-size: 18px;
+    font-size: max(18px, 1.125rem);
   }
   .p4-w2 .p5-contributions__project {
     padding-inline: 12px;
@@ -478,8 +483,7 @@
   .p4-w2__confirm .p4-w2__actions-icon {
     display: inline-block;
     font-family: var(--px-font-body);
-    font-size: 20px;
-    height: 24px;
+    font-size: max(20px, 1.25rem);
     line-height: 1.2;
     padding-inline: 4px;
   }

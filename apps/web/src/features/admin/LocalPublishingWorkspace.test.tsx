@@ -119,11 +119,15 @@ describe("publication setup guidance", () => {
         for (const target of [
           "#local-publication-heading",
           "#publication-appearance",
+          "#visitor-questions-heading",
           "#visitor-gateway-heading",
           "#pages-share-panel-heading",
           "#github-share-guide-heading",
         ])
           expect(markup).toContain(`href="${target}"`);
+        expect(markup).toContain(
+          zh ? "訪客問答（選填）" : "Visitor questions (optional)",
+        );
         expect(markup).toContain("2 Pages");
         expect(markup).toContain("3 README");
         expect(markup).toContain(

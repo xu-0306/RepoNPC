@@ -11,6 +11,7 @@ import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import "../../p4-w4.css";
 
 import { Base64PngCanvas } from "./Base64PngCanvas";
+import { formatBundleDisplay } from "./bundleDisplay";
 import { CharacterRenderer } from "../character/CharacterRenderer";
 import type { PublicProfile } from "../../app/publicTypes";
 import {
@@ -100,6 +101,20 @@ export interface AdminSnippet {
   target_url?: string;
 }
 
+export interface WorkspaceBlockedAction {
+  label: string;
+  onClick: () => void;
+  variant?: "primary" | "secondary" | "danger";
+  disabled?: boolean;
+}
+
+export interface WorkspaceBlockedNotice {
+  key: number;
+  message: string;
+  detail?: string;
+  actions?: readonly WorkspaceBlockedAction[];
+}
+
 export interface AdminWorkspaceProps {
   locale: AdminLocale;
   contentLocale?: AdminLocale;
@@ -109,11 +124,16 @@ export interface AdminWorkspaceProps {
   status: AdminStatus | null;
   snippet: AdminSnippet | string | null;
   busy: boolean;
+  navigationLocked?: boolean;
   authenticated: boolean;
   notice: string;
+  blockedNotice?: WorkspaceBlockedNotice | null;
+  recoveryView?: ReactNode;
+  invalidLanguages?: boolean;
   onDraftChange: (draft: string) => void;
   onValidate: () => void;
   onPreview: () => void;
+  onDownloadDraft?: () => void;
   onCopy: () => void;
   onLogout: () => void;
   onLocaleChange?: (locale: AdminLocale) => void;
@@ -166,9 +186,12 @@ const COPY = {
     draftHelp: "先驗證並預覽這份草稿，再到分享工作區儲存在本機。",
     validate: "驗證設定",
     preview: "預覽變更",
+    downloadDraft: "下載目前草稿（reponpc.yml）",
     logout: "登出",
     validationHeading: "驗證結果",
     valid: "設定驗證通過。",
+    validSaveHint: "要將變更存到本機，請前往「預覽與分享」按「只儲存草稿」。",
+    openPublishToSave: "前往預覽與分享",
     invalid: "設定驗證失敗，請修正下列欄位。",
     errors: "錯誤",
     warnings: "警告",
@@ -185,12 +208,17 @@ const COPY = {
     activeBundle: "目前網站資料版本",
     previousBundle: "上一個網站資料版本",
     pinnedBundle: "固定使用的資料版本",
+    bundleId: "版本編號",
     lastChecked: "上次檢查",
     none: "無",
     snippetHeading: "README 複製片段",
     snippetLabel: "可直接貼上的 Markdown",
     copy: "複製片段",
     busy: "處理中…",
+    navigationLocked:
+      "正在處理儲存或分享作業。請等候目前操作完成，再切換分頁或登出。",
+    invalidLanguages:
+      "網站語言只支援 zh-TW、zh-CN 和 en。請先按「下載目前草稿（reponpc.yml）」備份原文，更新 locales.supported 和 locales.default，並讓每個多語欄位的語言與清單一致，再驗證設定。",
     copyReady: "片段已準備好。",
     guidedMode: "引導設定",
     characterMode: "角色與動畫",
@@ -254,9 +282,13 @@ const COPY = {
       "Check and preview this draft, then save it locally in the sharing workspace.",
     validate: "Check configuration",
     preview: "Preview changes",
+    downloadDraft: "Download current draft (reponpc.yml)",
     logout: "Log out",
     validationHeading: "Validation result",
     valid: "Configuration validation passed.",
+    validSaveHint:
+      "To save changes locally, open “Preview & share” and select “Save draft only”.",
+    openPublishToSave: "Open Preview & share",
     invalid: "Configuration validation failed. Fix the fields below.",
     errors: "Errors",
     warnings: "Warnings",
@@ -275,12 +307,17 @@ const COPY = {
     activeBundle: "Current website data version",
     previousBundle: "Previous website data version",
     pinnedBundle: "Pinned website data version",
+    bundleId: "Version ID",
     lastChecked: "Last checked",
     none: "None",
     snippetHeading: "README copy snippet",
     snippetLabel: "Markdown ready to paste",
     copy: "Copy snippet",
     busy: "Working…",
+    navigationLocked:
+      "Saving or sharing is in progress. Wait for the current operation to finish before switching tabs or signing out.",
+    invalidLanguages:
+      "Supported site languages are zh-TW, zh-CN, and en. Select “Download current draft (reponpc.yml)” to back up the original text first, update locales.supported and locales.default, and match each localized field to that list. Then check the configuration again.",
     copyReady: "Snippet is ready.",
     guidedMode: "Guided setup",
     characterMode: "Character & animation",
@@ -335,11 +372,16 @@ export function AdminWorkspace({
   status,
   snippet,
   busy,
+  navigationLocked = false,
   authenticated,
   notice,
+  blockedNotice = null,
+  recoveryView,
+  invalidLanguages = false,
   onDraftChange,
   onValidate,
   onPreview,
+  onDownloadDraft,
   onCopy,
   onLogout,
   onLocaleChange,
@@ -357,6 +399,10 @@ export function AdminWorkspace({
   const copy = adminCopy(locale, COPY);
   const [uiScale, setUiScale] = useState<AdminUiScale>(readAdminUiScale);
   const previousMode = useRef(workspaceMode);
+  const blockedNoticeRef = useRef<HTMLDivElement>(null);
+  const lastBlockedNoticeKey = useRef(0);
+  const lastPointerDownAt = useRef(0);
+  const navigationDisabled = busy || navigationLocked;
   useEffect(() => {
     if (previousMode.current === workspaceMode) return;
     previousMode.current = workspaceMode;
@@ -367,6 +413,18 @@ export function AdminWorkspace({
       heading.scrollIntoView({ block: "start", behavior: "instant" });
     }
   }, [workspaceMode]);
+  useEffect(() => {
+    if (!blockedNotice || blockedNotice.key === lastBlockedNoticeKey.current) {
+      return;
+    }
+    if (guidedView && workspaceMode === "guided") return;
+    lastBlockedNoticeKey.current = blockedNotice.key;
+    const element = blockedNoticeRef.current;
+    if (element) {
+      element.focus({ preventScroll: true });
+      element.scrollIntoView({ block: "nearest", behavior: "instant" });
+    }
+  }, [blockedNotice, guidedView, workspaceMode]);
   const errors = issueList(validation?.errors, "error");
   const warnings = issueList(validation?.warnings, "warning");
   const profile = profileForLocale(preview?.profile, contentLocale);
@@ -386,16 +444,46 @@ export function AdminWorkspace({
       aria-busy={busy}
       className="admin-workspace"
       lang={locale}
+      onPointerDownCapture={() => {
+        lastPointerDownAt.current = Date.now();
+      }}
+      onTouchStartCapture={() => {
+        lastPointerDownAt.current = Date.now();
+      }}
+      onMouseDownCapture={() => {
+        lastPointerDownAt.current = Date.now();
+      }}
+      onKeyDownCapture={() => {
+        lastPointerDownAt.current = 0;
+      }}
       onFocusCapture={(event) => {
         const target = event.target as HTMLElement;
         if (target.hasAttribute("data-analysis-status")) return;
+        const anchor =
+          target.tagName === "A"
+            ? target
+            : (target.closest?.('a[href^="#"]') ?? null);
+        if (
+          anchor &&
+          anchor.getAttribute("href")?.startsWith("#") &&
+          Date.now() - lastPointerDownAt.current < 1000
+        ) {
+          return;
+        }
         requestAnimationFrame(() => {
+          if (
+            typeof document === "undefined" ||
+            (document.activeElement && document.activeElement !== target)
+          ) {
+            return;
+          }
           const rect = target.getBoundingClientRect();
+          if (rect.width === 0 && rect.height === 0) return;
           const hit = document.elementFromPoint(
             rect.left + rect.width / 2,
             rect.top + rect.height / 2,
           );
-          if (hit && (target === hit || target.contains(hit))) return;
+          if (!hit || target === hit || target.contains(hit)) return;
           target.scrollIntoView({ block: "center", behavior: "instant" });
         });
       }}
@@ -583,8 +671,13 @@ export function AdminWorkspace({
               </span>
               <button
                 className="admin-workspace__logout px-button px-button--quiet"
-                disabled={busy}
-                onClick={onLogout}
+                aria-describedby={
+                  navigationLocked ? "admin-navigation-lock-reason" : undefined
+                }
+                disabled={navigationDisabled}
+                onClick={() => {
+                  if (!navigationDisabled) onLogout();
+                }}
                 type="button"
               >
                 {copy.logout}
@@ -598,18 +691,28 @@ export function AdminWorkspace({
         <nav aria-label={copy.title} className="admin-workspace__modes">
           <button
             className="px-tab"
+            aria-describedby={
+              navigationLocked ? "admin-navigation-lock-reason" : undefined
+            }
             aria-pressed={workspaceMode === "guided"}
-            disabled={busy}
-            onClick={() => onWorkspaceModeChange?.("guided")}
+            disabled={navigationDisabled}
+            onClick={() => {
+              if (!navigationDisabled) onWorkspaceModeChange?.("guided");
+            }}
             type="button"
           >
             {copy.guidedMode}
           </button>
           <button
             className="px-tab"
+            aria-describedby={
+              navigationLocked ? "admin-navigation-lock-reason" : undefined
+            }
             aria-pressed={workspaceMode === "character"}
-            disabled={busy}
-            onClick={() => onWorkspaceModeChange?.("character")}
+            disabled={navigationDisabled}
+            onClick={() => {
+              if (!navigationDisabled) onWorkspaceModeChange?.("character");
+            }}
             type="button"
           >
             {copy.characterMode}
@@ -617,19 +720,29 @@ export function AdminWorkspace({
           {publicationView && (
             <button
               className="px-tab"
+              aria-describedby={
+                navigationLocked ? "admin-navigation-lock-reason" : undefined
+              }
               type="button"
-              disabled={busy}
+              disabled={navigationDisabled}
               aria-pressed={workspaceMode === "publish"}
-              onClick={() => onWorkspaceModeChange?.("publish")}
+              onClick={() => {
+                if (!navigationDisabled) onWorkspaceModeChange?.("publish");
+              }}
             >
               {copy.publishMode}
             </button>
           )}
           <button
             className="px-tab admin-workspace__advanced-tab"
+            aria-describedby={
+              navigationLocked ? "admin-navigation-lock-reason" : undefined
+            }
             aria-pressed={workspaceMode === "advanced"}
-            disabled={busy}
-            onClick={() => onWorkspaceModeChange?.("advanced")}
+            disabled={navigationDisabled}
+            onClick={() => {
+              if (!navigationDisabled) onWorkspaceModeChange?.("advanced");
+            }}
             type="button"
           >
             {copy.advancedMode}
@@ -637,9 +750,14 @@ export function AdminWorkspace({
           {maintenanceView && (
             <button
               className="px-tab"
+              aria-describedby={
+                navigationLocked ? "admin-navigation-lock-reason" : undefined
+              }
               aria-pressed={workspaceMode === "maintenance"}
-              disabled={busy}
-              onClick={() => onWorkspaceModeChange?.("maintenance")}
+              disabled={navigationDisabled}
+              onClick={() => {
+                if (!navigationDisabled) onWorkspaceModeChange?.("maintenance");
+              }}
               type="button"
             >
               {copy.maintenanceMode}
@@ -651,10 +769,47 @@ export function AdminWorkspace({
       <div className="admin-workspace__layout">
         {authenticated && questRail}
         <main className="admin-workspace__content">
+          {authenticated && recoveryView}
+          {navigationLocked && (
+            <p
+              className="admin-workspace__notice"
+              id="admin-navigation-lock-reason"
+              role="status"
+            >
+              {copy.navigationLocked}
+            </p>
+          )}
           {notice && (!guidedView || workspaceMode !== "guided") && (
             <p className="admin-workspace__notice" role="alert">
               {notice}
             </p>
+          )}
+          {blockedNotice && (!guidedView || workspaceMode !== "guided") && (
+            <div
+              className="admin-workspace__notice"
+              id="admin-workspace-blocked-notice"
+              ref={blockedNoticeRef}
+              role="alert"
+              tabIndex={-1}
+            >
+              <p>{blockedNotice.message}</p>
+              {blockedNotice.detail && <p>{blockedNotice.detail}</p>}
+              {blockedNotice.actions && blockedNotice.actions.length > 0 && (
+                <div className="admin-workspace__actions">
+                  {blockedNotice.actions.map((action) => (
+                    <button
+                      className={`px-button px-button--${action.variant ?? "secondary"}`}
+                      disabled={navigationDisabled || action.disabled}
+                      key={action.label}
+                      onClick={action.onClick}
+                      type="button"
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           {authenticated && workspaceMode === "character" && characterAssetView}
@@ -678,9 +833,23 @@ export function AdminWorkspace({
                 <h1 id="admin-draft-heading">{copy.draftHeading}</h1>
                 <label htmlFor="admin-config-draft">{copy.draftLabel}</label>
                 <p id="admin-draft-help">{copy.draftHelp}</p>
+                {invalidLanguages && (
+                  <p
+                    id="admin-draft-languages"
+                    className="admin-workspace__notice"
+                    role="alert"
+                  >
+                    {copy.invalidLanguages}
+                  </p>
+                )}
                 <textarea
                   className="px-field"
-                  aria-describedby="admin-draft-help"
+                  aria-describedby={
+                    invalidLanguages
+                      ? "admin-draft-help admin-draft-languages"
+                      : "admin-draft-help"
+                  }
+                  aria-invalid={invalidLanguages || undefined}
                   disabled={!authenticated || busy}
                   id="admin-config-draft"
                   onChange={handleDraftChange}
@@ -707,6 +876,18 @@ export function AdminWorkspace({
                   >
                     {copy.preview}
                   </button>
+                  {onDownloadDraft && (
+                    <button
+                      className="px-button px-button--secondary"
+                      disabled={
+                        !authenticated || busy || draft.trim().length === 0
+                      }
+                      onClick={onDownloadDraft}
+                      type="button"
+                    >
+                      {copy.downloadDraft}
+                    </button>
+                  )}
                 </div>
                 {busy && <p role="status">{copy.busy}</p>}
               </section>
@@ -717,7 +898,27 @@ export function AdminWorkspace({
               >
                 <h2 id="admin-validation-heading">{copy.validationHeading}</h2>
                 {validation?.valid === true && errors.length === 0 && (
-                  <p role="status">{copy.valid}</p>
+                  <>
+                    <p role="status">{copy.valid}</p>
+                    {publicationView && onWorkspaceModeChange && (
+                      <>
+                        <p>{copy.validSaveHint}</p>
+                        <div className="admin-workspace__actions">
+                          <button
+                            className="px-button px-button--secondary"
+                            disabled={navigationDisabled}
+                            onClick={() => {
+                              if (!navigationDisabled)
+                                onWorkspaceModeChange("publish");
+                            }}
+                            type="button"
+                          >
+                            {copy.openPublishToSave}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </>
                 )}
                 {validation?.valid === false && (
                   <p role="alert">{copy.invalid}</p>
@@ -814,25 +1015,32 @@ export function AdminWorkspace({
               >
                 <h2 id="admin-status-heading">{copy.statusHeading}</h2>
                 <dl>
-                  <StatusRow
+                  <BundleStatusRow
+                    bundleIdLabel={copy.bundleId}
+                    fallback={copy.none}
                     label={copy.activeBundle}
+                    locale={locale}
                     value={status?.active_bundle_id}
-                    fallback={copy.none}
                   />
-                  <StatusRow
+                  <BundleStatusRow
+                    bundleIdLabel={copy.bundleId}
+                    fallback={copy.none}
                     label={copy.previousBundle}
+                    locale={locale}
                     value={status?.previous_bundle_id}
-                    fallback={copy.none}
                   />
-                  <StatusRow
+                  <BundleStatusRow
+                    bundleIdLabel={copy.bundleId}
+                    fallback={copy.none}
                     label={copy.pinnedBundle}
+                    locale={locale}
                     value={status?.pinned_bundle_id}
-                    fallback={copy.none}
                   />
-                  <StatusRow
-                    label={copy.lastChecked}
-                    value={status?.last_checked_at}
+                  <TimeStatusRow
                     fallback={copy.none}
+                    label={copy.lastChecked}
+                    locale={locale}
+                    value={status?.last_checked_at}
                   />
                 </dl>
               </section>
@@ -939,20 +1147,83 @@ function IssueList({
   );
 }
 
-function StatusRow({
+function BundleStatusRow({
   label,
   value,
   fallback,
+  locale,
+  bundleIdLabel,
 }: {
   label: string;
   value: unknown;
   fallback: string;
+  locale: AdminLocale;
+  bundleIdLabel: string;
 }) {
-  const text = typeof value === "string" && value.length > 0 ? value : fallback;
+  const raw = typeof value === "string" && value.length > 0 ? value : null;
+  if (!raw) {
+    return (
+      <div>
+        <dt>{label}</dt>
+        <dd>{fallback}</dd>
+      </div>
+    );
+  }
+  const display = formatBundleDisplay(raw, locale);
   return (
     <div>
       <dt>{label}</dt>
-      <dd>{text}</dd>
+      <dd>
+        {display.formatted ? (
+          <>
+            <time dateTime={display.iso ?? undefined} title={display.raw}>
+              {display.label}
+            </time>
+            <details className="admin-maintenance__bundle-id">
+              <summary>{bundleIdLabel}</summary>
+              <code>{display.raw}</code>
+            </details>
+          </>
+        ) : (
+          display.raw
+        )}
+      </dd>
+    </div>
+  );
+}
+
+function TimeStatusRow({
+  label,
+  value,
+  fallback,
+  locale,
+}: {
+  label: string;
+  value: unknown;
+  fallback: string;
+  locale: AdminLocale;
+}) {
+  const raw = typeof value === "string" && value.length > 0 ? value : null;
+  const parsed = raw ? Date.parse(raw) : Number.NaN;
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>
+        {raw ? (
+          Number.isFinite(parsed) ? (
+            <time dateTime={raw}>
+              {new Intl.DateTimeFormat(locale, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              }).format(parsed)}
+            </time>
+          ) : (
+            raw
+          )
+        ) : (
+          fallback
+        )}
+      </dd>
     </div>
   );
 }

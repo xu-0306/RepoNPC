@@ -1374,6 +1374,7 @@ export function ModelSetupWorkspace({
                   <p role="status">{copy.ollamaEmpty}</p>
                   <div className="model-checklist__actions">
                     <button
+                      className="px-button px-button--secondary"
                       disabled={row1Busy}
                       onClick={() => {
                         if (
@@ -1427,6 +1428,7 @@ export function ModelSetupWorkspace({
                   <p role="alert">{copy.ollamaListFailed}</p>
                   <div className="model-checklist__actions">
                     <button
+                      className="px-button px-button--secondary"
                       disabled={row1Busy}
                       onClick={() => {
                         if (
@@ -1749,6 +1751,7 @@ export function ModelSetupWorkspace({
               </p>
               <button
                 aria-describedby={`${id}-download-status`}
+                className="px-button px-button--secondary"
                 disabled={builtin.pending}
                 onClick={() => void builtin.cancel()}
                 type="button"
@@ -1866,6 +1869,7 @@ export function ModelSetupWorkspace({
                   </p>
                 )}
                 <button
+                  className="px-button px-button--secondary"
                   disabled={builtin.pending}
                   onClick={() => void builtin.refresh()}
                   type="button"

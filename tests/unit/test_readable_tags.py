@@ -28,6 +28,7 @@ from tests.unit.test_onboarding_languages import LanguageChat
         "controls",
         "extra",
         "wrong_locales",
+        "retired_locale",
     ],
 )
 def test_invalid_model_tags_fail_clearly_without_raw_topic_fallback(tmp_path, change):
@@ -59,6 +60,8 @@ def test_invalid_model_tags_fail_clearly_without_raw_topic_fallback(tmp_path, ch
                 data["tags"][0]["label"]["en"] = "Technology: Py\u202ethon"
             elif change == "extra":
                 data["tags"][0]["url"] = "https://untrusted.invalid"
+            elif change == "wrong_locales":
+                data["tags"][0]["label"] = {"zh-CN": "Python"}
             else:
                 data["tags"][0]["label"] = {"es": "Python"}
             return replace(result, content=data)
@@ -92,7 +95,6 @@ def test_readable_tag_generation_follows_site_languages_and_existing_conversion(
     labels = {
         "zh-TW": ("技術: Python", "用途: 分享食譜"),
         "en": ("Technology: Python", "Purpose: Recipe sharing"),
-        "es": ("Tecnología: Python", "Uso: Compartir recetas"),
     }
     labels["zh-CN"] = tuple(convert(text, "zh-TW", "zh-CN") for text in labels["zh-TW"])
 

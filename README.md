@@ -39,11 +39,11 @@ Linux／自行管理 HTTPS 的部署與備份操作，請讀 [操作手冊](docs
 
 ## 從草稿到分享
 
-1. **建立內容：**選 AI 或手動路線，挑選公開專案，填寫並確認自己的貢獻與個人介紹；網站語言可選一種以上（繁體中文、简体中文、English、Español），繁簡之間可一鍵自動轉換，其他語言由你選用的聊天模型協助翻譯，內容都由你確認。不會從程式碼推定你的職位或成果。
+1. **建立內容：**選 AI 或手動路線，挑選公開專案，填寫並確認自己的貢獻與個人介紹；網站語言可選一種以上（繁體中文、简体中文、English），繁簡之間可一鍵自動轉換，其他語言由你選用的聊天模型協助翻譯，內容都由你確認。不會從程式碼推定你的職位或成果。
 2. **自動預覽：**確認基本資料後會直接進入「預覽與分享」，自動預覽名片與作品內容，也可按「只儲存草稿」。角色可使用內建素材；自訂角色與外觀都是選填。
 3. **準備並試聊：**兩種模型都已測試且選用後，按「儲存並準備 NPC」（已有版本時為「儲存並更新 NPC」）。缺少模型時按「前往設定模型」，草稿會保留；完成後返回準備。成功後開啟目前版本試聊，並按「產生所有語言的問答」一次準備各語言訪客問答。
 4. **上傳網站：**填 Pages 完整網址（例如 `https://account.github.io/portfolio/`），按「儲存網址並下載網站 ZIP」（網址已儲存時為「下載網站 ZIP 檔」）、解壓縮靜態網站，依 [雙語分享指南](docs/PAGES_SHARING_GUIDE.md)手動上傳。發布後返回按「核對 Pages 網站」。不需要 Funnel：沒有即時聊天時，訪客看到的是核准過的問答與作品。
-5. **放到 GitHub 個人頁：**核對 Pages 後，直接選擇「已經有個人頁 README」（按「複製名片」貼入既有 README，保留原文，名片直接使用已核對 Pages 的公開圖片，不必另上傳）或「還沒有個人頁 README」（先預覽再「下載 README.md」，上傳到「與 GitHub 帳號同名的公開 repository」根目錄）。再從 GitHub 點名片確認網站能正常開啟。外觀、涵蓋檢查及 FAQ 可在選填區調整。
+5. **放到 GitHub 個人頁：**核對 Pages 後，直接選擇「已經有個人頁 README」（按「複製名片」貼入既有 README，保留原文，名片直接使用已核對 Pages 的公開圖片，不必另上傳）或「還沒有個人頁 README」（先預覽再「下載 README.md」，檔案只顯示一張可點擊的 NPC 名片。上傳到「與 GitHub 帳號同名的公開 repository」根目錄）。再從 GitHub 點名片確認網站能正常開啟。外觀、涵蓋檢查及 FAQ 可在選填區調整。
 6. **（選填）開啟即時聊天：**先在這台電腦安裝並登入 Tailscale，並依官方說明開啟 HTTPS 憑證與 Funnel（只需一次）。之後在「即時聊天」區按「開啟即時聊天」，RepoNPC 會自動完成 Funnel 設定並啟動訪客連線，不必填網址或輸入指令；每個狀態都會顯示下一步該做什麼。再重新下載網站、重新上傳並再核對一次，頁面才會連到即時聊天。管理頁及模型服務保持私人連線。若你有自己的網域，也可在同一區改選 Cloudflare Tunnel：RepoNPC 會顯示設定步驟，並讓每位訪客各有每日上限，但不會保管任何 Cloudflare 密鑰。
 
 沒有自己的網域也可改選 **Cloudflare Workers**：使用免費 Cloudflare 帳號和 Node.js，照畫面建立連線並部署一次，取得免費的 `workers.dev` 網址。Workers VPC 目前是公開測試版，測試期間免費的條件可能改變。RepoNPC 不會登入 Cloudflare、保存其權杖或代你啟動工具。請讓 Worker 成為此訪客連接埠唯一的公開入口；停止本機聊天不會刪除 Worker。
@@ -72,11 +72,13 @@ The launcher prepares dependencies and the frontend, then opens local administra
 
 Open RepoNPC and choose **Draft without AI first** to write, preview, save and back up content without a model. For AI analysis, preparing the website/NPC, or live chat, bring your own Ollama or compatible API service, test both the answer and content finder models, then confirm the selection. The verified answer-model catalog is currently empty; the optional built-in bge-m3 content finder requires an explicit download.
 
-In **Preview & share**, prepare and try locally, enter one Pages URL, download and manually upload the Pages site, verify it, then either **Copy card** into an existing profile README (using the verified site's hosted card image with no separate image upload) or preview and **Download README.md** to upload to the root of a public repository with the same name as your GitHub account. Live chat is the last, optional step. Preserve existing README text when updating your profile; the manual image-upload path remains available under the optional disclosure. Enter the full Pages URL, including any project path; RepoNPC takes the domain from it. Follow the [bilingual sharing guide](docs/PAGES_SHARING_GUIDE.md). This is an evaluation candidate, not an accepted v1 release; no public connection or GitHub upload happens automatically.
+In **Preview & share**, prepare and try locally, enter one Pages URL, download and manually upload the Pages site, verify it, then either **Copy card** into an existing profile README (using the verified site's hosted card image with no separate image upload) or preview and **Download README.md** with just the clickable NPC card to upload to the root of a public repository with the same name as your GitHub account. Live chat is the last, optional step. Preserve existing README text when updating your profile; the manual image-upload path remains available under the optional disclosure. Enter the full Pages URL, including any project path; RepoNPC takes the domain from it. Follow the [bilingual sharing guide](docs/PAGES_SHARING_GUIDE.md). This is an evaluation candidate, not an accepted v1 release; no public connection or GitHub upload happens automatically.
 
 To move public content to production, download `reponpc.yml`, keep custom character PNGs, paste and validate the YAML in the production admin's advanced editor, then upload/apply the PNGs in Character & animation. Set up model connections and keys again on the new host. Maintenance restore is for the same version and original data directory only; see [backup instructions](docs/OPERATIONS.md#11-backup-and-recovery) for full-data moves.
 
 Upgrade note (ADR-071): If an existing `.env` still contains `REPONPC_CONFIG_REPOSITORY` or `REPONPC_INDEX_MANIFEST_URL`, delete those lines.
+
+Upgrade note (2026-12-25 Spanish removal): RepoNPC now supports only `zh-TW`, `zh-CN`, and `en`. Existing saved drafts, bundles, runtime rows, and deployed static sites are not rewritten automatically, stored `es` display preferences are ignored in favor of normal matching, and old `es` configs or bundles cannot be newly validated or activated. Before updating an installation that uses `es`, follow the manual migration steps in [OPERATIONS.md](docs/OPERATIONS.md#removing-spanish-es-before-updating-2026-12-25).
 
 ## 給開發者與自行部署者
 
@@ -126,6 +128,8 @@ Windows Docker Desktop 從 Windows 檔案系統 bind mount 的 secret，在 Linu
 接著至少修改 `.env` 中這些設定：
 
 升級提醒（ADR-071）：若既有 `.env` 仍含 `REPONPC_CONFIG_REPOSITORY` 或 `REPONPC_INDEX_MANIFEST_URL`，請刪除這些行。
+
+升級提醒（2026-12-25 移除西班牙文 `es`）：目前僅支援 `zh-TW`、`zh-CN`、`en`。更新不會改寫既有草稿、bundle、執行期資料或已發布靜態網站，瀏覽器舊的 `es` 顯示偏好會略過並改用一般語言比對；含 `es` 的舊設定與 bundle 無法在新版重新驗證或啟用。若曾啟用 `es`，更新前請依 [操作手冊的移轉步驟](docs/OPERATIONS.md#removing-spanish-es-before-updating-2026-12-25)手動備份並切換語言。
 
 - `REPONPC_PUBLIC_BASE_URL`、`REPONPC_TRUSTED_HOSTS`
 - `REPONPC_ADMIN_ORIGINS`：正式部署的私人管理 origin；啟用訪客 gateway 必須明確填寫。

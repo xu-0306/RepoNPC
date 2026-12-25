@@ -26,9 +26,12 @@ const catalogs = {
     recheckStatus: "重新檢查聊天狀態",
     inputLabel: "你的問題",
     inputPlaceholder: "例如：這些專案能幫我做什麼？",
+    inputPlaceholderRestingFaq: "輸入問題以查詢已核准問答",
+    inputPlaceholderRestingUnavailable: "即時聊天目前休息中",
     send: "送出問題",
     sending: "正在查看專案資料…",
     citations: "來源",
+    citationJump: (id: string) => `查看來源 ${id}`,
     citationClass: "來源類型",
     citationLocation: "來源位置",
     citationOwner: (owner: string) => `${owner} 自述`,
@@ -39,6 +42,11 @@ const catalogs = {
     citationInference: "推論",
     citationOther: "引用來源",
     suggested: "建議問題",
+    suggestionActionApproved: "看已核准回答",
+    suggestionActionFill: "帶入問題，可修改",
+    suggestionActionAsk: "直接追問",
+    suggestionActionUnavailable: "即時聊天恢復後可提問",
+    turnOriginalLanguage: (language: string) => `原語言：${language}`,
     languageLabel: "選擇語言",
     languageName: endonym("zh-TW"),
     characterIdle: "角色待機中",
@@ -101,16 +109,20 @@ const catalogs = {
     noProjects: "目前沒有公開專案。",
     sceneTitle: "像素場景",
     dialogueAvailable: "歡迎來到這個作品集。",
+    dialogueUnavailable: "作品集目前無法載入。",
     dialoguePrompt: "選一個問題，或直接輸入你想了解的內容。",
     dialogueThinking: "我正在查看相關資料。",
     dialogueResting: "我正在休息。",
-    dialogueFaq: "先查看已核准的常見問答。",
+    dialogueFaq: "即時聊天休息中，仍可選擇已核准的常見問答。",
+    dialogueRestingNoFaq:
+      "即時聊天休息中，目前沒有可查的常見問答，仍可先瀏覽專案資料。",
     dialogueFaqLabel: "已核准問答",
-    dialogueAnswers: "點一個問題，看看我的專案。",
-    dialogueShowcase: "這是我的作品，點進去看看。",
+    dialogueAnswers: "點選「常見問題」裡的題目，就能看到回答和來源。",
+    dialogueShowcase:
+      "先讀「精選專案」的簡介，再點「在 GitHub 查看」看原始碼。",
     statusNoLiveChat: "即時聊天未開啟",
-    answersWelcomeText: "點上面的問題看回答。回答會附上可查證的來源。",
-    clickOnlyNote: "目前只能點上面的問題，沒辦法自己打字提問。",
+    questionsTitle: "常見問題",
+    clickOnlyNote: "請點選下方問題，目前無法打字提問。",
     githubLink: "在 GitHub 查看",
     statusAvailable: "可用",
     statusThinking: "查找中",
@@ -124,7 +136,11 @@ const catalogs = {
     visitorPreview: "訪客頁面預覽・範例內容",
     visitorWelcome: "嗨，我可以幫你認識這份作品集",
     visitorWelcomeText:
-      "從下方問題開始，或直接輸入你想了解的內容。回答會附上可查證的來源。",
+      "選擇建議問題，或直接輸入你想了解的內容。回答會附上可查證的來源。",
+    visitorWelcomeRestingFaq:
+      "目前即時聊天休息中，可選擇已核准的建議問題，或輸入相近問法查詢已核准問答，也可瀏覽專案資料。",
+    visitorWelcomeRestingNoFaq:
+      "目前即時聊天休息中，暫時無法提問。你可以先瀏覽專案資料，或稍後重新檢查聊天狀態。",
     questionEvidenceHint: "RepoNPC 會根據這裡的專案資料回答。",
     questionKeyboardHint: "按 Enter 送出，按 Shift+Enter 換行。",
     suggestionItems: [
@@ -153,9 +169,12 @@ const catalogs = {
     recheckStatus: "重新检查聊天状态",
     inputLabel: "你的问题",
     inputPlaceholder: "例如：这些项目能帮我做什么？",
+    inputPlaceholderRestingFaq: "输入问题以查找已核准问答",
+    inputPlaceholderRestingUnavailable: "即时聊天目前休息中",
     send: "送出问题",
     sending: "正在查看项目数据…",
     citations: "来源",
+    citationJump: (id: string) => `查看来源 ${id}`,
     citationClass: "来源类型",
     citationLocation: "来源位置",
     citationOwner: (owner: string) => `${owner} 自述`,
@@ -166,6 +185,11 @@ const catalogs = {
     citationInference: "推论",
     citationOther: "引用来源",
     suggested: "建议问题",
+    suggestionActionApproved: "看已核准回答",
+    suggestionActionFill: "带入问题，可修改",
+    suggestionActionAsk: "直接追问",
+    suggestionActionUnavailable: "即时聊天恢复后可提问",
+    turnOriginalLanguage: (language: string) => `原语言：${language}`,
     languageLabel: "选择语言",
     languageName: endonym("zh-CN"),
     characterIdle: "角色待机中",
@@ -228,16 +252,20 @@ const catalogs = {
     noProjects: "目前没有公开项目。",
     sceneTitle: "像素场景",
     dialogueAvailable: "欢迎来到这个作品集。",
+    dialogueUnavailable: "作品集目前无法加载。",
     dialoguePrompt: "选一个问题，或直接输入你想了解的内容。",
     dialogueThinking: "我正在查看相关数据。",
     dialogueResting: "我正在休息。",
-    dialogueFaq: "先查看已核准的常见问答。",
+    dialogueFaq: "即时聊天休息中，仍可选择已核准的常见问答。",
+    dialogueRestingNoFaq:
+      "即时聊天休息中，目前没有可查的常见问答，仍可先浏览项目数据。",
     dialogueFaqLabel: "已核准问答",
-    dialogueAnswers: "点一个问题，看看我的项目。",
-    dialogueShowcase: "这是我的作品，点进去看看。",
+    dialogueAnswers: "点击「常见问题」里的题目，就能看到回答和来源。",
+    dialogueShowcase:
+      "先读「精选项目」的简介，再点「在 GitHub 查看」看原代码。",
     statusNoLiveChat: "即时聊天未打开",
-    answersWelcomeText: "点上面的问题看回答。回答会附上可查证的来源。",
-    clickOnlyNote: "目前只能点上面的问题，没办法自己打字提问。",
+    questionsTitle: "常见问题",
+    clickOnlyNote: "请点击下方问题，目前无法打字提问。",
     githubLink: "在 GitHub 查看",
     statusAvailable: "可用",
     statusThinking: "查找中",
@@ -251,7 +279,11 @@ const catalogs = {
     visitorPreview: "访客页面预览・范例内容",
     visitorWelcome: "嗨，我可以帮你认识这份作品集",
     visitorWelcomeText:
-      "从下方问题开始，或直接输入你想了解的内容。回答会附上可查证的来源。",
+      "选择建议问题，或直接输入你想了解的内容。回答会附上可查证的来源。",
+    visitorWelcomeRestingFaq:
+      "目前即时聊天休息中，可选择已核准的建议问题，或输入相近问法查找已核准问答，也可浏览项目数据。",
+    visitorWelcomeRestingNoFaq:
+      "目前即时聊天休息中，暂时无法提问。你可以先浏览项目数据，或稍后重新检查聊天状态。",
     questionEvidenceHint: "RepoNPC 会根据这里的项目数据回答。",
     questionKeyboardHint: "按 Enter 送出，按 Shift+Enter 换行。",
     suggestionItems: [
@@ -282,9 +314,12 @@ const catalogs = {
     recheckStatus: "Recheck chat status",
     inputLabel: "Your question",
     inputPlaceholder: "For example: What can these projects help me do?",
+    inputPlaceholderRestingFaq: "Type a question to search approved Q&A",
+    inputPlaceholderRestingUnavailable: "Live chat is resting right now",
     send: "Ask question",
     sending: "Reading project information…",
     citations: "Sources",
+    citationJump: (id: string) => `Jump to source ${id}`,
     citationClass: "Source type",
     citationLocation: "Source location",
     citationOwner: (owner: string) => `${owner}'s own words`,
@@ -295,6 +330,12 @@ const catalogs = {
     citationInference: "Inference",
     citationOther: "Cited source",
     suggested: "Suggested questions",
+    suggestionActionApproved: "View approved answer",
+    suggestionActionFill: "Fill into input to edit",
+    suggestionActionAsk: "Ask directly",
+    suggestionActionUnavailable: "Available when live chat returns",
+    turnOriginalLanguage: (language: string) =>
+      `Original language: ${language}`,
     languageLabel: "Choose language",
     languageName: endonym("en"),
     characterIdle: "Character is idle",
@@ -361,18 +402,22 @@ const catalogs = {
     noProjects: "No public projects are available yet.",
     sceneTitle: "Pixel scene",
     dialogueAvailable: "Welcome to this portfolio.",
+    dialogueUnavailable: "The portfolio could not be loaded.",
     dialoguePrompt: "Choose a question or ask in your own words.",
     dialogueThinking: "I’m reading the relevant information.",
     dialogueResting: "I’m taking a short break.",
-    dialogueFaq: "Start with the approved questions below.",
+    dialogueFaq:
+      "Live chat is resting. Choose an approved question to read its verified answer.",
+    dialogueRestingNoFaq:
+      "Live chat is resting and no approved Q&A is available right now. You can still browse the projects.",
     dialogueFaqLabel: "Approved questions",
-    dialogueAnswers: "Pick a question to learn about my projects.",
-    dialogueShowcase: "These are my projects. Take a look.",
+    dialogueAnswers:
+      "Pick a question in the FAQ to see the answer and its sources.",
+    dialogueShowcase:
+      "Browse Featured projects, then select “View on GitHub” to read the code.",
     statusNoLiveChat: "Live chat is off",
-    answersWelcomeText:
-      "Select a question above to see the answer. Answers include sources you can check.",
-    clickOnlyNote:
-      "You can only select the questions above. Typing a question is not available.",
+    questionsTitle: "FAQ",
+    clickOnlyNote: "Choose a question below. Custom questions are unavailable.",
     githubLink: "View on GitHub",
     statusAvailable: "Available",
     statusThinking: "Reading project information",
@@ -386,7 +431,11 @@ const catalogs = {
     visitorPreview: "Visitor page preview · example content",
     visitorWelcome: "Hi, I can help you explore this portfolio",
     visitorWelcomeText:
-      "Choose a question below or ask in your own words. Answers include sources you can check.",
+      "Choose a suggested question or ask in your own words. Answers include sources you can check.",
+    visitorWelcomeRestingFaq:
+      "Live chat is resting. Choose an approved question, search approved Q&A in the input box, or browse the projects.",
+    visitorWelcomeRestingNoFaq:
+      "Live chat is resting and questions are paused. You can browse the projects or recheck chat status later.",
     questionEvidenceHint: "RepoNPC answers using the project information here.",
     questionKeyboardHint: "Press Enter to send or Shift+Enter for a new line.",
     suggestionItems: [
@@ -406,14 +455,6 @@ export function messageLocale(tag: LanguageTag): keyof typeof catalogs {
 export const messages = Object.fromEntries(
   LANGUAGES.map(({ tag }) => [tag, catalogs[messageLocale(tag)]]),
 ) as Record<LanguageTag, (typeof catalogs)[keyof typeof catalogs]>;
-
-// Spanish uses English chrome with a localized scope-decline status.
-export const outsideScopeStatus = {
-  "zh-TW": catalogs["zh-TW"].processingStatus.outsideScope,
-  "zh-CN": catalogs["zh-CN"].processingStatus.outsideScope,
-  en: catalogs.en.processingStatus.outsideScope,
-  es: "Esta pregunta queda fuera del alcance del sitio",
-} satisfies Record<LanguageTag, string>;
 
 // Activity lines hold only fixed wording and counts. Repository names, file paths and
 // model-written text are rendered by the component, never passed through these

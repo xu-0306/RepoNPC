@@ -290,7 +290,10 @@ export function ShareGuidePage({
                     <p key={line}>{line}</p>
                   ))}
                   <figure className="share-guide__picture">
-                    <figcaption>{t("示意圖", "Drawing")}</figcaption>
+                    <figcaption>
+                      {t("示意圖（僅供對照）：", "Drawing (for reference): ")}
+                      {step.title}
+                    </figcaption>
                     {step.picture}
                   </figure>
                   {step.links && (

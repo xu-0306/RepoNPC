@@ -442,6 +442,7 @@ export function ModelConnectionPanel({
                 )}
               </p>
               <button
+                className="px-button px-button--secondary"
                 type="button"
                 onClick={() => void readEndpoint()}
                 disabled={pending}
@@ -508,7 +509,11 @@ export function ModelConnectionPanel({
               </CheckboxField>
             )}
           <div className="model-connection-form__actions">
-            <button disabled={pending || endpointLoading} type="submit">
+            <button
+              className="px-button px-button--primary"
+              disabled={pending || endpointLoading}
+              type="submit"
+            >
               {pending ? copy.pending : editingId ? copy.update : copy.create}
             </button>
             {editingId && (
@@ -536,7 +541,12 @@ export function ModelConnectionPanel({
         </form>
       </ModelEditor>
       <p>{purpose ? copy.guidedDescription : copy.description}</p>
-      <button disabled={pending} onClick={onRefresh} type="button">
+      <button
+        className="px-button px-button--secondary"
+        disabled={pending}
+        onClick={onRefresh}
+        type="button"
+      >
         {copy.refresh}
       </button>
       {pending && <p role="status">{copy.pending}</p>}
@@ -581,21 +591,24 @@ export function ModelConnectionPanel({
                   <ConnectionMetadata connection={connection} copy={copy} />
                 </details>
               )}
-              <button
-                aria-label={`${copy.edit} ${connectionTitle(connection)}`}
-                disabled={pending}
-                onClick={() => edit(connection)}
-                type="button"
-              >
-                {copy.edit}
-              </button>
-              <DeleteSettingButton
-                locale={locale}
-                name={connectionTitle(connection)}
-                kind="connection"
-                pending={pending}
-                onDelete={() => onDelete(connection.connection_id)}
-              />
+              <div className="model-card__actions">
+                <button
+                  aria-label={`${copy.edit} ${connectionTitle(connection)}`}
+                  className="px-button px-button--secondary"
+                  disabled={pending}
+                  onClick={() => edit(connection)}
+                  type="button"
+                >
+                  {copy.edit}
+                </button>
+                <DeleteSettingButton
+                  locale={locale}
+                  name={connectionTitle(connection)}
+                  kind="connection"
+                  pending={pending}
+                  onDelete={() => onDelete(connection.connection_id)}
+                />
+              </div>
             </li>
           ))}
         </ul>

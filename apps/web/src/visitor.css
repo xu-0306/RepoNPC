@@ -47,6 +47,7 @@ body {
   --visitor-ground: var(--scene-light-ground, var(--scene-ground));
   --visitor-wood: var(--scene-light-wood, var(--scene-wood));
   --visitor-celestial: var(--scene-light-celestial, var(--scene-celestial));
+  --visitor-link: var(--px-ink);
   background: var(--visitor-background);
   color: var(--visitor-ink);
   display: flex;
@@ -139,6 +140,39 @@ html[data-visitor-mode="dark"] .visitor-page,
   --visitor-celestial: var(--scene-light-celestial, var(--scene-celestial));
 }
 
+.visitor-page[data-link-accent-light="true"] {
+  --visitor-link: var(--px-accent);
+}
+
+html[data-visitor-mode="dark"] .visitor-page,
+.visitor-page[data-preview="true"][data-preview-mode="dark"] {
+  --visitor-link: var(--px-ink);
+}
+
+html[data-visitor-mode="dark"] .visitor-page[data-link-accent-dark="true"],
+.visitor-page[data-preview="true"][data-preview-mode="dark"][data-link-accent-dark="true"] {
+  --visitor-link: var(--px-accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-visitor-mode]) .visitor-page:not([data-preview-mode]) {
+    --visitor-link: var(--px-ink);
+  }
+
+  html:not([data-visitor-mode])
+    .visitor-page:not([data-preview-mode])[data-link-accent-dark="true"] {
+    --visitor-link: var(--px-accent);
+  }
+}
+
+.visitor-page[data-preview="true"][data-preview-mode="light"] {
+  --visitor-link: var(--px-ink);
+}
+
+.visitor-page[data-preview="true"][data-preview-mode="light"][data-link-accent-light="true"] {
+  --visitor-link: var(--px-accent);
+}
+
 .visitor-page *,
 .visitor-page *::before,
 .visitor-page *::after {
@@ -154,6 +188,13 @@ html[data-visitor-mode="dark"] .visitor-page,
 
 .visitor-page button:disabled {
   cursor: not-allowed;
+}
+
+.visitor-page .px-chip:disabled,
+.visitor-page .px-chip[aria-disabled="true"] {
+  background: var(--px-surface-alt);
+  border-style: dashed;
+  color: var(--px-muted);
 }
 
 .visitor-page :focus-visible {
@@ -223,12 +264,12 @@ html[data-visitor-mode="dark"] .visitor-page,
 
 .visitor-projects-trigger,
 .visitor-appearance-trigger {
-  min-height: 40px;
+  min-height: 44px;
 }
 
 .visitor-language-switcher .px-chip {
-  min-height: 40px;
-  min-width: 42px;
+  min-height: 44px;
+  min-width: 44px;
 }
 
 .visitor-language-switcher .px-chip[aria-pressed="true"] {
@@ -239,8 +280,9 @@ html[data-visitor-mode="dark"] .visitor-page,
 .visitor-appearance-panel {
   background: var(--px-surface);
   border-bottom: 3px double var(--px-line);
+  flex: 0 0 auto;
   margin: 0;
-  max-height: min(340px, 42dvh);
+  max-height: min(420px, calc(100dvh - 80px));
   overflow-y: auto;
   padding: 14px 28px 20px;
   position: relative;
@@ -528,8 +570,8 @@ html[data-visitor-mode="dark"]
 }
 
 .visitor-chat-status .px-button {
-  min-height: 32px;
-  padding: 4px 8px;
+  min-height: 44px;
+  padding: 6px 12px;
 }
 
 .visitor-log__scroll {
@@ -566,6 +608,20 @@ html[data-visitor-mode="dark"]
 .visitor-suggestions h3 {
   color: var(--px-muted);
   margin: 0 0 8px;
+}
+
+.visitor-suggestion-groups {
+  display: grid;
+  gap: 12px;
+}
+
+.visitor-suggestion-group {
+  display: grid;
+  gap: 6px;
+}
+
+.visitor-suggestion-group__label {
+  margin: 0;
 }
 
 .visitor-suggestion-list .px-chip {
@@ -656,21 +712,49 @@ html[data-visitor-mode="dark"]
   margin-bottom: 0;
 }
 
+.visitor-page .turn__origin-lang {
+  margin: 0 0 6px;
+}
+
+.visitor-page .citation-marker {
+  background: var(--px-surface-alt);
+  border: 1px solid var(--px-line);
+  color: var(--px-ink);
+  cursor: pointer;
+  display: inline;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  margin-inline: 2px;
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  padding: 2px 5px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.visitor-page .answer-suggestions-group {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.visitor-page .answer-suggestions__label {
+  margin: 0;
+}
+
 .visitor-page .answer-suggestions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   list-style: none;
-  margin: 10px 0 0;
+  margin: 0;
   padding: 0;
 }
 
-.visitor-page .answer-suggestions button {
-  background: var(--px-surface-alt);
-  border: 2px solid var(--px-line);
-  color: var(--px-ink);
-  min-height: 40px;
-  padding: 6px 10px;
+.visitor-page .answer-suggestions .px-chip {
+  justify-content: flex-start;
+  text-align: left;
 }
 
 .visitor-page .citations {
@@ -684,12 +768,10 @@ html[data-visitor-mode="dark"]
   color: var(--px-muted);
   cursor: pointer;
   font-size: 14px;
-  min-block-size: 24px;
-}
-
-.visitor-page .chat-process__details > summary {
+  line-height: 1.5;
   min-block-size: 44px;
   min-inline-size: 44px;
+  padding-block: 10px;
 }
 
 .visitor-page .citations ul,
@@ -705,11 +787,19 @@ html[data-visitor-mode="dark"]
   padding-left: 8px;
 }
 
+.visitor-page .citations a,
+.visitor-page .turn a {
+  color: var(--visitor-link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .visitor-page .citations a {
-  color: var(--px-accent);
   display: inline-block;
-  min-block-size: 24px;
-  min-inline-size: 24px;
+  line-height: 1.5;
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  padding-block: 8px;
 }
 
 .visitor-page .citations p,
@@ -844,7 +934,9 @@ html[data-visitor-mode="dark"]
 
 .visitor-profile-links a,
 .visitor-project-card a {
-  color: var(--px-accent);
+  color: var(--visitor-link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .visitor-projects > h3 {
@@ -975,7 +1067,7 @@ html[data-visitor-mode="dark"]
     .px-button:is(.visitor-projects-trigger, .visitor-appearance-trigger),
   .visitor-topbar .visitor-language-switcher .px-chip {
     font-size: 14px;
-    min-height: 40px;
+    min-height: 44px;
     padding-inline: 8px;
     overflow-wrap: normal;
     white-space: nowrap;
@@ -1001,7 +1093,10 @@ html[data-visitor-mode="dark"]
   }
 
   .visitor-appearance-panel {
-    max-height: none;
+    flex: 0 0 auto;
+    max-height: calc(100dvh - 68px);
+    overflow-y: auto;
+    padding: 10px 14px 14px;
   }
 
   .visitor-layout {
@@ -1051,8 +1146,8 @@ html[data-visitor-mode="dark"]
   }
 
   .visitor-resting-faq .px-chip {
-    min-height: 38px;
-    padding: 5px 8px;
+    min-height: 44px;
+    padding: 6px 10px;
   }
 
   .visitor-log {
@@ -1091,11 +1186,6 @@ html[data-visitor-mode="dark"]
 
   .visitor-question-hint {
     display: none;
-  }
-
-  .visitor-appearance-panel {
-    max-height: 48dvh;
-    padding: 10px 14px 14px;
   }
 
   .visitor-scheme-choices__grid {
@@ -1161,6 +1251,7 @@ html[data-visitor-mode="dark"]
     overflow-y: auto;
     overscroll-behavior: contain;
     scroll-padding-bottom: 100px;
+    scroll-padding-top: 16px;
   }
 
   .visitor-log {

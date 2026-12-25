@@ -241,6 +241,7 @@ export interface GuidedOnboardingState {
   };
   route: "ai" | "manual";
   rawYamlHasUnmappedChanges: boolean;
+  syncedDraftDigest?: string;
 }
 
 export type GuidedOnboardingAction =
@@ -297,9 +298,13 @@ export type GuidedOnboardingAction =
   | { type: "SET_PROFILE"; profile: GuidedProfile }
   | { type: "SET_LOCALES"; locales: SiteLocales }
   | { type: "CONFIRM_PROFILE" }
-  | { type: "DRAFT_READY" }
+  | { type: "DRAFT_READY"; syncedDraftDigest?: string }
   | { type: "SET_MODE"; mode: "guided" | "advanced" }
-  | { type: "MARK_RAW_YAML_UNMAPPED"; value: boolean }
+  | {
+      type: "MARK_RAW_YAML_UNMAPPED";
+      value: boolean;
+      syncedDraftDigest?: string;
+    }
   | { type: "RESTORE_DRAFT"; state: GuidedOnboardingState }
   | { type: "RESET" };
 
@@ -375,7 +380,274 @@ interface PersistedGuidedOnboarding {
   route?: "ai" | "manual";
   sharedStatement?: string;
   sharedRole?: Partial<Record<Locale, string>>;
+  rawYamlHasUnmappedChanges?: boolean;
+  syncedDraftDigest?: string;
   repositories: PersistedRepository[];
+}
+
+/** Compact deterministic fingerprint for matching a cached YAML draft to guided state. */
+export function draftContentDigest(content: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let index = 0; index < content.length; index += 1) {
+    const code = content.charCodeAt(index);
+    h1 = Math.imul(h1 ^ code, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (code + index), 0x85ebca6b) >>> 0;
+  }
+  return `${content.length}:${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
+}
+
+const LEGACY_DEFAULT_INCLUDE_PATTERNS = new Set([
+  "*.md",
+  "*.markdown",
+  "docs/**",
+  "src/**",
+  "apps/**",
+  "pyproject.toml",
+  "package.json",
+  "Cargo.toml",
+]);
+
+const BLOCK_SCALAR_HEADER_RE =
+  /^( *)(?:-\s+|[^:\n]+:\s*)[|>](?:[+-]\d?|\d[+-]?)?\s*$/;
+
+/** Detects real YAML comments while ignoring `#` inside quotes, block scalars, or tokens like `C#`. */
+export function hasYamlComment(content: string): boolean {
+  let inSingleQuote = false;
+  let inDoubleQuote = false;
+  let blockParentIndent: number | null = null;
+  for (const rawLine of content.split(/\r?\n/)) {
+    if (blockParentIndent !== null) {
+      if (!rawLine.trim()) continue;
+      const indent = rawLine.length - rawLine.trimStart().length;
+      if (indent > blockParentIndent) continue;
+      blockParentIndent = null;
+    }
+    for (let index = 0; index < rawLine.length; index += 1) {
+      const ch = rawLine[index];
+      if (inSingleQuote) {
+        if (ch === "'") {
+          if (rawLine[index + 1] === "'") {
+            index += 1;
+          } else {
+            inSingleQuote = false;
+          }
+        }
+        continue;
+      }
+      if (inDoubleQuote) {
+        if (ch === "\\") {
+          index += 1;
+        } else if (ch === '"') {
+          inDoubleQuote = false;
+        }
+        continue;
+      }
+      if (ch === "'" || ch === '"') {
+        // Quotes within plain text (e.g. I'm) cannot start a quoted scalar.
+        let before = index - 1;
+        while (before >= 0 && /\s/.test(rawLine[before])) before -= 1;
+        if (
+          before < 0 ||
+          ":,[{".includes(rawLine[before]) ||
+          (rawLine[before] === "-" && before < index - 1)
+        ) {
+          inSingleQuote = ch === "'";
+          inDoubleQuote = ch === '"';
+        }
+      } else if (
+        ch === "#" &&
+        (index === 0 ||
+          rawLine[index - 1] === " " ||
+          rawLine[index - 1] === "\t")
+      ) {
+        return true;
+      }
+    }
+    if (!inSingleQuote && !inDoubleQuote) {
+      const blockMatch = BLOCK_SCALAR_HEADER_RE.exec(rawLine);
+      if (blockMatch) {
+        blockParentIndent = blockMatch[1].length;
+      }
+    }
+  }
+  return false;
+}
+
+export function hasDisabledRepositories(parsed: unknown): boolean {
+  return (
+    isRecord(parsed) &&
+    Array.isArray(parsed.repositories) &&
+    parsed.repositories.some((item) => isRecord(item) && item.enabled === false)
+  );
+}
+
+export function hasUnmappedYamlFeatures(
+  parsed: unknown,
+  content: string,
+): boolean {
+  return hasYamlComment(content) || hasDisabledRepositories(parsed);
+}
+
+function sameStringArray(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((value, index) => value === right[index])
+  );
+}
+
+function sameLocalizedText(
+  left: LocalizedText,
+  right: LocalizedText,
+  supported: readonly Locale[],
+): boolean {
+  return supported.every(
+    (tag) => (left[tag] ?? "").trim() === (right[tag] ?? "").trim(),
+  );
+}
+
+function nonEmptyTrimmedLines(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function canonicalIncludePatterns(patterns: readonly string[]): string[] {
+  const trimmed = patterns.map((pattern) => pattern.trim()).filter(Boolean);
+  if (trimmed.length === 0) return ["**"];
+  const unique = new Set(trimmed);
+  if (
+    unique.size === LEGACY_DEFAULT_INCLUDE_PATTERNS.size &&
+    Array.from(unique).every((pattern) =>
+      LEGACY_DEFAULT_INCLUDE_PATTERNS.has(pattern),
+    )
+  ) {
+    return ["**"];
+  }
+  return trimmed;
+}
+
+/**
+ * Verifies that a validated config + raw YAML from the server only differs from
+ * the current guided state in non-guided fields (such as appearance/scene or
+ * canonical formatting/default include normalization), with no YAML comments,
+ * disabled repositories, or diverged guided fields.
+ */
+export function storedConfigMatchesGuidedState(
+  parsed: unknown,
+  content: string,
+  state: GuidedOnboardingState,
+): boolean {
+  if (hasUnmappedYamlFeatures(parsed, content)) return false;
+  const mapped = guidedOnboardingFromConfig(parsed);
+  if (!mapped) return false;
+  if (
+    mapped.locales.default !== state.locales.default ||
+    !sameStringArray(mapped.locales.supported, state.locales.supported)
+  ) {
+    return false;
+  }
+  const supported = state.locales.supported;
+  if (
+    mapped.profile.displayName.trim() !== state.profile.displayName.trim() ||
+    mapped.profile.githubLogin.trim() !== state.profile.githubLogin.trim() ||
+    !sameStringArray(
+      nonEmptyTrimmedLines(mapped.profile.aliasesText),
+      nonEmptyTrimmedLines(state.profile.aliasesText),
+    ) ||
+    !sameLocalizedText(
+      mapped.profile.headline,
+      state.profile.headline,
+      supported,
+    ) ||
+    !sameLocalizedText(mapped.profile.bio, state.profile.bio, supported) ||
+    !sameLocalizedText(
+      mapped.profile.greeting,
+      state.profile.greeting,
+      supported,
+    )
+  ) {
+    return false;
+  }
+  const chosen = selectedRepositories(state);
+  if (
+    !state.selectionConfirmed ||
+    chosen.length === 0 ||
+    chosen.length !== mapped.repositories.length
+  ) {
+    return false;
+  }
+  for (let index = 0; index < chosen.length; index += 1) {
+    const guided = chosen[index];
+    const incoming = mapped.repositories[index];
+    if (guided.metadata.slug !== incoming.metadata.slug) return false;
+    if ((guided.ref?.trim() || null) !== (incoming.ref?.trim() || null)) {
+      return false;
+    }
+    if (
+      !sameStringArray(
+        canonicalIncludePatterns(guided.include),
+        canonicalIncludePatterns(incoming.include),
+      ) ||
+      !sameStringArray(
+        guided.exclude.map((item) => item.trim()),
+        incoming.exclude.map((item) => item.trim()),
+      )
+    ) {
+      return false;
+    }
+    if (!guided.confirmedContribution || !incoming.confirmedContribution) {
+      return false;
+    }
+    if (
+      !sameLocalizedText(
+        guided.confirmedContribution.role,
+        incoming.confirmedContribution.role,
+        supported,
+      ) ||
+      !sameLocalizedText(
+        guided.confirmedContribution.summary,
+        incoming.confirmedContribution.summary,
+        supported,
+      ) ||
+      !sameStringArray(
+        (guided.confirmedContribution.tags ?? []).map((tag) => tag.trim()),
+        (incoming.confirmedContribution.tags ?? []).map((tag) => tag.trim()),
+      )
+    ) {
+      return false;
+    }
+    if (
+      guided.confirmedContribution.claims.length !==
+      incoming.confirmedContribution.claims.length
+    ) {
+      return false;
+    }
+    for (
+      let claimIndex = 0;
+      claimIndex < guided.confirmedContribution.claims.length;
+      claimIndex += 1
+    ) {
+      const guidedClaim = guided.confirmedContribution.claims[claimIndex];
+      const incomingClaim = incoming.confirmedContribution.claims[claimIndex];
+      if (
+        guidedClaim.id.trim() !== incomingClaim.id.trim() ||
+        guidedClaim.kind !== incomingClaim.kind ||
+        !sameLocalizedText(
+          guidedClaim.statement,
+          incomingClaim.statement,
+          supported,
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 const STORAGE_LIMIT = 128 * 1024;
@@ -1072,18 +1344,37 @@ export function guidedOnboardingReducer(
       if (state.step !== "profile" && state.step !== "draft") {
         throw new Error("ONBOARDING_ILLEGAL_TRANSITION");
       }
-      return { ...state, step: "draft", profileConfirmed: true };
+      return {
+        ...state,
+        step: "draft",
+        profileConfirmed: true,
+        rawYamlHasUnmappedChanges: false,
+        ...(action.syncedDraftDigest
+          ? { syncedDraftDigest: action.syncedDraftDigest }
+          : {}),
+      };
     case "SET_MODE":
       if (action.mode === "guided" && state.rawYamlHasUnmappedChanges) {
         throw new Error("ONBOARDING_RAW_YAML_UNMAPPED");
       }
       return { ...state, mode: action.mode };
-    case "MARK_RAW_YAML_UNMAPPED":
-      return {
+    case "MARK_RAW_YAML_UNMAPPED": {
+      const next: GuidedOnboardingState = {
         ...state,
         mode: action.value ? "advanced" : state.mode,
         rawYamlHasUnmappedChanges: action.value,
       };
+      if (action.value) {
+        delete next.syncedDraftDigest;
+      } else if (action.syncedDraftDigest !== undefined) {
+        if (action.syncedDraftDigest) {
+          next.syncedDraftDigest = action.syncedDraftDigest;
+        } else {
+          delete next.syncedDraftDigest;
+        }
+      }
+      return next;
+    }
     case "RESTORE_DRAFT":
       return {
         ...action.state,
@@ -1123,6 +1414,12 @@ export function serializeGuidedOnboarding(
     route: state.modelSetupReturn?.route ?? state.route,
     sharedStatement: state.sharedStatement,
     sharedRole: state.sharedRole,
+    ...(state.rawYamlHasUnmappedChanges
+      ? { rawYamlHasUnmappedChanges: true }
+      : {}),
+    ...(state.syncedDraftDigest
+      ? { syncedDraftDigest: state.syncedDraftDigest }
+      : {}),
     repositories: selectedRepositories(state).map((repository) => ({
       slug: repository.metadata.slug,
       metadata: { ...repository.metadata },
@@ -1143,6 +1440,48 @@ export function serializeGuidedOnboarding(
     throw new Error("ONBOARDING_RESUME_TOO_LARGE");
   }
   return content;
+}
+
+/** Never replace a retired-language draft with the empty wizard on first load. */
+export function hasRetiredDraftLanguage(content: string): boolean {
+  if (!content || content.length > STORAGE_LIMIT) return false;
+  try {
+    const value: unknown = JSON.parse(content);
+    if (!isRecord(value) || value.version !== 1 || !isRecord(value.profile))
+      return false;
+    const locales = value.locales;
+    // A partially converted draft may still have translated text even if
+    // the language list was already changed. Preserve it for recovery.
+    const hasSpanish = (field: unknown) =>
+      isRecord(field) && Object.hasOwn(field, "es");
+    if (
+      (isRecord(locales) &&
+        (locales.default === "es" ||
+          (Array.isArray(locales.supported) &&
+            locales.supported.includes("es")))) ||
+      Object.values(value.profile).some(hasSpanish) ||
+      hasSpanish(value.sharedRole)
+    )
+      return true;
+    return (
+      Array.isArray(value.repositories) &&
+      value.repositories.some((item) => {
+        if (!isRecord(item) || !isRecord(item.confirmedContribution))
+          return false;
+        const { role, summary, claims } = item.confirmedContribution;
+        return (
+          hasSpanish(role) ||
+          hasSpanish(summary) ||
+          (Array.isArray(claims) &&
+            claims.some(
+              (claim) => isRecord(claim) && hasSpanish(claim.statement),
+            ))
+        );
+      })
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function parseGuidedOnboarding(
@@ -1207,9 +1546,15 @@ export function parseGuidedOnboarding(
         confirmedContribution: persisted.confirmedContribution,
       });
     }
+    const rawYamlHasUnmappedChanges = value.rawYamlHasUnmappedChanges === true;
+    const syncedDraftDigest =
+      typeof value.syncedDraftDigest === "string" &&
+      value.syncedDraftDigest.length > 0
+        ? value.syncedDraftDigest
+        : undefined;
     return {
       step: restoredStep,
-      mode: "guided",
+      mode: rawYamlHasUnmappedChanges ? "advanced" : "guided",
       githubAccount: value.githubAccount,
       discoveryPage: value.discoveryPage,
       discoveryHasMore: value.discoveryHasMore,
@@ -1222,7 +1567,8 @@ export function parseGuidedOnboarding(
       locales,
       profileConfirmed:
         value.step === "review" ? false : value.profileConfirmed,
-      rawYamlHasUnmappedChanges: false,
+      rawYamlHasUnmappedChanges,
+      ...(syncedDraftDigest ? { syncedDraftDigest } : {}),
       modelsConfigured: value.modelsConfigured === true,
       route: value.route === "manual" ? "manual" : "ai",
     };

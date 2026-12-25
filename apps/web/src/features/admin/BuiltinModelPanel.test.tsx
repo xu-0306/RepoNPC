@@ -368,10 +368,10 @@ describe("BuiltinModelPanel", () => {
     expect(markup).toContain(`for="${progressId}"`);
     expect(markup).toContain("Cancel download");
     expect(markup).toMatch(
-      /<button type="button">Use an external model service/,
+      /<button class="px-button px-button--secondary" type="button">Use an external model service/,
     );
     expect(markup).toMatch(
-      /<button type="button" aria-describedby="[^"]+">Set up later/,
+      /<button class="px-button px-button--secondary" type="button" aria-describedby="[^"]+">Set up later/,
     );
     expect(markup).toContain('role="status" aria-live="polite"');
     expectAssociatedReferences(markup);

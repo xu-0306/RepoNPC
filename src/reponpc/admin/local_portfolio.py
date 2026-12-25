@@ -30,7 +30,9 @@ from reponpc.config.models import (
     PublicConfig,
     parse_public_config_bytes,
     upgrade_legacy_include,
+    validate_public_config,
 )
+from reponpc.i18n.languages import language_tags
 
 __all__ = [
     "LocalPortfolioDraft",
@@ -48,6 +50,9 @@ _JSON_MAX_BYTES = (
 )
 _DRAFT_KEYS = frozenset({"content", "sprite_base64", "revision"})
 _DRAFT_KEYS_WITH_SCENE = _DRAFT_KEYS | {"scene_background_base64"}
+# Legacy drafts saved before 2026-12-25 may still contain retired Spanish (`es`).
+# Only on-disk read/compare-and-swap tolerates them; every write/publish rejects `es`.
+_RETIRED_DRAFT_LOCALES = frozenset({"es"})
 _PORTFOLIO_LOCK = threading.RLock()
 
 
@@ -87,7 +92,148 @@ def _raise(code: str) -> NoReturn:
     raise LocalPortfolioError(code) from None
 
 
-def _parse_public_content(content: str) -> tuple[PublicConfig, bytes]:
+def _project_localized_mapping(
+    mapping: object,
+    supported: set[str],
+    *,
+    keep: tuple[str, ...],
+    rename_es_to: str | None = None,
+) -> dict[str, Any]:
+    if not isinstance(mapping, dict) or set(mapping) != supported:
+        _raise("CONFIG_INVALID")
+    if rename_es_to is not None:
+        return {rename_es_to: mapping["es"]}
+    return {tag: mapping[tag] for tag in keep}
+
+
+def _project_legacy_es_config(
+    data: dict[str, Any],
+    supported: set[str],
+    *,
+    default: str,
+    keep: tuple[str, ...],
+    rename_es_to: str | None = None,
+) -> dict[str, Any]:
+    projected = dict(data)
+    if rename_es_to is not None:
+        projected["locales"] = {"default": rename_es_to, "supported": [rename_es_to]}
+    else:
+        projected["locales"] = {
+            "default": keep[0] if default == "es" else default,
+            "supported": list(keep),
+        }
+
+    raw_profile = projected.get("profile")
+    if not isinstance(raw_profile, dict):
+        _raise("CONFIG_INVALID")
+    profile = dict(raw_profile)
+    for field in ("headline", "bio", "greeting", "suggested_questions"):
+        profile[field] = _project_localized_mapping(
+            profile.get(field), supported, keep=keep, rename_es_to=rename_es_to
+        )
+    if "links" in profile:
+        raw_links = profile["links"]
+        if not isinstance(raw_links, list):
+            _raise("CONFIG_INVALID")
+        links: list[dict[str, Any]] = []
+        for raw_link in raw_links:
+            if not isinstance(raw_link, dict):
+                _raise("CONFIG_INVALID")
+            link = dict(raw_link)
+            link["label"] = _project_localized_mapping(
+                link.get("label"), supported, keep=keep, rename_es_to=rename_es_to
+            )
+            links.append(link)
+        profile["links"] = links
+    projected["profile"] = profile
+
+    raw_card = projected.get("card")
+    if not isinstance(raw_card, dict):
+        _raise("CONFIG_INVALID")
+    card = dict(raw_card)
+    card["call_to_action"] = _project_localized_mapping(
+        card.get("call_to_action"), supported, keep=keep, rename_es_to=rename_es_to
+    )
+    projected["card"] = card
+
+    raw_repositories = projected.get("repositories")
+    if not isinstance(raw_repositories, list):
+        _raise("CONFIG_INVALID")
+    repositories: list[dict[str, Any]] = []
+    for raw_repository in raw_repositories:
+        if not isinstance(raw_repository, dict):
+            _raise("CONFIG_INVALID")
+        repository = dict(raw_repository)
+        for field in ("role", "summary"):
+            repository[field] = _project_localized_mapping(
+                repository.get(field), supported, keep=keep, rename_es_to=rename_es_to
+            )
+        if "claims" in repository:
+            raw_claims = repository["claims"]
+            if not isinstance(raw_claims, list):
+                _raise("CONFIG_INVALID")
+            claims: list[dict[str, Any]] = []
+            for raw_claim in raw_claims:
+                if not isinstance(raw_claim, dict):
+                    _raise("CONFIG_INVALID")
+                claim = dict(raw_claim)
+                claim["statement"] = _project_localized_mapping(
+                    claim.get("statement"), supported, keep=keep, rename_es_to=rename_es_to
+                )
+                claims.append(claim)
+            repository["claims"] = claims
+        repositories.append(repository)
+    projected["repositories"] = repositories
+    return projected
+
+
+def _parse_retired_es_content(raw: bytes) -> PublicConfig:
+    try:
+        data = yaml.safe_load(raw.decode("utf-8"))
+    except UnicodeDecodeError, yaml.YAMLError:
+        _raise("CONFIG_INVALID")
+    if not isinstance(data, dict):
+        _raise("CONFIG_INVALID")
+    locales = data.get("locales")
+    if not isinstance(locales, dict) or set(locales) != {"default", "supported"}:
+        _raise("CONFIG_INVALID")
+    default = locales["default"]
+    supported_raw = locales["supported"]
+    if (
+        not isinstance(default, str)
+        or not isinstance(supported_raw, list)
+        or not supported_raw
+        or any(not isinstance(tag, str) for tag in supported_raw)
+    ):
+        _raise("CONFIG_INVALID")
+    supported_set = set(supported_raw)
+    allowed = set(language_tags()) | _RETIRED_DRAFT_LOCALES
+    if (
+        len(supported_raw) != len(supported_set)
+        or default not in supported_set
+        or not (supported_set & _RETIRED_DRAFT_LOCALES)
+        or not (supported_set <= allowed)
+    ):
+        _raise("CONFIG_INVALID")
+    remaining = tuple(tag for tag in supported_raw if tag not in _RETIRED_DRAFT_LOCALES)
+    try:
+        es_view = _project_legacy_es_config(
+            data, supported_set, default=default, keep=(), rename_es_to="en"
+        )
+        config = validate_public_config(es_view)
+        if remaining:
+            remaining_view = _project_legacy_es_config(
+                data, supported_set, default=default, keep=remaining
+            )
+            validate_public_config(remaining_view)
+    except ConfigValidationError:
+        _raise("CONFIG_INVALID")
+    return config
+
+
+def _parse_public_content(
+    content: str, *, allow_retired_es: bool = False
+) -> tuple[PublicConfig, bytes]:
     if not isinstance(content, str):
         _raise("CONFIG_INVALID")
 
@@ -104,6 +250,8 @@ def _parse_public_content(content: str) -> tuple[PublicConfig, bytes]:
     except ConfigValidationError as exc:
         if any(issue.code == "file_too_large" for issue in exc.issues):
             _raise("PAYLOAD_TOO_LARGE")
+        if allow_retired_es:
+            return _parse_retired_es_content(raw), raw
         _raise("CONFIG_INVALID")
 
     return config, raw
@@ -156,9 +304,9 @@ def _canonicalize_sprite(sprite_base64: str) -> bytes:
 
 
 def _validate_draft_values(
-    content: str, sprite_base64: str | None
+    content: str, sprite_base64: str | None, *, allow_retired_es: bool = False
 ) -> tuple[PublicConfig, bytes | None]:
-    config, _ = _parse_public_content(content)
+    config, _ = _parse_public_content(content, allow_retired_es=allow_retired_es)
     mode = config.character.mode
 
     if mode == "builtin":
@@ -234,7 +382,7 @@ def _decode_draft(raw: bytes) -> LocalPortfolioDraft:
         if not isinstance(revision, str) or not _REVISION_PATTERN.fullmatch(revision):
             _raise("PORTFOLIO_CORRUPT")
         try:
-            _, sprite = _validate_draft_values(content, sprite_base64)
+            _, sprite = _validate_draft_values(content, sprite_base64, allow_retired_es=True)
         except LocalPortfolioError:
             _raise("PORTFOLIO_CORRUPT")
         canonical_sprite = None if sprite is None else base64.b64encode(sprite).decode("ascii")

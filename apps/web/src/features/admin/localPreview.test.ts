@@ -8,6 +8,5 @@ it("marks local previews as unpublished in every supported language", () => {
     "本機預覽・尚未上線",
     simplifiedLocalPreview,
     "Local preview · not published",
-    "Vista previa local · sin publicar",
   ]);
 });

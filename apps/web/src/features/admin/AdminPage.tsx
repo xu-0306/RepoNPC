@@ -1,3 +1,10 @@
+import {
+  AdminRequestError,
+  invalidSiteLanguages,
+  validationFromConfigIssues,
+  type ConfigValidationField,
+} from "./adminRequestError";
+export { AdminRequestError } from "./adminRequestError";
 import { adminCopy, adminTemplate, copyFor } from "../../i18n/adminChrome";
 import {
   requestContributionSuggestion,
@@ -24,6 +31,8 @@ import {
   type AdminStatus,
   type AdminValidation,
   type AdminWorkspaceMode,
+  type WorkspaceBlockedAction,
+  type WorkspaceBlockedNotice,
 } from "./AdminWorkspace";
 import {
   CharacterAssetConverter,
@@ -103,6 +112,7 @@ import {
   type ModelGuidanceEntry,
 } from "./ModelGuidancePanel";
 import { MaintenanceSetup } from "./MaintenanceSetup";
+import type { MaintenanceStatus } from "./MaintenancePanel";
 import {
   GuidedOnboardingView,
   GUIDED_PROGRESS_COPY,
@@ -120,16 +130,21 @@ import {
   CONTRIBUTION_RETRY_DELAYS_MS,
   contributionIsComplete,
   contributionSuggestionTargets,
+  draftContentDigest,
+  guidedErrorMessage,
   guidedOnboardingReducer,
   guidedOnboardingFromConfig,
   guidedOnboardingFromAnalysisSelection,
   withSharedRole,
+  hasRetiredDraftLanguage,
+  hasUnmappedYamlFeatures,
   initialGuidedOnboardingState,
   parseGuidedOnboarding,
   profileIsComplete,
   selectedRepositories,
   selectionAlreadyAnalyzed,
   serializeGuidedOnboarding,
+  storedConfigMatchesGuidedState,
   type ContributionProposal,
   type GuidedOnboardingAction,
   type GuidedOnboardingState,
@@ -153,11 +168,7 @@ import {
 import type { LanguageTag as Locale } from "../../i18n/languages";
 import type { PublicProfile } from "../../app/publicTypes";
 import type { SceneAppearanceState } from "./AppearancePanel";
-import {
-  guidedFieldErrors,
-  guidedFieldTarget,
-  type GuidedFieldError,
-} from "./guidedValidation";
+import { guidedFieldTarget, type GuidedFieldError } from "./guidedValidation";
 
 interface SetupStatusBody {
   setup_required: boolean;
@@ -296,42 +307,85 @@ interface BatchEventBody {
   occurred_at: string;
 }
 
-export class AdminRequestError extends Error {
-  readonly code: string;
-  readonly responseCode: string;
-  readonly retryAfterSeconds: number | undefined;
-  readonly requestId: string | undefined;
-  readonly status: number;
-  readonly fields: GuidedFieldError[];
-  readonly contributionDetails?: ReturnType<typeof contributionWireDetails>;
-
-  constructor(
-    code: string,
-    status: number,
-    retryAfterSeconds?: number,
-    requestId?: string,
-    fields?: unknown,
-    responseCode = code,
-    contributionDetails?: ReturnType<typeof contributionWireDetails>,
-  ) {
-    super(code);
-    this.code = code;
-    this.responseCode = responseCode;
-    this.name = "AdminRequestError";
-    this.status = status;
-    this.retryAfterSeconds = retryAfterSeconds;
-    this.requestId = requestId;
-    this.fields = guidedFieldErrors(fields);
-    this.contributionDetails = contributionDetails;
-  }
-}
-
 type ModelConnectionScope = "advanced" | "chat" | "embedding";
 
 interface ModelConnectionFeedback {
   scope: ModelConnectionScope;
   message: (locale: Locale) => string;
   code?: string;
+}
+
+type WorkspaceBlockedKind =
+  | { kind: "raw_yaml_unmapped"; key: number }
+  | { kind: "share_draft_blocked"; key: number; code: string };
+
+export function draftCreationBlockerCode(
+  state: GuidedOnboardingState,
+): string | null {
+  if (state.rawYamlHasUnmappedChanges) {
+    return "ONBOARDING_RAW_YAML_UNMAPPED";
+  }
+  const chosen = selectedRepositories(state);
+  if (!state.selectionConfirmed || chosen.length === 0) {
+    return "ONBOARDING_REPOSITORIES_REQUIRED";
+  }
+  if (
+    chosen.some(
+      (repository) =>
+        repository.confirmedContribution === null ||
+        !contributionIsComplete(
+          repository.confirmedContribution,
+          state.locales.supported,
+        ),
+    )
+  ) {
+    return "ONBOARDING_CONFIRMATION_REQUIRED";
+  }
+  if (!profileIsComplete(state.profile, state.locales.supported)) {
+    return "ONBOARDING_PROFILE_REQUIRED";
+  }
+  return null;
+}
+
+export function shareDraftBlockedMessage(
+  locale: Locale,
+  code: string,
+  state: GuidedOnboardingState,
+): string {
+  if (code === "ONBOARDING_REPOSITORIES_REQUIRED") {
+    return copyFor(
+      locale,
+      "目前還無法建立草稿：尚未在引導設定中選擇並確認公開專案。請先前往引導設定完成選專案、確認貢獻與基本資料。",
+      "Cannot create a draft yet: no public projects have been selected and confirmed in guided setup. Open guided setup to select projects, confirm contributions, and complete your basic profile.",
+    );
+  }
+  if (code === "ONBOARDING_CONFIRMATION_REQUIRED") {
+    return copyFor(
+      locale,
+      "目前還無法建立草稿：還有已選專案尚未確認貢獻說明。請回到引導設定確認每個專案的貢獻與基本資料，再回來預覽與分享。",
+      "Cannot create a draft yet: at least one selected project still needs a confirmed contribution. Open guided setup to confirm each project's contribution and your basic profile, then return here.",
+    );
+  }
+  if (code === "ONBOARDING_PROFILE_REQUIRED") {
+    return copyFor(
+      locale,
+      "目前還無法建立草稿：基本資料尚未填寫完整（包含公開名稱、GitHub 帳號及所有網站語言的標題與招呼語）。請前往引導設定補齊後再建立草稿。",
+      "Cannot create a draft yet: your basic profile is incomplete (display name, GitHub username, and headline/greeting in all site languages are required). Open guided setup to finish it, then create the draft.",
+    );
+  }
+  return guidedErrorMessage(locale, code, state.step, state.repositories, true);
+}
+
+export function mergeMaintenanceStatusIntoAdminStatus(
+  current: AdminStatus | null,
+  next: MaintenanceStatus,
+): AdminStatus {
+  return {
+    active_bundle_id: next.active_bundle_id,
+    previous_bundle_id: next.previous_bundle_id,
+    pinned_bundle_id: next.pinned_bundle_id,
+    last_checked_at: current?.last_checked_at ?? null,
+  };
 }
 
 type AdminAccessState =
@@ -1315,10 +1369,15 @@ export function AdminPage({
   const [localRevision, setLocalRevision] = useState<string | null>(null);
   const [characterSprite, setCharacterSprite] = useState<string | null>(null);
   const [publicationOpen, setPublicationOpen] = useState(false);
+  const [publicationSavePending, setPublicationSavePending] = useState(false);
   const [maintenanceOpen, setMaintenanceOpen] = useState(false);
+  const [workspaceBlocked, setWorkspaceBlocked] =
+    useState<WorkspaceBlockedKind | null>(null);
+  const workspaceBlockedSequence = useRef(0);
   const [validation, setValidation] = useState<AdminValidation | null>(null);
   const [preview, setPreview] = useState<AdminPreview | null>(null);
   const [status, setStatus] = useState<AdminStatus | null>(null);
+  const indexStatusGeneration = useRef(0);
   const [activeCharacter, setActiveCharacter] = useState<
     PublicProfile["character"] | null
   >(null);
@@ -1438,6 +1497,13 @@ export function AdminPage({
   const [guidedState, setGuidedState] = useState(() =>
     initialGuidedOnboardingState(),
   );
+  const guidedStateRef = useRef(guidedState);
+  guidedStateRef.current = guidedState;
+  const pendingStoredValidation = useRef(false);
+  const pendingStoredMode = useRef<"guided" | "advanced" | null>(null);
+  const [configErrorIssues, setConfigErrorIssues] = useState<
+    ConfigValidationField[] | null
+  >(null);
   // Set once the server accepts a model pair so the next render, which holds the
   // updated onboarding state, leaves the models step in the same click.
   const [advanceFromModels, setAdvanceFromModels] = useState(false);
@@ -1450,8 +1516,23 @@ export function AdminPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [advanceFromModels]);
   const [characterWorkspaceOpen, setCharacterWorkspaceOpen] = useState(false);
+  const workspaceMode: AdminWorkspaceMode = maintenanceOpen
+    ? "maintenance"
+    : characterWorkspaceOpen
+      ? "character"
+      : publicationOpen
+        ? "publish"
+        : guidedState.mode;
+  const previousWorkspaceMode = useRef<AdminWorkspaceMode>(workspaceMode);
+  const workspaceModeRef = useRef<AdminWorkspaceMode>(workspaceMode);
+  workspaceModeRef.current = workspaceMode;
+  const publicationSavePendingRef = useRef(false);
+  publicationSavePendingRef.current = publicationSavePending;
   const [guidedResumeReady, setGuidedResumeReady] = useState(false);
+  const [retiredProgress, setRetiredProgress] = useState<string | null>(null);
+  const [invalidLanguages, setInvalidLanguages] = useState(false);
   const guidedResumeFound = useRef(false);
+  const resumedSyncedDraftDigest = useRef<string | undefined>(undefined);
   const modelResumeEvidence = useRef({
     connections: false,
     chat: false,
@@ -1511,6 +1592,8 @@ export function AdminPage({
   const contributionRequestPending = useRef<number | null>(null);
   const draftRequestGeneration = useRef(0);
   const draftRequestPending = useRef<number | null>(null);
+  const addClaimRequestGeneration = useRef(0);
+  const addClaimRequestPending = useRef<number | null>(null);
   const [contributionPendingSlug, setContributionPendingSlug] = useState<
     string | null
   >(null);
@@ -1548,12 +1631,33 @@ export function AdminPage({
     if (releaseBusy && ownedBusyState) setBusy(false);
   }, []);
 
+  const invalidateAddClaimRequest = useCallback((releaseBusy: boolean) => {
+    const ownedBusyState = addClaimRequestPending.current !== null;
+    addClaimRequestGeneration.current += 1;
+    addClaimRequestPending.current = null;
+    if (releaseBusy && ownedBusyState) setBusy(false);
+  }, []);
+
+  const handlePublicationSavePendingChange = useCallback(
+    (pending: boolean) => {
+      publicationSavePendingRef.current = pending;
+      if (pending) invalidateAddClaimRequest(true);
+      setPublicationSavePending(pending);
+    },
+    [invalidateAddClaimRequest],
+  );
+
   useEffect(
     () => () => {
       invalidateContributionRequest(false);
       invalidateDraftRequest(false);
+      invalidateAddClaimRequest(false);
     },
-    [invalidateContributionRequest, invalidateDraftRequest],
+    [
+      invalidateAddClaimRequest,
+      invalidateContributionRequest,
+      invalidateDraftRequest,
+    ],
   );
 
   const sendAdminRequest = useCallback(
@@ -1621,6 +1725,44 @@ export function AdminPage({
     },
     [sendAdminRequest],
   );
+
+  const refreshIndexStatus = useCallback(async () => {
+    const generation = ++indexStatusGeneration.current;
+    try {
+      const next = await request<AdminStatus>("/api/admin/index/status");
+      if (indexStatusGeneration.current === generation) {
+        setStatus(next);
+      }
+    } catch {
+      // Keep the last known status if a background refresh fails.
+    }
+  }, [request]);
+
+  const handleMaintenanceStatusChange = useCallback(
+    (next: MaintenanceStatus) => {
+      indexStatusGeneration.current += 1;
+      setStatus((current) =>
+        mergeMaintenanceStatusIntoAdminStatus(current, next),
+      );
+      void refreshIndexStatus();
+    },
+    [refreshIndexStatus],
+  );
+
+  useEffect(() => {
+    const previous = previousWorkspaceMode.current;
+    previousWorkspaceMode.current = workspaceMode;
+    if (!authenticated || workspaceMode !== "publish") {
+      setPublicationSavePending(false);
+    }
+    if (
+      authenticated &&
+      workspaceMode === "advanced" &&
+      previous !== "advanced"
+    ) {
+      void refreshIndexStatus();
+    }
+  }, [authenticated, refreshIndexStatus, workspaceMode]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -2138,9 +2280,13 @@ export function AdminPage({
 
   useEffect(() => {
     if (!authenticated) return;
-    const resumed = parseGuidedOnboarding(
-      window.sessionStorage.getItem(GUIDED_ONBOARDING_STORAGE_KEY) ?? "",
-    );
+    const stored =
+      window.sessionStorage.getItem(GUIDED_ONBOARDING_STORAGE_KEY) ?? "";
+    const resumed = parseGuidedOnboarding(stored);
+    resumedSyncedDraftDigest.current = resumed?.syncedDraftDigest;
+    // The parser can restore supported fields while filtering retired role text.
+    // Keep the original bytes for download until replacement is confirmed.
+    setRetiredProgress(hasRetiredDraftLanguage(stored) ? stored : null);
     guidedResumeFound.current = resumed !== null;
     if (resumed)
       setGuidedState((current) =>
@@ -2369,7 +2515,7 @@ export function AdminPage({
   ]);
 
   useEffect(() => {
-    if (!authenticated || !guidedResumeReady) return;
+    if (!authenticated || !guidedResumeReady || retiredProgress) return;
     try {
       window.sessionStorage.setItem(
         GUIDED_ONBOARDING_STORAGE_KEY,
@@ -2378,7 +2524,7 @@ export function AdminPage({
     } catch {
       // Resume is a convenience. The in-memory guided flow remains authoritative.
     }
-  }, [authenticated, guidedResumeReady, guidedState]);
+  }, [authenticated, guidedResumeReady, guidedState, retiredProgress]);
 
   useEffect(() => {
     if (!authenticated || !draftHydrated.current) return;
@@ -2399,6 +2545,7 @@ export function AdminPage({
     void (async () => {
       setBusy(true);
       dispatchAdminError({ type: "CLEAR_GLOBAL_ERROR" });
+      const initialStatusGeneration = ++indexStatusGeneration.current;
       const restoreFromServer = !guidedResumeFound.current;
       const [configResult, statusResult, modelResult, savedAnalysis] =
         await Promise.allSettled([
@@ -2415,32 +2562,76 @@ export function AdminPage({
           refreshEmbeddingProfiles(),
         ]);
       let draftState: GuidedOnboardingState | null = null;
+      const resumedDraft = safeDraftForSessionStorage(
+        window.sessionStorage.getItem(GUIDED_DRAFT_STORAGE_KEY) ?? "",
+      );
+      const syncedDigest = resumedSyncedDraftDigest.current;
+      const resumedDraftMatchesSynced = Boolean(
+        resumedDraft &&
+          syncedDigest &&
+          syncedDigest === draftContentDigest(resumedDraft),
+      );
       if (configResult.status === "fulfilled") {
         const local = configResult.value;
         storedDraft.current = {
           content: local.content,
           sprite_base64: local.sprite_base64,
         };
-        const resumedDraft = safeDraftForSessionStorage(
-          window.sessionStorage.getItem(GUIDED_DRAFT_STORAGE_KEY) ?? "",
+        const effectiveDraft = resumedDraft ?? local.content;
+        const hasUnsyncedTabDraft = Boolean(
+          resumedDraft !== null &&
+            !resumedDraftMatchesSynced &&
+            resumedDraft !== local.content,
         );
+        localHydrationGeneration.current += 1;
+        currentDraft.current = effectiveDraft;
         draftHydrated.current = true;
-        setDraft(resumedDraft ?? local.content);
+        setDraft(effectiveDraft);
         setLocalRevision(local.revision);
         setCharacterSprite(local.sprite_base64);
-        if (local.content) {
+        if (hasUnsyncedTabDraft) {
+          setGuidedState((current) => {
+            const next = guidedOnboardingReducer(current, {
+              type: "MARK_RAW_YAML_UNMAPPED",
+              value: true,
+            });
+            guidedStateRef.current = next;
+            return next;
+          });
+        }
+        if (effectiveDraft) {
           try {
             const parsed = await request<AdminValidation>(
               "/api/admin/config/validate",
               {
                 method: "POST",
-                body: JSON.stringify({ content: local.content }),
+                body: JSON.stringify({ content: effectiveDraft }),
               },
             );
-            setBaseConfig(parsed.parsed ?? null);
+            if (currentDraft.current === effectiveDraft) {
+              setInvalidLanguages(false);
+              setConfigErrorIssues(null);
+              setValidation(parsed);
+              setBaseConfig(parsed.parsed ?? null);
+            }
             const mapped = guidedOnboardingFromConfig(parsed.parsed);
             if (!mapped) {
               draftState = initialGuidedOnboardingState(true);
+              if (
+                parsed.parsed !== undefined &&
+                !hasUnsyncedTabDraft &&
+                guidedResumeFound.current &&
+                !resumedDraftMatchesSynced
+              ) {
+                setGuidedState((current) => {
+                  const next = guidedOnboardingReducer(current, {
+                    type: "MARK_RAW_YAML_UNMAPPED",
+                    value: true,
+                  });
+                  guidedStateRef.current = next;
+                  return next;
+                });
+              }
             } else {
               const completeContributions = mapped.repositories.every(
                 ({ confirmedContribution }) =>
@@ -2462,13 +2653,97 @@ export function AdminPage({
                     ? "draft"
                     : "profile",
                 profileConfirmed: completeContributions && completeProfile,
+                syncedDraftDigest: draftContentDigest(effectiveDraft),
               };
+              if (
+                !hasUnsyncedTabDraft &&
+                guidedResumeFound.current &&
+                !resumedDraftMatchesSynced
+              ) {
+                const digest = draftContentDigest(effectiveDraft);
+                const hasAdvancedOnly = hasUnmappedYamlFeatures(
+                  parsed.parsed,
+                  effectiveDraft,
+                );
+                setGuidedState((current) => {
+                  if (current.rawYamlHasUnmappedChanges) return current;
+                  if (
+                    storedConfigMatchesGuidedState(
+                      parsed.parsed,
+                      effectiveDraft,
+                      current,
+                    )
+                  ) {
+                    return current.syncedDraftDigest
+                      ? current
+                      : { ...current, syncedDraftDigest: digest };
+                  }
+                  if (
+                    hasAdvancedOnly ||
+                    (resumedDraft !== null &&
+                      (current.step === "intro" ||
+                        current.step === "draft" ||
+                        current.profileConfirmed))
+                  ) {
+                    return guidedOnboardingReducer(current, {
+                      type: "MARK_RAW_YAML_UNMAPPED",
+                      value: true,
+                    });
+                  }
+                  return current;
+                });
+              }
             }
-          } catch {
-            setBaseConfig(null);
+          } catch (error) {
+            if (currentDraft.current === effectiveDraft) {
+              setBaseConfig(null);
+              setValidation(null);
+              const badLanguages = invalidSiteLanguages(error);
+              if (
+                error instanceof AdminRequestError &&
+                error.responseCode === "CONFIG_INVALID"
+              ) {
+                setConfigErrorIssues(
+                  error.configIssues.length > 0
+                    ? error.configIssues
+                    : [{ path: "$", code: "config_invalid" }],
+                );
+              } else {
+                setConfigErrorIssues(null);
+              }
+              if (badLanguages) setInvalidLanguages(true);
+              if (
+                badLanguages ||
+                (error instanceof AdminRequestError && error.status === 422) ||
+                hasUnsyncedTabDraft
+              ) {
+                setGuidedState((current) => {
+                  const next = guidedOnboardingReducer(current, {
+                    type: "MARK_RAW_YAML_UNMAPPED",
+                    value: true,
+                  });
+                  guidedStateRef.current = next;
+                  return next;
+                });
+              }
+            }
           }
         }
       } else {
+        if (resumedDraft !== null && !resumedDraftMatchesSynced) {
+          localHydrationGeneration.current += 1;
+          currentDraft.current = resumedDraft;
+          draftHydrated.current = true;
+          setDraft(resumedDraft);
+          setGuidedState((current) => {
+            const next = guidedOnboardingReducer(current, {
+              type: "MARK_RAW_YAML_UNMAPPED",
+              value: true,
+            });
+            guidedStateRef.current = next;
+            return next;
+          });
+        }
         dispatchAdminError({
           type: "SET_GLOBAL_ERROR",
           message: adminDataErrorMessage(
@@ -2477,7 +2752,10 @@ export function AdminPage({
           ),
         });
       }
-      if (statusResult.status === "fulfilled") {
+      if (
+        statusResult.status === "fulfilled" &&
+        indexStatusGeneration.current === initialStatusGeneration
+      ) {
         setStatus(statusResult.value);
       }
       if (restoreFromServer) {
@@ -2493,7 +2771,8 @@ export function AdminPage({
           }));
         }
         setGuidedState((current) => {
-          if (current.step !== "intro") return current;
+          if (current.step !== "intro" || current.rawYamlHasUnmappedChanges)
+            return current;
           if (draftState && !analysis?.selection_active)
             return guidedOnboardingReducer(current, {
               type: "RESTORE_DRAFT",
@@ -2977,6 +3256,7 @@ export function AdminPage({
       // releases its busy ownership so a newer request is not blocked by an
       // older promise's delayed finally callback.
       invalidateDraftRequest(true);
+      invalidateAddClaimRequest(true);
       if (
         !contributionPendingSlug ||
         !("slug" in action) ||
@@ -3829,11 +4109,27 @@ export function AdminPage({
     requestProfileTranslation(request, items, signal);
 
   async function createGuidedDraft() {
-    if (guidedState.rawYamlHasUnmappedChanges) {
-      dispatchAdminError({ type: "SET_GUIDED_ERROR", code: "CONFIG_INVALID" });
+    const blockerCode = draftCreationBlockerCode(guidedState);
+    if (blockerCode !== null) {
+      dispatchAdminError({ type: "SET_GUIDED_ERROR", code: blockerCode });
+      if (workspaceMode !== "guided") {
+        setWorkspaceBlocked(
+          blockerCode === "ONBOARDING_RAW_YAML_UNMAPPED"
+            ? {
+                kind: "raw_yaml_unmapped",
+                key: ++workspaceBlockedSequence.current,
+              }
+            : {
+                kind: "share_draft_blocked",
+                key: ++workspaceBlockedSequence.current,
+                code: blockerCode,
+              },
+        );
+      }
       return;
     }
     if (draftRequestPending.current !== null) return;
+    setWorkspaceBlocked(null);
     const generation = ++draftRequestGeneration.current;
     draftRequestPending.current = generation;
     const isCurrent = () => draftRequestGeneration.current === generation;
@@ -3842,15 +4138,6 @@ export function AdminPage({
     const startingBaseConfig = baseConfig;
     await performGuided(
       async () => {
-        if (
-          startingState.step === "profile" &&
-          !profileIsComplete(
-            startingState.profile,
-            startingState.locales.supported,
-          )
-        ) {
-          throw new Error("ONBOARDING_PROFILE_REQUIRED");
-        }
         let result = await requestOnboardingDraft<OnboardingDraftBody>(
           request,
           startingState,
@@ -3871,16 +4158,32 @@ export function AdminPage({
           if (!isCurrent()) return;
           result = { ...result, content: applied.content };
         }
+        localHydrationGeneration.current += 1;
+        pendingStoredValidation.current = false;
+        pendingStoredMode.current = null;
+        currentDraft.current = result.content;
         setDraft(result.content);
+        setInvalidLanguages(false);
+        setConfigErrorIssues(null);
         setPreview(null);
         setPublicationOpen(true);
         setCharacterWorkspaceOpen(false);
         setMaintenanceOpen(false);
         setValidation(result.validation);
+        const syncedDraftDigest = draftContentDigest(result.content);
         setGuidedState((current) =>
           current.step === "profile" || current.step === "draft"
-            ? guidedOnboardingReducer(current, { type: "DRAFT_READY" })
-            : { ...current, step: "draft", profileConfirmed: true },
+            ? guidedOnboardingReducer(current, {
+                type: "DRAFT_READY",
+                syncedDraftDigest,
+              })
+            : {
+                ...current,
+                step: "draft",
+                profileConfirmed: true,
+                rawYamlHasUnmappedChanges: false,
+                syncedDraftDigest,
+              },
         );
         try {
           const nextPreview = await request<AdminPreview>(
@@ -3917,13 +4220,18 @@ export function AdminPage({
   }
 
   function downloadGuidedDraft() {
-    if (!draft) return;
+    const content = currentDraft.current || draft;
+    if (!content) return;
+    downloadDraftFile(content, "reponpc.yml", "text/yaml");
+  }
+
+  function downloadDraftFile(content: string, name: string, mime: string) {
     const url = URL.createObjectURL(
-      new Blob([draft], { type: "text/yaml;charset=utf-8" }),
+      new Blob([content], { type: mime + ";charset=utf-8" }),
     );
     const link = document.createElement("a");
     link.href = url;
-    link.download = "reponpc.yml";
+    link.download = name;
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -3947,6 +4255,13 @@ export function AdminPage({
             ? guidedError.message
             : "REQUEST_FAILED";
       dispatchAdminError({ type: "SET_GUIDED_ERROR", code });
+      if (publicationOpen) {
+        setWorkspaceBlocked({
+          kind: "share_draft_blocked",
+          key: ++workspaceBlockedSequence.current,
+          code,
+        });
+      }
       if (
         guidedError instanceof AdminRequestError &&
         guidedError.status === 422
@@ -3979,15 +4294,42 @@ export function AdminPage({
   }
 
   async function validate() {
+    const targetDraft = currentDraft.current;
     await perform(async () => {
-      const result = await request<AdminValidation>(
-        "/api/admin/config/validate",
-        {
-          method: "POST",
-          body: JSON.stringify({ content: draft }),
-        },
-      );
-      setValidation(result);
+      try {
+        const result = await request<AdminValidation>(
+          "/api/admin/config/validate",
+          {
+            method: "POST",
+            body: JSON.stringify({ content: targetDraft }),
+          },
+        );
+        if (currentDraft.current === targetDraft) {
+          setInvalidLanguages(false);
+          setConfigErrorIssues(null);
+          setValidation(result);
+          setBaseConfig(result.parsed ?? null);
+        }
+      } catch (error) {
+        if (currentDraft.current !== targetDraft) return;
+        setValidation(null);
+        if (
+          error instanceof AdminRequestError &&
+          error.responseCode === "CONFIG_INVALID"
+        ) {
+          setBaseConfig(null);
+          setConfigErrorIssues(
+            error.configIssues.length > 0
+              ? error.configIssues
+              : [{ path: "$", code: "config_invalid" }],
+          );
+          setInvalidLanguages(invalidSiteLanguages(error));
+          return;
+        }
+        setConfigErrorIssues(null);
+        setInvalidLanguages(false);
+        throw error;
+      }
     });
   }
 
@@ -4040,6 +4382,7 @@ export function AdminPage({
   }
 
   async function logout() {
+    if (publicationSavePendingRef.current) return;
     await perform(async () => {
       await request<unknown>("/api/admin/session", { method: "DELETE" });
       clearSensitiveState();
@@ -4074,19 +4417,29 @@ export function AdminPage({
     setSetupPassword("");
     setSetupPasswordConfirmation("");
     setDraft("");
+    currentDraft.current = "";
+    localHydrationGeneration.current += 1;
     invalidateDraftRequest(true);
+    invalidateAddClaimRequest(true);
     setLocalRevision(null);
     storedDraft.current = { content: "", sprite_base64: null };
     activeCharacterGeneration.current += 1;
     setActiveCharacter(null);
     setCharacterSprite(null);
     setPublicationOpen(false);
+    publicationSavePendingRef.current = false;
+    setPublicationSavePending(false);
+    setWorkspaceBlocked(null);
+    indexStatusGeneration.current += 1;
     try {
       window.sessionStorage.removeItem("reponpc.share.public");
     } catch {
       /* optional */
     }
     setValidation(null);
+    setConfigErrorIssues(null);
+    pendingStoredValidation.current = false;
+    pendingStoredMode.current = null;
     setPreview(null);
     setStatus(null);
     setAnalysisSelection(null);
@@ -4098,7 +4451,10 @@ export function AdminPage({
     setGuidedState(initialGuidedOnboardingState());
     setContributionFeedback({ failures: new Map() });
     guidedResumeFound.current = false;
+    resumedSyncedDraftDigest.current = undefined;
     setGuidedResumeReady(false);
+    setRetiredProgress(null);
+    setInvalidLanguages(false);
     draftHydrated.current = false;
     batchEventSource.current?.close();
     batchEventSource.current = null;
@@ -4435,13 +4791,234 @@ export function AdminPage({
     />
   );
 
-  const workspaceMode: AdminWorkspaceMode = maintenanceOpen
-    ? "maintenance"
-    : characterWorkspaceOpen
-      ? "character"
-      : publicationOpen
-        ? "publish"
-        : guidedState.mode;
+  const validatedGuidedState =
+    workspaceBlocked?.kind === "raw_yaml_unmapped" &&
+    validation?.valid &&
+    validation.parsed
+      ? guidedOnboardingFromConfig(validation.parsed)
+      : null;
+
+  async function returnToGuidedFromAdvanced() {
+    if (publicationSavePendingRef.current) return;
+    if (validatedGuidedState) {
+      const confirmed = await confirm({
+        title: copyFor(
+          locale,
+          "載入已驗證設定並回到引導設定？",
+          "Load validated settings into guided setup?",
+        ),
+        description: copyFor(
+          locale,
+          "引導表單會載入目前驗證通過的專案與個人資料，並保留表單以外的設定欄位；但設定檔註解、停用專案與先前的分析暫存不會保留。\n\n若要保留完整設定檔內容，請先按「取消」並下載 reponpc.yml。",
+          "Guided setup will load the validated projects and profile while keeping non-guided fields. YAML comments, disabled projects, and unsaved analysis state will not be kept.\n\nSelect Cancel and download reponpc.yml first if you want a full copy.",
+        ),
+        confirmLabel: copyFor(
+          locale,
+          "載入並回到引導設定",
+          "Load and return to guided setup",
+        ),
+      });
+      if (!confirmed) return;
+      setBaseConfig(validation?.parsed ?? null);
+      setInvalidLanguages(false);
+      setConfigErrorIssues(null);
+      pendingStoredValidation.current = false;
+      pendingStoredMode.current = null;
+      const syncedDraftDigest = currentDraft.current
+        ? draftContentDigest(currentDraft.current)
+        : undefined;
+      setGuidedState((current) =>
+        guidedOnboardingReducer(current, {
+          type: "RESTORE_DRAFT",
+          state: {
+            ...validatedGuidedState,
+            ...(syncedDraftDigest ? { syncedDraftDigest } : {}),
+          },
+        }),
+      );
+      setMaintenanceOpen(false);
+      setCharacterWorkspaceOpen(false);
+      setPublicationOpen(false);
+      setWorkspaceBlocked(null);
+      dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
+      return;
+    }
+    const confirmed = await confirm({
+      title: copyFor(
+        locale,
+        "放棄未回填的設定檔變更並回到引導設定？",
+        "Discard unmapped settings-file edits and return to guided setup?",
+      ),
+      description: copyFor(
+        locale,
+        "你在「進階：編輯設定檔」修改且無法安全回填的內容會被放棄，草稿會回復為上次儲存在本機的版本；先前的引導表單進度仍會保留。\n\n若要保留目前的修改，請先按「取消」並下載 reponpc.yml。",
+        "Your unmapped edits in “Advanced: edit the settings file” will be discarded and the draft will revert to the last locally saved copy; your earlier guided form progress is kept.\n\nSelect Cancel and download reponpc.yml first if you want to keep these edits.",
+      ),
+      confirmLabel: copyFor(
+        locale,
+        "放棄變更並回到引導設定",
+        "Discard edits and return to guided setup",
+      ),
+      destructive: true,
+    });
+    if (!confirmed) return;
+    localHydrationGeneration.current += 1;
+    pendingStoredValidation.current = false;
+    pendingStoredMode.current = null;
+    currentDraft.current = storedDraft.current.content;
+    setDraft(storedDraft.current.content);
+    setValidation(null);
+    setConfigErrorIssues(null);
+    setInvalidLanguages(false);
+    setPreview(null);
+    setGuidedState((current) =>
+      guidedOnboardingReducer(
+        guidedOnboardingReducer(current, {
+          type: "MARK_RAW_YAML_UNMAPPED",
+          value: false,
+          syncedDraftDigest: storedDraft.current.content
+            ? draftContentDigest(storedDraft.current.content)
+            : "",
+        }),
+        { type: "SET_MODE", mode: "guided" },
+      ),
+    );
+    setMaintenanceOpen(false);
+    setCharacterWorkspaceOpen(false);
+    setPublicationOpen(false);
+    setWorkspaceBlocked(null);
+    dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
+  }
+
+  const blockedNotice: WorkspaceBlockedNotice | null = (() => {
+    if (!workspaceBlocked || workspaceMode === "guided") return null;
+    if (workspaceBlocked.kind === "raw_yaml_unmapped") {
+      const actions: WorkspaceBlockedAction[] = [
+        {
+          label: copyFor(
+            locale,
+            "繼續編輯設定檔",
+            "Continue editing settings file",
+          ),
+          variant: "primary",
+          onClick: () => {
+            setWorkspaceBlocked(null);
+            if (workspaceMode !== "advanced") {
+              setMaintenanceOpen(false);
+              setCharacterWorkspaceOpen(false);
+              setPublicationOpen(false);
+              applyGuidedAction({ type: "SET_MODE", mode: "advanced" });
+            }
+            setTimeout(() => {
+              document.getElementById("admin-config-draft")?.focus();
+            }, 0);
+          },
+        },
+        ...(draft.trim().length > 0
+          ? [
+              {
+                label: copyFor(
+                  locale,
+                  "下載目前草稿（reponpc.yml）",
+                  "Download current draft (reponpc.yml)",
+                ),
+                variant: "secondary" as const,
+                onClick: downloadGuidedDraft,
+              },
+            ]
+          : []),
+        ...(workspaceMode !== "publish"
+          ? [
+              {
+                label: copyFor(
+                  locale,
+                  "前往預覽與分享",
+                  "Open Preview & share",
+                ),
+                variant: "secondary" as const,
+                onClick: () => {
+                  setWorkspaceBlocked(null);
+                  setMaintenanceOpen(false);
+                  setCharacterWorkspaceOpen(false);
+                  setPublicationOpen(true);
+                },
+              },
+            ]
+          : []),
+        {
+          label: validatedGuidedState
+            ? copyFor(
+                locale,
+                "載入已驗證設定回到引導",
+                "Load validated settings into guided setup",
+              )
+            : copyFor(
+                locale,
+                "放棄未回填變更並回引導",
+                "Discard unmapped edits and return to guided",
+              ),
+          variant: validatedGuidedState ? "secondary" : "danger",
+          onClick: () => void returnToGuidedFromAdvanced(),
+        },
+      ];
+      return {
+        key: workspaceBlocked.key,
+        message: copyFor(
+          locale,
+          "目前無法直接回到引導設定：你在「進階：編輯設定檔」修改的內容無法安全回填到引導表單，為保護草稿，目前的編輯仍完整保留。",
+          "Cannot return directly to guided setup: your edits in “Advanced: edit the settings file” cannot be safely filled back into the guided form, so your draft is kept unchanged.",
+        ),
+        detail: validatedGuidedState
+          ? copyFor(
+              locale,
+              "若改回引導設定，設定檔註解、停用專案與先前的分析暫存可能不會保留。你可以繼續在此編輯、先下載草稿、前往預覽與分享，或確認後載入已驗證設定回到引導。",
+              "Returning to guided setup may not keep YAML comments, disabled projects, or unsaved analysis state. You can continue editing here, download the draft first, open Preview & share, or confirm loading validated settings into guided setup.",
+            )
+          : copyFor(
+              locale,
+              "若直接改回引導設定，未回填的手動 YAML 修改不會帶入引導表單（先前的引導進度仍保留）。你可以繼續編輯與驗證、先下載草稿備份、前往預覽與分享，或在確認後放棄未回填變更再回引導。",
+              "Returning to guided setup will not carry unmapped manual YAML edits into the guided form (your earlier guided progress is kept). Continue editing and validating here, download a backup copy, open Preview & share, or confirm discarding unmapped edits to return.",
+            ),
+        actions,
+      };
+    }
+    return {
+      key: workspaceBlocked.key,
+      message: shareDraftBlockedMessage(
+        locale,
+        workspaceBlocked.code,
+        guidedState,
+      ),
+      actions: [
+        {
+          label: copyFor(locale, "前往引導設定", "Open guided setup"),
+          variant: "primary",
+          onClick: () => {
+            setWorkspaceBlocked(null);
+            setMaintenanceOpen(false);
+            setCharacterWorkspaceOpen(false);
+            setPublicationOpen(false);
+            applyGuidedAction({ type: "SET_MODE", mode: "guided" });
+          },
+        },
+        {
+          label: copyFor(
+            locale,
+            "進階：編輯設定檔",
+            "Advanced: edit the settings file",
+          ),
+          variant: "secondary",
+          onClick: () => {
+            setWorkspaceBlocked(null);
+            setMaintenanceOpen(false);
+            setCharacterWorkspaceOpen(false);
+            setPublicationOpen(false);
+            applyGuidedAction({ type: "SET_MODE", mode: "advanced" });
+          },
+        },
+      ],
+    };
+  })();
 
   return (
     <>
@@ -4449,6 +5026,74 @@ export function AdminPage({
         contentLocale={guidedState.locales.default}
         authenticated
         activeCharacter={activeCharacter}
+        blockedNotice={blockedNotice}
+        invalidLanguages={invalidLanguages}
+        recoveryView={
+          retiredProgress && (
+            <aside className="admin-workspace__notice" role="alert">
+              <p>
+                {copyFor(
+                  locale,
+                  "這個分頁的舊進度含有已停用的語言（es）。新進度暫時不會覆蓋舊資料。請在登出或關閉分頁前下載備份，將需要的文字填入支援的語言欄位。",
+                  "This tab has an older draft with a retired language (es). New progress will not replace it yet. Download a copy before signing out or closing this tab, and transfer the text you need to a supported language.",
+                )}
+              </p>
+              <div className="admin-workspace__actions">
+                <button
+                  type="button"
+                  className="px-button px-button--secondary"
+                  onClick={() =>
+                    downloadDraftFile(
+                      retiredProgress,
+                      "reponpc-progress.json",
+                      "application/json",
+                    )
+                  }
+                >
+                  {copyFor(
+                    locale,
+                    "下載舊進度（JSON）",
+                    "Download previous progress (JSON)",
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="px-button px-button--danger-quiet"
+                  disabled={busy || publicationSavePending}
+                  onClick={async () => {
+                    if (
+                      await confirm({
+                        title: copyFor(
+                          locale,
+                          "要取代舊進度嗎？",
+                          "Replace previous progress?",
+                        ),
+                        description: copyFor(
+                          locale,
+                          "此分頁會開始儲存目前表單，舊進度將無法復原。",
+                          "This tab will save the current form. You cannot undo the replacement.",
+                        ),
+                        confirmLabel: copyFor(
+                          locale,
+                          "取代舊進度",
+                          "Replace previous progress",
+                        ),
+                        destructive: true,
+                      })
+                    )
+                      setRetiredProgress(null);
+                  }}
+                >
+                  {copyFor(
+                    locale,
+                    "改存目前進度",
+                    "Save current progress instead",
+                  )}
+                </button>
+              </div>
+            </aside>
+          )
+        }
         guidedRoute={guidedState.route}
         questRail={
           workspaceMode === "publish" ? null : (
@@ -4460,8 +5105,13 @@ export function AdminPage({
           )
         }
         busy={busy}
+        navigationLocked={publicationSavePending}
         maintenanceView={
-          <MaintenanceSetup locale={locale} sendRequest={sendAdminRequest} />
+          <MaintenanceSetup
+            locale={locale}
+            onStatusChange={handleMaintenanceStatusChange}
+            sendRequest={sendAdminRequest}
+          />
         }
         publicationView={
           <LocalPublishingWorkspace
@@ -4474,18 +5124,21 @@ export function AdminPage({
             selection={analysisSelection}
             request={request}
             onActiveSceneChange={onActiveSceneChange}
+            onSavePendingChange={handlePublicationSavePendingChange}
             draftUnsaved={
               draft !== storedDraft.current.content ||
               characterSprite !== storedDraft.current.sprite_base64
             }
-            onConfigureModels={() =>
-              applyGuidedAction({ type: "OPEN_PUBLICATION_MODEL_SETUP" })
-            }
+            onConfigureModels={() => {
+              if (publicationSavePendingRef.current) return;
+              applyGuidedAction({ type: "OPEN_PUBLICATION_MODEL_SETUP" });
+            }}
             onCreateDraft={() => void createGuidedDraft()}
             repositories={selectedRepositories(guidedState).map(
               (repository) => repository.metadata.slug,
             )}
             onAddClaim={(slug, kind) => {
+              if (publicationSavePendingRef.current) return;
               if (
                 !guidedState.rawYamlHasUnmappedChanges &&
                 guidedState.selectionConfirmed &&
@@ -4493,6 +5146,7 @@ export function AdminPage({
                   (repository) => repository.metadata.slug === slug,
                 )
               ) {
+                invalidateAddClaimRequest(true);
                 setPublicationOpen(false);
                 setGuidedState((current) =>
                   guidedOnboardingReducer(current, {
@@ -4503,35 +5157,70 @@ export function AdminPage({
                 );
                 return;
               }
-              void performGuided(async () => {
-                const validated = await request<AdminValidation>(
-                  "/api/admin/config/validate",
-                  {
-                    method: "POST",
-                    body: JSON.stringify({ content: draft }),
-                  },
-                );
-                const mapped = guidedOnboardingFromConfig(validated.parsed);
-                if (!mapped) throw new Error("CONFIG_INVALID");
-                if (currentDraft.current !== draft) return;
-                setBaseConfig(validated.parsed ?? null);
-                setPublicationOpen(false);
-                setGuidedState((current) =>
-                  guidedOnboardingReducer(
-                    guidedOnboardingReducer(current, {
-                      type: "RESTORE_DRAFT",
-                      state: mapped,
-                    }),
-                    { type: "OPEN_CLAIM_EDITOR", slug, kind },
-                  ),
-                );
-                setTimeout(() => {
-                  const fields = document.querySelectorAll<HTMLTextAreaElement>(
-                    `[data-slug="${slug}"] textarea[id^="guided-claim-"]`,
+              const startingDraft = currentDraft.current;
+              const generation = ++addClaimRequestGeneration.current;
+              addClaimRequestPending.current = generation;
+              const isCurrent = () =>
+                addClaimRequestGeneration.current === generation &&
+                !publicationSavePendingRef.current &&
+                workspaceModeRef.current === "publish" &&
+                currentDraft.current === startingDraft;
+              void performGuided(
+                async () => {
+                  const validated = await request<AdminValidation>(
+                    "/api/admin/config/validate",
+                    {
+                      method: "POST",
+                      body: JSON.stringify({ content: startingDraft }),
+                    },
                   );
-                  fields.item(fields.length - 2)?.focus();
-                }, 0);
-              });
+                  if (!isCurrent()) return;
+                  const mapped = guidedOnboardingFromConfig(validated.parsed);
+                  if (!mapped) throw new Error("CONFIG_INVALID");
+                  if (
+                    !selectedRepositories(mapped).some(
+                      (repository) => repository.metadata.slug === slug,
+                    )
+                  ) {
+                    throw new Error("ONBOARDING_REPOSITORY_NOT_FOUND");
+                  }
+                  if (!isCurrent()) return;
+                  setBaseConfig(validated.parsed ?? null);
+                  setValidation(validated);
+                  setConfigErrorIssues(null);
+                  setInvalidLanguages(false);
+                  pendingStoredValidation.current = false;
+                  pendingStoredMode.current = null;
+                  setPublicationOpen(false);
+                  setGuidedState((current) =>
+                    guidedOnboardingReducer(
+                      guidedOnboardingReducer(current, {
+                        type: "RESTORE_DRAFT",
+                        state: {
+                          ...mapped,
+                          syncedDraftDigest: draftContentDigest(startingDraft),
+                        },
+                      }),
+                      { type: "OPEN_CLAIM_EDITOR", slug, kind },
+                    ),
+                  );
+                  setTimeout(() => {
+                    const fields =
+                      document.querySelectorAll<HTMLTextAreaElement>(
+                        `[data-slug="${slug}"] textarea[id^="guided-claim-"]`,
+                      );
+                    fields.item(fields.length - 2)?.focus();
+                  }, 0);
+                },
+                {
+                  isCurrent,
+                  onFinish: () => {
+                    if (addClaimRequestPending.current === generation) {
+                      addClaimRequestPending.current = null;
+                    }
+                  },
+                },
+              );
             }}
             onStored={(body) => {
               storedDraft.current = {
@@ -4539,15 +5228,39 @@ export function AdminPage({
                 sprite_base64: body.sprite_base64,
               };
               const contentChanged = currentDraft.current !== body.content;
+              const hadUnmappedBeforeStore =
+                guidedStateRef.current.rawYamlHasUnmappedChanges &&
+                !pendingStoredValidation.current;
+              const modeBeforeStore =
+                pendingStoredMode.current ?? guidedStateRef.current.mode;
               const hydrationGeneration = ++localHydrationGeneration.current;
+              currentDraft.current = body.content;
+              invalidateAddClaimRequest(true);
               setLocalRevision(body.revision);
               setDraft(body.content);
               setCharacterSprite(body.sprite_base64);
-              if (contentChanged)
-                setGuidedState((current) => ({
-                  ...current,
-                  rawYamlHasUnmappedChanges: true,
-                }));
+              setInvalidLanguages(false);
+              setConfigErrorIssues(null);
+              if (contentChanged) {
+                pendingStoredValidation.current = !hadUnmappedBeforeStore;
+                pendingStoredMode.current = hadUnmappedBeforeStore
+                  ? null
+                  : modeBeforeStore;
+                setValidation(null);
+                setPreview(null);
+                setBaseConfig(null);
+                setGuidedState((current) => {
+                  const next = guidedOnboardingReducer(current, {
+                    type: "MARK_RAW_YAML_UNMAPPED",
+                    value: true,
+                  });
+                  guidedStateRef.current = next;
+                  return next;
+                });
+              } else {
+                pendingStoredValidation.current = false;
+                pendingStoredMode.current = null;
+              }
               void request<AdminValidation>("/api/admin/config/validate", {
                 method: "POST",
                 body: JSON.stringify({ content: body.content }),
@@ -4558,9 +5271,83 @@ export function AdminPage({
                     currentDraft.current !== body.content
                   )
                     return;
+                  pendingStoredValidation.current = false;
+                  pendingStoredMode.current = null;
                   setBaseConfig(validated.parsed ?? null);
+                  setValidation(validated);
+                  setConfigErrorIssues(null);
+                  setInvalidLanguages(false);
+                  if (!hadUnmappedBeforeStore && validated.valid !== false) {
+                    const digest = draftContentDigest(body.content);
+                    if (contentChanged) {
+                      const canSync = storedConfigMatchesGuidedState(
+                        validated.parsed,
+                        body.content,
+                        guidedStateRef.current,
+                      );
+                      setGuidedState((current) => {
+                        const next = storedConfigMatchesGuidedState(
+                          validated.parsed,
+                          body.content,
+                          current,
+                        )
+                          ? {
+                              ...current,
+                              mode: modeBeforeStore,
+                              rawYamlHasUnmappedChanges: false,
+                              syncedDraftDigest: digest,
+                            }
+                          : current;
+                        guidedStateRef.current = next;
+                        return next;
+                      });
+                      if (canSync) {
+                        setWorkspaceBlocked((current) =>
+                          current?.kind === "raw_yaml_unmapped"
+                            ? null
+                            : current,
+                        );
+                        dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
+                      }
+                    } else {
+                      setGuidedState((current) =>
+                        current.rawYamlHasUnmappedChanges
+                          ? current
+                          : { ...current, syncedDraftDigest: digest },
+                      );
+                    }
+                  }
                 })
-                .catch(() => undefined);
+                .catch((error: unknown) => {
+                  if (
+                    localHydrationGeneration.current !== hydrationGeneration ||
+                    currentDraft.current !== body.content
+                  )
+                    return;
+                  pendingStoredValidation.current = false;
+                  pendingStoredMode.current = null;
+                  setBaseConfig(null);
+                  setValidation(null);
+                  if (
+                    error instanceof AdminRequestError &&
+                    error.responseCode === "CONFIG_INVALID"
+                  ) {
+                    setConfigErrorIssues(
+                      error.configIssues.length > 0
+                        ? error.configIssues
+                        : [{ path: "$", code: "config_invalid" }],
+                    );
+                    if (invalidSiteLanguages(error)) setInvalidLanguages(true);
+                    setGuidedState((current) =>
+                      guidedOnboardingReducer(current, {
+                        type: "MARK_RAW_YAML_UNMAPPED",
+                        value: true,
+                      }),
+                    );
+                  } else {
+                    setConfigErrorIssues(null);
+                  }
+                });
             }}
           />
         }
@@ -4582,8 +5369,15 @@ export function AdminPage({
                     }),
                   },
                 );
+                const hydrationGeneration = ++localHydrationGeneration.current;
+                pendingStoredValidation.current = false;
+                pendingStoredMode.current = null;
+                currentDraft.current = applied.content;
                 setCharacterSprite(applied.sprite_base64);
                 setDraft(applied.content);
+                setValidation(null);
+                setConfigErrorIssues(null);
+                setInvalidLanguages(false);
                 setPreview(null);
                 const parsed = await request<AdminValidation>(
                   "/api/admin/config/validate",
@@ -4592,7 +5386,21 @@ export function AdminPage({
                     body: JSON.stringify({ content: applied.content }),
                   },
                 );
+                if (
+                  localHydrationGeneration.current !== hydrationGeneration ||
+                  currentDraft.current !== applied.content
+                )
+                  return;
                 setBaseConfig(parsed.parsed ?? null);
+                setValidation(parsed);
+                setGuidedState((current) =>
+                  current.rawYamlHasUnmappedChanges
+                    ? current
+                    : {
+                        ...current,
+                        syncedDraftDigest: draftContentDigest(applied.content),
+                      },
+                );
                 setPublicationOpen(true);
                 setCharacterWorkspaceOpen(false);
               } else {
@@ -4734,20 +5542,44 @@ export function AdminPage({
           void navigator.clipboard.writeText(snippet?.markdown ?? "")
         }
         onDraftChange={(value) => {
+          localHydrationGeneration.current += 1;
+          pendingStoredValidation.current = false;
+          pendingStoredMode.current = null;
+          currentDraft.current = value;
           invalidateDraftRequest(true);
+          invalidateAddClaimRequest(true);
           setDraft(value);
+          setInvalidLanguages(false);
+          setConfigErrorIssues(null);
+          setWorkspaceBlocked(null);
           setValidation(null);
           setPreview(null);
-          setGuidedState((current) =>
-            guidedOnboardingReducer(current, {
+          setGuidedState((current) => {
+            const next = guidedOnboardingReducer(current, {
               type: "MARK_RAW_YAML_UNMAPPED",
               value: true,
-            }),
-          );
+            });
+            guidedStateRef.current = next;
+            return next;
+          });
         }}
         onLogout={() => void logout()}
         onWorkspaceModeChange={(mode) => {
+          if (publicationSavePendingRef.current) return;
+          if (mode === "guided" && guidedState.rawYamlHasUnmappedChanges) {
+            setWorkspaceBlocked({
+              kind: "raw_yaml_unmapped",
+              key: ++workspaceBlockedSequence.current,
+            });
+            dispatchAdminError({
+              type: "SET_GUIDED_ERROR",
+              code: "ONBOARDING_RAW_YAML_UNMAPPED",
+            });
+            return;
+          }
+          setWorkspaceBlocked(null);
           invalidateDraftRequest(true);
+          invalidateAddClaimRequest(true);
           if (contributionBatchAbort.current)
             invalidateContributionRequest(true);
           setMaintenanceOpen(mode === "maintenance");
@@ -4765,12 +5597,18 @@ export function AdminPage({
           setPublicationOpen(mode === "publish");
           if (mode !== "publish") applyGuidedAction({ type: "SET_MODE", mode });
         }}
+        onDownloadDraft={downloadGuidedDraft}
         onPreview={() => void showPreview()}
         onValidate={() => void validate()}
         preview={preview}
         snippet={snippet}
         status={status}
-        validation={validation}
+        validation={
+          validation ??
+          (configErrorIssues
+            ? validationFromConfigIssues(configErrorIssues, locale)
+            : null)
+        }
         workspaceMode={workspaceMode}
       />
       {serviceSaveNotice && (

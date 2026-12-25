@@ -294,6 +294,7 @@ export function BuiltinModelPanel({
           <span id={`${id}-consent`}>{copy.consent}</span>
         </CheckboxField>
         <button
+          className="px-button px-button--primary"
           type="button"
           disabled={!available || !consented || pending || busy || complete}
           aria-describedby={[
@@ -317,10 +318,15 @@ export function BuiltinModelPanel({
         </button>
       </details>
       <div className="admin-workspace__actions">
-        <button type="button" onClick={onExternal}>
+        <button
+          className="px-button px-button--secondary"
+          type="button"
+          onClick={onExternal}
+        >
           {copy.external}
         </button>
         <button
+          className="px-button px-button--secondary"
           type="button"
           aria-describedby={`${id}-deferred`}
           onClick={() => {
@@ -330,7 +336,12 @@ export function BuiltinModelPanel({
         >
           {copy.later}
         </button>
-        <button type="button" disabled={pending} onClick={onRefresh}>
+        <button
+          className="px-button px-button--secondary"
+          type="button"
+          disabled={pending}
+          onClick={onRefresh}
+        >
           {copy.refresh}
         </button>
       </div>
@@ -360,6 +371,7 @@ export function BuiltinModelPanel({
               : copy.unknown}
           </p>
           <button
+            className="px-button px-button--secondary"
             type="button"
             disabled={pending}
             aria-describedby={`${id}-status`}

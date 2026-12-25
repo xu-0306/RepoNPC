@@ -251,7 +251,7 @@ def test_public_routes_use_site_default_exact_set_and_existing_validation_envelo
         )
         assert service.locales[-1] == default
         calls = len(service.locales)
-        for disabled in (*[tag for tag in language_tags() if tag not in tags], "unknown"):
+        for disabled in (*[tag for tag in language_tags() if tag not in tags], "es", "unknown"):
             for endpoint in ("profile", "faq", "card.svg"):
                 invalid = client.get("/api/public/" + endpoint, params={"locale": disabled})
                 assert invalid.status_code == 400
@@ -354,7 +354,7 @@ def test_faq_queue_review_derivation_and_disabled_rows_follow_active_set(site):
         assert (
             faq.public_payload(target)["entries"][0]["answer_markdown"] == entry["answer_markdown"]
         )
-    for tag in (*[tag for tag in language_tags() if tag not in tags], "unknown"):
+    for tag in (*[tag for tag in language_tags() if tag not in tags], "es", "unknown"):
         with database.connection() as connection:
             connection.execute(
                 "INSERT INTO faq_entries(entry_id,question_key,bundle_id,locale,question,"
@@ -409,7 +409,11 @@ def test_chat_service_uses_registry_language_and_rejects_disabled_before_generat
         )
     assert set(loaded) == {*tags, "en"}
     calls = chat.calls
-    for tag in (*[language.tag for language in LANGUAGES if language.tag not in tags], "unknown"):
+    for tag in (
+        *[language.tag for language in LANGUAGES if language.tag not in tags],
+        "es",
+        "unknown",
+    ):
         with pytest.raises(LocaleNotEnabledError):
             service.answer_for_review(message="Python API", locale=tag)
     assert chat.calls == calls
@@ -443,11 +447,16 @@ def test_no_active_bundle_follows_a_requested_registry_language_else_english():
         response = client.get("/api/public/profile")
         assert response.status_code == 503
         assert response.json()["error"]["message"] == translate("en", "index_unavailable")
-        response = client.get("/api/public/profile", params={"locale": "unknown"})
-        assert response.status_code == 400
-        assert response.json()["error"]["message"] == translate(
-            "en", "validation_error", field="locale", reason="invalid"
-        )
+        for unknown in ("es", "unknown"):
+            response = client.get("/api/public/profile", params={"locale": unknown})
+            assert response.status_code == 400
+            assert response.json()["error"]["message"] == translate(
+                "en", "validation_error", field="locale", reason="invalid"
+            )
+            response = client.post(
+                "/api/public/chat/stream", json={"message": "Python?", "locale": unknown}
+            )
+            assert response.status_code == 400
         for tag in language_tags():
             response = client.get("/api/public/profile", params={"locale": tag})
             assert response.status_code == 503

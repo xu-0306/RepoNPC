@@ -6,13 +6,20 @@ of AC-022/023/034. This is local implementation scope, not public-release eviden
 
 ## Delivery and source
 
+**2026-12-25 owner decision (AC-028).** The GitHub profile README shows
+only a centered, clickable NPC card. Visitors follow it to Pages for the
+introduction, projects and available questions. This replaces the earlier
+full-text layout. Existing profile files remain unchanged until their owner
+chooses to update them.
+
 **2026-11-10 owner-approved amendment (ADR-086 / AC-104):** Before Pages
 verification, Preview README content is available as an explicitly unpublished
 local preview. `GET /api/admin/sharing/readme-preview?locale=<enabled-tag>`
 returns private JSON `{local_preview:true,label,markdown,card_png_base64,bundle_id}`,
 no-store/nosniff, without an attachment or network/model request. The label is
 “本機預覽・尚未上線” in Traditional Chinese and the matching localized label
-in Simplified Chinese, English and Spanish. It uses the same deterministic
+in Simplified Chinese and English (Spanish `es` was removed by owner decision on
+2026-12-25). It uses the same deterministic
 applied public snapshot, checked card assets and `render_profile_readme` as final
 output, substituting relative `./` paths and adding the unpublished banner.
 Neither a configured unverified Pages URL nor a Funnel URL is returned. The
@@ -25,31 +32,12 @@ The draft finish page instead previews the confirmed draft card using the
 existing private config-preview generator; it does not imply application or publication.
 
 The final sharing primary action is **下載 README.md / Download README.md**.
-The file contains the applied, confirmed public name/headline/bio, optional public
-location/profile links, enabled project links/summary/role/tags/demo links, NPC
-card and **與我的 NPC 對話 / Chat with my NPC** entry. The visitor link opens the
-existing verified RepoNPC Pages site; GitHub README cannot execute chat.
-(ADR-122) With no gateway origin and no approved answer for the language, the
-entry says to see the work instead.
-No generated personal claim, unconfirmed suggestion or unapplied draft enters
-the file. Empty optional sections do not invent content.
-
-ADR-085 / Specification 0.5.5 (owner-approved 2026-11-09) clarifies project
-text: `summary` says what the project does; `role` says what the owner contributed.
-Step 4 turns bounded repository analysis into an editable project description,
-with editable technology tags from GitHub topics and primary language. Personal
-role and claims use only the owner's statement. The owner confirms the exact
-edited fields before draft creation, and applies the draft before export. The
-README renderer still uses only escaped confirmed public configuration, never
-raw analysis, an unconfirmed proposal or a new model request. Tags remain bounded
-by the existing 1–64-character configuration rule; the 500 KiB export limit stays.
-
-The description is for recruiters and HR readers with no programming background.
-It uses one or two short sentences to explain the project, its users and the
-problem it solves, only as supported. Widely known technology names stay unchanged
-for search, with everyday wording understandable without knowing those names.
-Taiwan Traditional Chinese and plain English convey the same facts. The owner
-edits and confirms the final wording; no automated jargon/name list approves it.
+The only visible content is the verified GIF linked to the verified Pages URL.
+Its single-line alternative text includes the escaped public display name and
+a localized action. With neither a gateway nor an approved answer, it invites
+visitors to see the work (ADR-122). The file includes no additional text link,
+profile paragraphs, project list, badges or third-party images. Confirmed
+descriptions, contributions, tags and links remain on the visitor site.
 
 The adjacent **預覽 README 內容 / Preview README content** action displays the
 exact complete UTF-8 file in a keyboard-accessible readonly textarea. It is a
@@ -67,7 +55,9 @@ overwritten. Default-branch checks continue to use actual metadata, never `main`
 
 ## Private download contract
 
-`GET /api/admin/sharing/readme?locale=zh-TW|en` (default `zh-TW`) retains the
+`GET /api/admin/sharing/readme?locale=<enabled-tag>` (an enabled language from
+the active site set within `zh-TW`, `zh-CN`, `en`; default is the site default;
+historically `zh-TW|en` before 0.5.0; Spanish `es` removed 2026-12-25) retains the
 existing private Host/Origin and owner-session checks. It returns a readonly
 `text/markdown; charset=utf-8` attachment named exactly `README.md`, with
 `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. It performs no
@@ -91,12 +81,11 @@ codes remain. No broken README attachment or false download success is produced.
 The UI explains how to return to section 3, upload the current Pages site and
 verify again, with the existing manual card/copy path still available.
 
-Public text is HTML/Markdown-escaped, link labels are single-line text and URL
+The display name is HTML/Markdown-escaped, the layout markup is fixed and URL
 destinations are percent-encoded. Rendering uses the existing validated public
 profile schema and fixed application-owned card/visitor paths. The final escaped
 UTF-8 document is limited to GitHub's 500 KiB profile display boundary; overflow
-uses `SHARING_EXPORT_TOO_LARGE`, with guidance to shorten public content,
-apply it and export/upload/verify again. No truncation loses the NPC entry.
+uses `SHARING_EXPORT_TOO_LARGE`, without truncating the linked card.
 
 GitHub documents the [same-name public repository and root README requirements](https://docs.github.com/en/account-and-profile/how-tos/profile-customization/managing-your-profile-readme)
 and [500 KiB rendering limit](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-readmes).

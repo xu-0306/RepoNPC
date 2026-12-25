@@ -7,6 +7,8 @@ import ssl
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPResponse
+from io import BytesIO
 
 import pytest
 
@@ -63,6 +65,9 @@ class FixtureResponse:
 
     def getheader(self, key: str, default: str | None = None) -> str | None:
         return self.headers.get(key, default)
+
+    def isclosed(self) -> bool:
+        return self.offset == len(self.body)
 
     def read1(self, count: int) -> bytes:
         self.reads += 1
@@ -159,6 +164,39 @@ def test_original_tls_name_pinned_address_and_credential_free_request(
         )
     ]
     assert sock.closed
+
+
+@pytest.mark.parametrize("size", [0, 3, 70_000])
+def test_finished_http_response_does_not_touch_released_socket(
+    monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    sock, *_ = _wire(monkeypatch)
+    body = b"x" * size
+    stream = BytesIO(
+        f"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {len(body)}\r\n\r\n".encode()
+        + body
+    )
+    monkeypatch.setattr(sock, "makefile", lambda _mode: stream, raising=False)
+    response = HTTPResponse(sock)
+    response.begin()
+    monkeypatch.setattr(transport._PagesConnection, "getresponse", lambda _self: response)
+
+    def settimeout(_timeout: float) -> None:
+        if stream.closed:
+            raise OSError("socket released after the last byte")
+
+    monkeypatch.setattr(sock, "settimeout", settimeout)
+    assert _fetch(limit=max(1, len(body))).body == body
+    assert stream.closed
+
+
+def test_incomplete_body_fails_even_when_response_closes(monkeypatch: pytest.MonkeyPatch) -> None:
+    reply = FixtureResponse(b"abc")
+    reply.headers["Content-Length"] = "4"
+    _wire(monkeypatch, response=reply)
+    with pytest.raises(SiteExportError) as exc:
+        _fetch()
+    assert exc.value.code == "SHARING_VERIFICATION_FAILED"
 
 
 def test_redirect_is_not_followed_or_read(monkeypatch: pytest.MonkeyPatch) -> None:

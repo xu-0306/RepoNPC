@@ -42,11 +42,11 @@ describe("visitor catalogs", () => {
     expect(messages["zh-CN"].starsMetadata).toBe("Stars");
   });
 
-  it("serves the generated Simplified Chinese chrome and the English Spanish chrome", () => {
+  it("serves the generated Simplified Chinese chrome and omits removed es", () => {
+    expect(LANGUAGES.map(({ tag }) => tag)).toEqual(["zh-TW", "zh-CN", "en"]);
     expect(messageLocale("zh-CN")).toBe("zh-CN");
     expect(messages["zh-CN"].profileLoading).toBe("正在加载作品集…");
-    expect(messages.es).toBe(messages[chromeLocale("es")]);
-    expect(messageLocale("es")).toBe("en");
+    expect("es" in messages).toBe(false);
   });
 
   it.each([
@@ -62,11 +62,6 @@ describe("visitor catalogs", () => {
     ],
     [
       "en",
-      "For example: What can these projects help me do?",
-      "RepoNPC answers using the project information here.",
-    ],
-    [
-      "es",
       "For example: What can these projects help me do?",
       "RepoNPC answers using the project information here.",
     ],

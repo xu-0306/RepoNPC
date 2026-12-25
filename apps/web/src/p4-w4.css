@@ -3,7 +3,7 @@
   background: var(--px-bg);
   color: var(--px-ink);
   font-family: var(--px-font-body);
-  font-size: 15px;
+  font-size: var(--px-text-body);
   line-height: 1.6;
   padding: 24px;
 }
@@ -31,14 +31,14 @@
 }
 .admin-auth-card .admin-auth__eyebrow {
   color: var(--px-muted);
-  font-size: 14px;
+  font-size: var(--px-text-control);
   font-weight: 400;
   letter-spacing: 0;
   margin: 0 0 8px;
 }
 .admin-auth-card .admin-auth__title {
   display: grid;
-  font-size: 24px;
+  font-size: max(24px, 1.5rem);
   gap: 8px;
   letter-spacing: 0;
   line-height: 1.5;
@@ -46,7 +46,7 @@
 .admin-auth-card .admin-auth__product {
   color: var(--px-accent);
   font-family: var(--px-font-display);
-  font-size: 22px;
+  font-size: max(22px, 1.375rem);
   font-weight: 400;
 }
 .admin-auth__scene.px-scene {
@@ -63,7 +63,7 @@
   margin-top: 16px;
 }
 .admin-auth-card .admin-auth__intro {
-  font-size: 15px;
+  font-size: var(--px-text-body);
   line-height: 1.6;
 }
 .admin-auth-card .admin-auth__form {
@@ -75,14 +75,26 @@
   gap: 4px;
 }
 .admin-auth-card .admin-auth__field label {
-  font-size: 14px;
+  font-size: var(--px-text-control);
 }
 .admin-auth-card .admin-auth__field .px-field {
   background: var(--px-surface);
   border: 2px solid var(--px-line);
   border-radius: 0;
   color: var(--px-ink);
+  font-size: var(--px-text-field);
+  font-weight: 400;
+  line-height: 1.5;
   min-height: 44px;
+  padding: var(--px-field-pad-y) var(--px-field-pad-x);
+}
+.admin-auth-card .admin-auth__field .px-field:disabled {
+  background: var(--px-surface-alt);
+  border-style: dashed;
+  box-shadow: none;
+  color: var(--px-muted);
+  cursor: not-allowed;
+  opacity: 1;
 }
 .admin-auth-card .admin-auth__form .px-button,
 .admin-auth-card .admin-auth__secondary-action {
@@ -110,20 +122,20 @@
 .admin-auth-card .admin-auth__privacy-note {
   border-color: var(--px-muted);
   color: var(--px-muted);
-  font-size: 13px;
+  font-size: var(--px-text-meta);
   margin-top: 16px;
   padding-top: 12px;
 }
 .admin-auth-card .admin-auth__field-help {
   color: var(--px-muted);
-  font-size: 13px;
+  font-size: var(--px-text-meta);
 }
 .admin-auth-card :is(.admin-auth__status, .admin-auth__alert) {
   background: var(--px-surface-alt);
   border: 2px solid var(--px-line);
   border-radius: 0;
   color: var(--px-ink);
-  font-size: 15px;
+  font-size: var(--px-text-body);
   margin-top: 16px;
   padding: 12px;
 }
@@ -138,7 +150,7 @@
   margin-block: 4px 24px;
 }
 .admin-workspace__content > [class*="admin-workspace__yaml"] :is(h1, h2) {
-  font-size: clamp(22px, 2vw, 28px);
+  font-size: clamp(22px, 1.25rem + 0.5vw, 2rem);
   line-height: 1.4;
   margin: 0 0 16px;
 }
@@ -158,21 +170,29 @@
   background: var(--px-surface-alt);
   height: 240px;
 }
-.admin-workspace__yaml .px-button:hover:not(:disabled),
-.admin-workspace__yaml-snippet .px-button:hover:not(:disabled),
+.admin-workspace__yaml
+  .px-button:hover:not(:disabled):not([aria-disabled="true"]),
+.admin-workspace__yaml-snippet
+  .px-button:hover:not(:disabled):not([aria-disabled="true"]),
 .admin-maintenance .px-button {
   border-color: var(--px-line);
 }
-.admin-workspace__yaml .px-button--primary:hover:not(:disabled),
-.admin-maintenance .px-button--primary:hover:not(:disabled) {
+.admin-workspace__yaml
+  .px-button--primary:hover:not(:disabled):not([aria-disabled="true"]),
+.admin-maintenance
+  .px-button--primary:hover:not(:disabled):not([aria-disabled="true"]) {
   color: var(--px-accent-ink);
 }
-.admin-workspace__yaml .px-button--secondary:hover:not(:disabled),
-.admin-workspace__yaml-snippet .px-button--secondary:hover:not(:disabled),
-.admin-maintenance .px-button--secondary:hover:not(:disabled) {
+.admin-workspace__yaml
+  .px-button--secondary:hover:not(:disabled):not([aria-disabled="true"]),
+.admin-workspace__yaml-snippet
+  .px-button--secondary:hover:not(:disabled):not([aria-disabled="true"]),
+.admin-maintenance
+  .px-button--secondary:hover:not(:disabled):not([aria-disabled="true"]) {
   color: var(--px-ink);
 }
-.admin-maintenance .px-button--danger:hover:not(:disabled) {
+.admin-maintenance
+  .px-button--danger:hover:not(:disabled):not([aria-disabled="true"]) {
   color: var(--px-danger-ink);
 }
 .admin-workspace__yaml .admin-workspace__actions {
@@ -228,7 +248,7 @@
   font-size: max(15px, 1rem);
 }
 .admin-maintenance h1 {
-  font-size: clamp(24px, 2.4vw, 34px);
+  font-size: clamp(24px, 1.35rem + 0.6vw, 2.25rem);
   margin: 0 0 12px;
 }
 .admin-maintenance h2 {
@@ -264,7 +284,10 @@
   align-items: start;
   display: grid;
   gap: 10px 16px;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
+}
+.admin-maintenance__status {
+  align-items: center;
 }
 .admin-maintenance__status dt,
 .admin-maintenance__data dt {
@@ -272,6 +295,10 @@
   min-height: 44px;
   display: flex;
   align-items: center;
+}
+.admin-maintenance__status dt {
+  min-height: 0;
+  padding-block: 4px;
 }
 .admin-maintenance__status dd,
 .admin-maintenance__data dd {
@@ -283,9 +310,16 @@
   min-height: 44px;
   overflow-wrap: anywhere;
 }
+.admin-maintenance__status dd.px-badge {
+  min-height: 0;
+  padding: 2px 8px;
+}
 .admin-maintenance__data dd {
+  align-items: flex-start;
   color: var(--px-ink);
+  flex-direction: column;
   font-size: max(14px, 0.875rem);
+  justify-content: center;
 }
 .admin-maintenance__section {
   border-top: 2px solid var(--px-line);
@@ -382,7 +416,7 @@
 }
 .admin-confirm-dialog .admin-confirm-dialog__description {
   color: var(--px-muted);
-  font-size: 15px;
+  font-size: var(--px-text-body);
   white-space: pre-line;
 }
 .admin-confirm-dialog .admin-confirm-dialog__actions {
@@ -392,7 +426,8 @@
   border-width: 2px;
   font-weight: 400;
 }
-.admin-confirm-dialog .px-button--danger {
+.admin-confirm-dialog
+  .px-button--danger:not(:disabled):not([aria-disabled="true"]) {
   border-width: 4px;
 }
 .admin-auth-card :focus-visible,
@@ -409,7 +444,7 @@
   box-shadow: 4px 4px 0 var(--px-shadow);
   color: var(--px-success);
   font-family: var(--px-font-body);
-  font-size: 15px;
+  font-size: var(--px-text-body);
 }
 .admin-workspace__notice.admin-workspace__notice {
   background: var(--px-warning-soft);
@@ -434,7 +469,7 @@
   border: 2px solid var(--px-line);
   border-radius: 0;
   color: var(--px-accent);
-  font-size: 14px;
+  font-size: var(--px-text-control);
 }
 .admin-status-card .admin-status-card__label {
   color: var(--px-ink);
@@ -445,11 +480,14 @@
   font-size: max(13px, 0.8125rem);
 }
 .admin-status-card .admin-status-card__badge {
-  background: var(--px-surface-alt);
-  border: 2px solid var(--px-line);
+  background: var(--px-surface);
+  border: 1px solid var(--px-line);
   border-radius: 0;
+  box-shadow: none;
   color: var(--px-ink);
-  font-size: max(14px, 0.875rem);
+  font-size: var(--px-text-meta);
+  font-weight: 600;
+  padding: 2px 8px;
   word-break: keep-all;
 }
 .admin-maintenance__bundle-id {
@@ -485,7 +523,7 @@
     padding: 20px;
   }
   .admin-auth-card .admin-auth__title {
-    font-size: 22px;
+    font-size: max(22px, 1.375rem);
   }
   .admin-workspace__yaml .px-button {
     flex: 1 1 100%;

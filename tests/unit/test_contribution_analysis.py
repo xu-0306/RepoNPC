@@ -295,7 +295,7 @@ def test_description_response_cannot_add_personal_fields(tmp_path):
 
 
 @pytest.mark.parametrize("locale", ["zh-TW", "en"])
-def test_confirmed_description_and_tags_reach_readme_golden(tmp_path, locale):
+def test_confirmed_projects_stay_on_pages_and_readme_only_links_card(tmp_path, locale):
     service, _database, _resolver, _chat = _service(tmp_path, chat=DescriptionChat())
     result = _suggest(service, analysis=_analysis())
     localized = {"zh-TW": "公開作品", "en": "Public projects"}
@@ -334,13 +334,15 @@ def test_confirmed_description_and_tags_reach_readme_golden(tmp_path, locale):
     rendered = render_profile_readme(
         public.locales[locale], pages_url="https://owner.github.io/", locale=locale
     ).decode()
-    paragraph = rendered.split("### ", 1)[1].split("\n\n## ", 1)[0]
-    summary = "協助家庭分享食譜。" if locale == "zh-TW" else "Helps families share recipes\\."
-    role = "共同維護者" if locale == "zh-TW" else "Co\\-maintainer"
-    assert (
-        paragraph == "[octocat/demo](<https://github.com/octocat/demo>)\n\n"
-        f"{summary}\n\n{role}\n\n技術: Python · 用途: 分享食譜"
+    project = public.locales[locale].repositories[0]
+    assert project.slug == "octocat/demo"
+    assert project.summary == (
+        "協助家庭分享食譜。" if locale == "zh-TW" else "Helps families share recipes."
     )
+    assert project.role == ("共同維護者" if locale == "zh-TW" else "Co-maintainer")
+    assert project.tags == ["技術: Python", "用途: 分享食譜"]
+    assert project.slug not in rendered and "Python" not in rendered
+    assert f"card-light-{locale}.gif" in rendered and rendered.count("![") == 1
     assert "Maintained public modules" not in rendered
     assert "SERVER DESCRIPTION" not in rendered
 

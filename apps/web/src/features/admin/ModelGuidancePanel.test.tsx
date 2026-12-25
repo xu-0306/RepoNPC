@@ -256,7 +256,9 @@ describe("ModelGuidancePanel", () => {
           : "無法取得可用記憶體",
       );
       expect(markup).not.toContain("FUTURE_REASON");
-      expect(markup).toMatch(/<button type="button" disabled="" aria-label=/);
+      expect(markup).toMatch(
+        /<button class="px-button px-button--secondary" type="button" disabled="" aria-label=/,
+      );
     },
   );
 
@@ -290,7 +292,7 @@ describe("ModelGuidancePanel", () => {
       "device_probe_failed secret-token https://private-host.invalid/ C:\\owner\\model";
     const markup = render({ pending: true, error: secret });
     expect(markup).toMatch(
-      /<button type="button" disabled="" aria-describedby="[^"]+">Check this host/,
+      /<button class="px-button px-button--secondary" type="button" disabled="" aria-describedby="[^"]+">Check this host/,
     );
     expect(markup).toContain('role="status"');
     expect(markup).toContain('role="alert"');

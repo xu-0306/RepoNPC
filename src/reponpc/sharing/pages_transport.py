@@ -90,7 +90,7 @@ def fetch_pages_resource(
     deadline: float,
     max_response_bytes: int,
 ) -> ProviderHttpResponse:
-    """Fetch one exact Pages resource; callers share a deadline across both reads."""
+    """Fetch one exact Pages resource; callers share a deadline across all reads."""
 
     if not isinstance(url, str) or any(
         character.isspace() or ord(character) < 32 for character in url
@@ -164,7 +164,8 @@ def fetch_pages_resource(
         if response.getheader("Content-Encoding", "identity").casefold() != "identity":
             raise SiteExportError("SHARING_VERIFICATION_FAILED")
         payload = bytearray()
-        while True:
+        # read1() can release the socket as soon as Content-Length is satisfied.
+        while not response.isclosed():
             network_socket.settimeout(_remaining(deadline))
             chunk = response.read1(min(64 * 1024, max_response_bytes - len(payload) + 1))
             if not chunk:

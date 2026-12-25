@@ -214,7 +214,12 @@ export function ChatProfilePanel({
         {managementActions ? copy.heading : copy.guidedHeading}
       </Heading>
       <p>{managementActions ? copy.description : copy.guidedDescription}</p>
-      <button disabled={pending} onClick={onRefresh} type="button">
+      <button
+        className="px-button px-button--secondary"
+        disabled={pending}
+        onClick={onRefresh}
+        type="button"
+      >
         {copy.refresh}
       </button>
       {pending && <p role="status">{copy.pending}</p>}
@@ -278,53 +283,58 @@ export function ChatProfilePanel({
                   )}
                 </p>
               )}
-              {!profile.active && (
-                <button
-                  disabled={pending}
-                  aria-label={`${copy.edit} ${profile.model_id} · ${connectionLabel(connections, profile.connection_id, locale)}`}
-                  onClick={() => edit(profile)}
-                  type="button"
-                >
-                  {copy.edit}
-                </button>
-              )}
-              <button
-                disabled={pending}
-                aria-label={`${copy.probe} ${profile.model_id} · ${connectionLabel(connections, profile.connection_id, locale)}`}
-                onClick={() => onProbe(profile.profile_id)}
-                type="button"
-              >
-                {pending && pendingProfileId === profile.profile_id
-                  ? copyFor(locale, "正在測試…", "Testing…")
-                  : copy.probe}
-              </button>
-              {managementActions && !profile.active && (
-                <>
+              <div className="model-card__actions">
+                {!profile.active && (
                   <button
-                    disabled={pending || profile.status !== "ready"}
-                    onClick={() => onActivate(profile.profile_id)}
+                    className="px-button px-button--secondary"
+                    disabled={pending}
+                    aria-label={`${copy.edit} ${profile.model_id} · ${connectionLabel(connections, profile.connection_id, locale)}`}
+                    onClick={() => edit(profile)}
                     type="button"
                   >
-                    {copy.activate}
+                    {copy.edit}
                   </button>
-                </>
-              )}
-              <DeleteSettingButton
-                locale={locale}
-                name={profile.model_id}
-                kind="model"
-                pending={pending}
-                blockedReason={
-                  profile.active
-                    ? copyFor(
-                        locale,
-                        "公開網站正在使用此模型，請先到進階設定切換模型後再刪除。",
-                        "The public site uses this model. Switch to another model in advanced settings before deleting it.",
-                      )
-                    : undefined
-                }
-                onDelete={() => onDelete(profile.profile_id)}
-              />
+                )}
+                <button
+                  className="px-button px-button--secondary"
+                  disabled={pending}
+                  aria-label={`${copy.probe} ${profile.model_id} · ${connectionLabel(connections, profile.connection_id, locale)}`}
+                  onClick={() => onProbe(profile.profile_id)}
+                  type="button"
+                >
+                  {pending && pendingProfileId === profile.profile_id
+                    ? copyFor(locale, "正在測試…", "Testing…")
+                    : copy.probe}
+                </button>
+                {managementActions && !profile.active && (
+                  <>
+                    <button
+                      className="px-button px-button--primary"
+                      disabled={pending || profile.status !== "ready"}
+                      onClick={() => onActivate(profile.profile_id)}
+                      type="button"
+                    >
+                      {copy.activate}
+                    </button>
+                  </>
+                )}
+                <DeleteSettingButton
+                  locale={locale}
+                  name={profile.model_id}
+                  kind="model"
+                  pending={pending}
+                  blockedReason={
+                    profile.active
+                      ? copyFor(
+                          locale,
+                          "公開網站正在使用此模型，請先到進階設定切換模型後再刪除。",
+                          "The public site uses this model. Switch to another model in advanced settings before deleting it.",
+                        )
+                      : undefined
+                  }
+                  onDelete={() => onDelete(profile.profile_id)}
+                />
+              </div>
               <details className="model-card__technical">
                 <summary>{copy.technical}</summary>
                 <dl>
@@ -365,6 +375,7 @@ export function ChatProfilePanel({
             {catalogChoice && (
               <>
                 <button
+                  className="px-button px-button--secondary"
                   type="button"
                   data-catalog-fill
                   disabled={pending || editingId !== null}
@@ -428,7 +439,11 @@ export function ChatProfilePanel({
                 value={modelId}
               />
             </label>
-            <button disabled={pending} type="submit">
+            <button
+              className="px-button px-button--primary"
+              disabled={pending}
+              type="submit"
+            >
               {editingId ? copy.update : copy.create}
             </button>
             <p>

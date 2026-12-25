@@ -41,7 +41,7 @@ from tests.integration.test_index_build import DeterministicEmbeddingProvider, _
 from tests.security.test_a5_sharing_review import _visitor_build
 
 TAGS = language_tags()
-SITE_SETS = [ANALYSIS_LOCALES, ("en",), ("es",), ("zh-CN", "en"), TAGS, TAGS[1:] + TAGS[:1]]
+SITE_SETS = [ANALYSIS_LOCALES, ("en",), ("zh-CN",), ("zh-CN", "en"), TAGS, TAGS[1:] + TAGS[:1]]
 ANCHOR = Path(__file__).parents[1] / "fixtures" / "bundles" / "v1-zh-TW-en"
 
 
@@ -194,6 +194,52 @@ def _rewrite_bundle(source: Path, target: Path, mutation: str) -> None:
                 files[f"public/card-{theme}-{extra}.{extension}"] = files[
                     f"public/card-{theme}-{tags[0]}.{extension}"
                 ]
+    elif mutation == "retired_locale":
+        document["locales"]["es"] = document["locales"][tags[0]]
+        for theme in ("light", "dark"):
+            for extension in ("svg", "gif", "png"):
+                files[f"public/card-{theme}-es.{extension}"] = files[
+                    f"public/card-{theme}-{tags[0]}.{extension}"
+                ]
+        database_path = target.parent / "tampered.sqlite"
+        database_path.write_bytes(files["index.sqlite"])
+        with sqlite3.connect(database_path) as connection:
+            raw_locales = connection.execute(
+                "SELECT value FROM bundle_meta WHERE key = 'locales'"
+            ).fetchone()[0]
+            locales_meta = json.loads(raw_locales)
+            locales_meta["supported"].append("es")
+            connection.execute(
+                "UPDATE bundle_meta SET value = ? WHERE key = 'locales'",
+                (json.dumps(locales_meta),),
+            )
+            connection.execute(
+                "INSERT INTO repository_summaries(repository_id, locale, summary) "
+                "SELECT repository_id, 'es', summary FROM repository_summaries WHERE locale = ?",
+                (tags[0],),
+            )
+        files["index.sqlite"] = database_path.read_bytes()
+    elif mutation == "retired_index_locale":
+        database_path = target.parent / "tampered.sqlite"
+        database_path.write_bytes(files["index.sqlite"])
+        with sqlite3.connect(database_path) as connection:
+            raw_locales = connection.execute(
+                "SELECT value FROM bundle_meta WHERE key = 'locales'"
+            ).fetchone()[0]
+            locales_meta = json.loads(raw_locales)
+            locales_meta["supported"].append("es")
+            connection.execute(
+                "UPDATE bundle_meta SET value = ? WHERE key = 'locales'",
+                (json.dumps(locales_meta),),
+            )
+            connection.execute(
+                "INSERT INTO repository_summaries(repository_id, locale, summary) "
+                "SELECT repository_id, 'es', summary FROM repository_summaries WHERE locale = ?",
+                (tags[0],),
+            )
+        files["index.sqlite"] = database_path.read_bytes()
+    elif mutation == "retired_card":
+        files["public/card-light-es.svg"] = files[f"public/card-light-{tags[0]}.svg"]
     elif mutation == "v1_third_locale":
         document["schema_version"] = 1
     elif mutation == "missing_card":
@@ -237,6 +283,9 @@ def _rewrite_bundle(source: Path, target: Path, mutation: str) -> None:
     [
         "missing_locale",
         "extra_locale",
+        "retired_locale",
+        "retired_index_locale",
+        "retired_card",
         "missing_card",
         "extra_card",
         "v1_third_locale",
@@ -264,6 +313,9 @@ def test_every_invalid_candidate_retains_last_known_good(tmp_path: Path, mutatio
         == {
             "missing_locale": "bundle_profile_invalid",
             "extra_locale": "bundle_profile_invalid",
+            "retired_locale": "bundle_layout_invalid",
+            "retired_index_locale": "bundle_index_invalid",
+            "retired_card": "bundle_layout_invalid",
             "missing_card": "bundle_layout_invalid",
             "extra_card": "bundle_layout_invalid",
             "v1_third_locale": "bundle_layout_invalid",
@@ -320,7 +372,7 @@ class _Faq:
         }
 
 
-@pytest.mark.parametrize("tag", TAGS)
+@pytest.mark.parametrize("tag", [*TAGS, "es"])
 def test_readme_rejects_every_disabled_registry_language(tmp_path: Path, tag: str) -> None:
     enabled = next(other for other in TAGS if other != tag)
     bundle = _build(tmp_path / "build", (enabled,))
@@ -334,6 +386,8 @@ def test_readme_rejects_every_disabled_registry_language(tmp_path: Path, tag: st
     )
     with pytest.raises(LocaleNotEnabledError):
         service.readme(web_dist=tmp_path / "unused", locale=tag)
+    with pytest.raises(LocaleNotEnabledError):
+        service.preview_readme(web_dist=tmp_path / "unused", locale=tag)
 
 
 @pytest.mark.parametrize("tags", [(tag,) for tag in TAGS] + [TAGS, TAGS[1:] + TAGS[:1]])

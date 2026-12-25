@@ -232,19 +232,27 @@ def test_generator_converts_updated_sources_without_changing_other_languages(
     assert "# Keep this unrelated comment.\n" in path.read_text(encoding="utf-8")
 
 
-def test_spanish_data_keeps_its_draft_review_notice() -> None:
-    for filename in ("person_reference.es.yml", "inflation_terms.yml", "visitor_messages.yml"):
-        comments = (POLICY_DIR / filename).read_text(encoding="utf-8").splitlines()[:2]
-        assert any(line.startswith("# DRAFT:") and "Spanish speaker" in line for line in comments)
+def test_retired_spanish_policy_is_removed_and_rejected() -> None:
+    assert not (POLICY_DIR / "person_reference.es.yml").exists()
+    with pytest.raises(policy_data.PolicyDataError):
+        policy_data.person_policy("es")
+    for filename, root_key in (
+        ("inflation_terms.yml", "groups"),
+        ("visitor_messages.yml", "messages"),
+    ):
+        text = (POLICY_DIR / filename).read_text(encoding="utf-8")
+        assert "# DRAFT:" not in text
+        for locales in read_yaml(POLICY_DIR / filename)[root_key].values():
+            assert "es" not in locales
 
 
 @pytest.mark.parametrize(
     ("tag", "personal", "neutral"),
     [
+        ("zh-TW", "我維護這個專案", "這個專案使用 Python"),
         ("zh-CN", "我维护这个项目", "这个项目使用 Python"),
-        ("es", "yo mantengo este proyecto", "El proyecto usa Python"),
         ("zh-CN", "作者是工程师", "项目提供网络工具"),
-        ("es", "La autora es ingeniera", "Este proyecto ofrece herramientas"),
+        ("en", "I maintain this project", "This project uses Python"),
     ],
 )
 def test_person_reference_smoke(tag: str, personal: str, neutral: str) -> None:

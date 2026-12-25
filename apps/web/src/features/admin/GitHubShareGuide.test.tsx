@@ -94,13 +94,16 @@ describe("Verified Pages README route", () => {
     },
   );
   it.each(["zh-TW", "en"] as const)(
-    "offers the complete README first with placement and preservation guidance in %s",
+    "offers the card-only README first with placement and preservation guidance in %s",
     (locale) => {
       const input = props(locale, "https://fixture.github.io/project/");
       const markup = renderToStaticMarkup(<GitHubShareGuide {...input} />);
       const label =
         locale === "zh-TW" ? "下載 README.md" : "Download README.md";
       expect(markup).toMatch(new RegExp(`<button[^>]*>${label}<\\/button>`));
+      expect(markup).toContain(
+        locale === "zh-TW" ? "只顯示名片" : "card-only README.md",
+      );
       expect(markup.indexOf(label)).toBeLessThan(
         markup.indexOf('data-stage="profile"'),
       );
@@ -332,7 +335,7 @@ describe("Stage B card snippet and direct README choices", () => {
   it.each([
     ["zh-TW", "en", "card-light-en.gif", "See my work", "複製名片"],
     ["en", "zh-TW", "card-light-zh-TW.gif", "看我的作品", "Copy card"],
-    ["zh-TW", "es", "card-light-es.gif", "Mira mi trabajo", "複製名片"],
+    ["zh-TW", "zh-CN", "card-light-zh-CN.gif", "看我的作品", "複製名片"],
     ["en", "zh-CN", "card-light-zh-CN.gif", "看我的作品", "Copy card"],
   ] as const)(
     "builds the card snippet in contentLocale %s/%s and exposes both choices without a disclosure",
@@ -358,6 +361,12 @@ describe("Stage B card snippet and direct README choices", () => {
         `[![${altText}](&lt;${url}${imageFile}&gt;)](&lt;${url}&gt;)`,
       );
       expect(beforeAlternative).toContain(copyLabel);
+      expect(beforeAlternative).toContain(
+        'id="github-share-verified-destination"',
+      );
+      expect(beforeAlternative).toContain(
+        'aria-describedby="github-share-verified-destination"',
+      );
       expect(beforeAlternative).toContain(
         locale === "zh-TW"
           ? "已經有個人頁 README"
@@ -403,6 +412,171 @@ describe("Stage B card snippet and direct README choices", () => {
       );
       expect(markup).not.toContain("card-light-");
       expect(markup).not.toContain('data-readme-choice="existing"');
+    },
+  );
+
+  it.each(["zh-TW", "en"] as const)(
+    "shows the actual verified URL and protects copy/download when section 2 has an unsaved Pages URL edit in %s",
+    (locale) => {
+      const zh = locale === "zh-TW";
+      const verifiedUrl = "https://fixture.github.io/project/";
+      const input = {
+        ...props(locale, verifiedUrl),
+        pagesConfigured: true,
+        pendingPagesUrl: "https://fixture.github.io/second/",
+      };
+      const markup = renderToStaticMarkup(<GitHubShareGuide {...input} />);
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <GitHubShareGuide
+            {...input}
+            locale={chromeLocale}
+            contentLocale="en"
+          />,
+        ),
+      );
+      expect(markup).toContain(
+        'data-testid="github-share-verified-destination"',
+      );
+      expect(markup).toContain(`<code>${verifiedUrl}</code>`);
+      expect(markup).toContain('id="github-share-unsaved-pages-warning"');
+      expect(markup).toContain(
+        zh
+          ? "第 2 段的 Pages 網址已修改但尚未儲存"
+          : "The Pages URL in section 2 has unsaved edits",
+      );
+      expect(markup).toContain('href="#pages-share-panel-heading"');
+      const status =
+        /id="github-share-readme-download-status" role="status">([^<]*)</.exec(
+          markup,
+        )?.[1] ?? "";
+      expect(status).not.toBe(zh ? "已核對" : "Verified");
+      expect(status).toContain(zh ? "新網址尚未儲存" : "not saved yet");
+
+      const nodes = (
+        node: ReactNode,
+      ): ReactElement<Record<string, unknown>>[] =>
+        Children.toArray(node).flatMap((child) =>
+          isValidElement<Record<string, unknown>>(child)
+            ? [child, ...nodes(child.props.children as ReactNode)]
+            : [],
+        );
+      const tree = nodes(GitHubShareGuide(input));
+      const copyBtn = tree.find(
+        (node) =>
+          node.type === "button" &&
+          node.props.children === (zh ? "複製名片" : "Copy card"),
+      )!;
+      const downloadBtn = tree.find(
+        (node) =>
+          node.type === "button" &&
+          node.props.children ===
+            (zh ? "下載 README.md" : "Download README.md"),
+      )!;
+      expect(copyBtn.props.disabled).toBe(true);
+      expect(downloadBtn.props.disabled).toBe(true);
+      (copyBtn.props.onClick as () => void)();
+      (downloadBtn.props.onClick as () => void)();
+      expect(input.onCopy).not.toHaveBeenCalled();
+      expect(input.onDownloadReadme).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["zh-TW", "en"] as const)(
+    "explicitly names the verified URL shown in README preview and warns when section 2 is edited or cleared in %s",
+    (locale) => {
+      const zh = locale === "zh-TW";
+      const verifiedUrl = "https://fixture.github.io/site-a/";
+      const editedUrl = "https://fixture.github.io/site-b/";
+      const samplePreview = `[![card](${verifiedUrl}card.gif)](${verifiedUrl})`;
+
+      // Clean verified state: preview names verifiedUrl with role="status".
+      const cleanMarkup = renderToStaticMarkup(
+        <GitHubShareGuide
+          {...props(locale, verifiedUrl)}
+          pagesConfigured
+          readmePreview={samplePreview}
+        />,
+      );
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <GitHubShareGuide
+            {...props(locale, verifiedUrl)}
+            locale={chromeLocale}
+            contentLocale="en"
+            pagesConfigured
+            readmePreview={samplePreview}
+          />,
+        ),
+      );
+      expect(cleanMarkup).toContain(
+        'data-testid="github-share-readme-preview-url" id="github-share-readme-preview-url" role="status"',
+      );
+      expect(cleanMarkup).toContain(`<code>${verifiedUrl}</code>`);
+      expect(cleanMarkup).toContain(
+        'aria-describedby="github-share-readme-preview-url github-share-readme-preview-help"',
+      );
+
+      // Edited to B: preview warning uses role="alert" and names both A and B.
+      const editedMarkup = renderToStaticMarkup(
+        <GitHubShareGuide
+          {...props(locale, verifiedUrl)}
+          pagesConfigured
+          pendingPagesUrl={editedUrl}
+          readmePreview={samplePreview}
+        />,
+      );
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <GitHubShareGuide
+            {...props(locale, verifiedUrl)}
+            locale={chromeLocale}
+            contentLocale="en"
+            pagesConfigured
+            pendingPagesUrl={editedUrl}
+            readmePreview={samplePreview}
+          />,
+        ),
+      );
+      expect(editedMarkup).toContain(
+        'data-testid="github-share-readme-preview-url" id="github-share-readme-preview-url" role="alert"',
+      );
+      expect(editedMarkup).toContain(`<code>${verifiedUrl}</code>`);
+      expect(editedMarkup).toContain(`<code>${editedUrl}</code>`);
+      expect(editedMarkup).toContain(
+        zh
+          ? "此預覽仍對應先前的已核對網址"
+          : "still uses the previously verified URL",
+      );
+
+      // Cleared to empty: preview warning explicitly says section 2 was cleared without saving.
+      const clearedMarkup = renderToStaticMarkup(
+        <GitHubShareGuide
+          {...props(locale, verifiedUrl)}
+          pagesConfigured
+          pendingPagesUrl=""
+          readmePreview={samplePreview}
+        />,
+      );
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <GitHubShareGuide
+            {...props(locale, verifiedUrl)}
+            locale={chromeLocale}
+            contentLocale="en"
+            pagesConfigured
+            pendingPagesUrl=""
+            readmePreview={samplePreview}
+          />,
+        ),
+      );
+      expect(clearedMarkup).toContain(
+        'data-testid="github-share-readme-preview-url" id="github-share-readme-preview-url" role="alert"',
+      );
+      expect(clearedMarkup).toContain(`<code>${verifiedUrl}</code>`);
+      expect(clearedMarkup).toContain(
+        zh ? "網址已清空但尚未儲存" : "cleared without saving",
+      );
     },
   );
 });

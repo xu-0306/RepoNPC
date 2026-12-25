@@ -20,6 +20,11 @@ export type GitHubShareGuideProps = {
   contentLocale?: LanguageTag;
   account: string;
   verifiedPagesUrl: string | null;
+  /**
+   * Non-null when the Pages URL field in section 2 has unsaved edits.
+   * Empty string means the field was cleared without saving.
+   */
+  pendingPagesUrl?: string | null;
   profileStatus:
     | "unchecked"
     | "ready"
@@ -134,13 +139,13 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
   "zh-TW": {
     title: sectionTitle("profile", "GitHub 個人頁"),
     subtitle:
-      "核對 Pages 網站後，可複製名片貼進既有 README，或下載完整 README.md 上傳到同名公開專案。卡片圖片來自已核對的 Pages 網站。點擊名片即可開啟你的作品集網站。",
+      "核對 Pages 網站後，可複製名片貼進既有 README，或下載只顯示名片的 README.md。點擊名片即可開啟作品集網站。",
     downloadReadme: "下載 README.md",
     previewReadme: "預覽 README 內容",
     readmePreviewHelp:
-      "這裡顯示 README.md 的文字。用鍵盤捲動可查看介紹、專案和連結。下載時會再次核對內容。",
+      "這裡顯示名片的 Markdown 原始碼。下載時會再次核對名片和連結。",
     readmeContents:
-      "檔案包含公開介紹、專案連結和 NPC 名片。點擊名片可開啟作品集網站。內容來自已套用並核對的 Pages 網站。尚未套用的草稿不會加入。",
+      "下載的 README.md 只顯示一張可點擊的 NPC 名片。訪客點擊後，可到 Pages 網站查看介紹和專案。",
     readmePlacement:
       "在 GitHub 建立與帳號同名的公開專案。將 README.md 上傳到該專案的最外層，即可在個人頁顯示。",
     readmeReady:
@@ -154,7 +159,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
     },
     liveChatStatus: {
       on: "即時聊天：已開啟。",
-      off: "即時聊天：未開啟。訪客會看到常見問答和「休息中」訊息。",
+      off: "即時聊天未開啟。訪客可瀏覽專案，也可點選已核准的常見問題。",
     },
     existingReadme:
       "已有 README？先保留原文，直接複製上方名片貼入即可。上傳完整檔案前，先比較內容。RepoNPC 不會自動覆寫 GitHub README。",
@@ -230,7 +235,8 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
     existingChoiceHeading: "已經有個人頁 README",
     existingChoiceBody: "複製下方名片貼進既有 README，保留你原本的介紹。",
     newChoiceHeading: "還沒有個人頁 README",
-    newChoiceBody: "下載完整的 README.md，上傳到與帳號同名的公開專案最外層。",
+    newChoiceBody:
+      "下載只顯示名片的 README.md，上傳到與帳號同名的公開專案最外層。",
     markdownLabel: "要貼進 README 的名片文字",
     copyCard: "複製名片",
     preserveReadmeHeading: "在 README 保留原文",
@@ -255,13 +261,13 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
   en: {
     title: sectionTitle("profile", "GitHub profile"),
     subtitle:
-      "After checking your Pages site, copy the card into an existing README or download the complete README.md for your matching public repository. The card image comes from your checked Pages site. Select the card to open your website.",
+      "After checking your Pages site, copy the card into an existing README or download a README.md that shows just the card. Select the card to open your portfolio.",
     downloadReadme: "Download README.md",
     previewReadme: "Preview README content",
     readmePreviewHelp:
-      "This shows the README.md text. Scroll with your keyboard to check the introduction, projects and links. Download checks the content again.",
+      "This is the Markdown for your card. Downloading checks the card and link again.",
     readmeContents:
-      "The file includes your public introduction, project links and NPC card. The card opens your website. Content matches your applied and checked Pages site. Unapplied drafts stay out.",
+      "The downloaded README.md shows only a clickable NPC card. Visitors can select it to see your introduction and projects on Pages.",
     readmePlacement:
       "Create a public repository with the same name as your GitHub account. Upload README.md outside all folders to show it on your profile.",
     readmeReady:
@@ -275,7 +281,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
     },
     liveChatStatus: {
       on: "Live chat: on.",
-      off: "Live chat: off. Visitors see the FAQ and a resting message.",
+      off: "Live chat is off. Visitors can browse projects and select any approved questions.",
     },
     existingReadme:
       "Already have a README? Keep its text and paste the copied card above. Compare content before uploading a complete file. RepoNPC never overwrites your GitHub README automatically.",
@@ -355,7 +361,7 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
       "Copy the card below into your existing README to keep your current introduction.",
     newChoiceHeading: "No profile README yet",
     newChoiceBody:
-      "Download the complete README.md and upload it outside all folders in the public repository matching your account.",
+      "Download the card-only README.md and upload it outside all folders in the public repository matching your account.",
     markdownLabel: "Card text to paste into README",
     copyCard: "Copy card",
     preserveReadmeHeading: "Keep existing README text",
@@ -386,6 +392,7 @@ export function GitHubShareGuide({
   contentLocale,
   account,
   verifiedPagesUrl,
+  pendingPagesUrl = null,
   profileStatus,
   imageStatus,
   repositoryUrl,
@@ -427,10 +434,23 @@ export function GitHubShareGuide({
     ? verifiedPagesMarkdown(verifiedPagesUrl, cardLocale)
     : "";
   const pagesReady = Boolean(cardMarkdown);
+  const hasUnsavedPagesUrl = pagesReady && pendingPagesUrl !== null;
   const cardOpen =
     !pagesReady && profileStatus === "ready" && imageStatus !== "ready";
   const readmeOpen =
     !pagesReady && profileStatus === "ready" && imageStatus === "ready";
+
+  function focusPagesHeading() {
+    const heading = document.getElementById("pages-share-panel-heading");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({
+        block: "start",
+        behavior: "instant",
+      });
+    }
+  }
 
   return (
     <section
@@ -470,6 +490,44 @@ export function GitHubShareGuide({
         </details>
         {pagesReady ? (
           <>
+            <p
+              id="github-share-verified-destination"
+              data-testid="github-share-verified-destination"
+            >
+              {copyFor(
+                locale,
+                "名片與 README 實際連結的已核對網址：",
+                "Verified destination used by the card and README: ",
+              )}
+              <code>{verifiedPagesUrl}</code>
+            </p>
+            {hasUnsavedPagesUrl && (
+              <div
+                className="publication-notice"
+                id="github-share-unsaved-pages-warning"
+                role="alert"
+              >
+                <p>
+                  {chromeLocale(locale) === "zh-TW"
+                    ? adminTemplate(
+                        locale,
+                      )`${sectionRef("zh-TW", "pages")}的 Pages 網址已修改但尚未儲存。下方名片與 README.md 仍指向先前的已核對網址（${verifiedPagesUrl}），尚未換成新輸入的網址。為避免誤用舊連結，已暫停複製與下載；請先到${sectionRef("zh-TW", "pages")}儲存、上傳並重新核對，或還原已儲存網址。`
+                    : `The Pages URL in ${sectionRef("en", "pages")} has unsaved edits. The card and README.md below still point to the previously verified URL (${verifiedPagesUrl}), not the new input. Copying and downloading are paused so you do not use the old link by mistake; save, upload, and check the new URL in ${sectionRef("en", "pages")}, or restore the saved URL.`}
+                </p>
+                <p>
+                  <a
+                    href="#pages-share-panel-heading"
+                    onClick={focusPagesHeading}
+                  >
+                    {chromeLocale(locale) === "zh-TW"
+                      ? adminTemplate(
+                          locale,
+                        )`前往${sectionRef("zh-TW", "pages")}確認 Pages 網址`
+                      : `Go to ${sectionRef("en", "pages")} to check the Pages URL`}
+                  </a>
+                </p>
+              </div>
+            )}
             <section
               aria-labelledby="github-share-existing-readme-heading"
               className="publication-message"
@@ -491,9 +549,17 @@ export function GitHubShareGuide({
               />
               <div className="publication-actions">
                 <button
+                  aria-describedby={
+                    hasUnsavedPagesUrl
+                      ? "github-share-unsaved-pages-warning"
+                      : "github-share-verified-destination"
+                  }
                   className="px-button px-button--primary"
-                  disabled={busy || !cardMarkdown}
-                  onClick={() => onCopy(cardMarkdown)}
+                  disabled={busy || !cardMarkdown || hasUnsavedPagesUrl}
+                  onClick={() => {
+                    if (!busy && cardMarkdown && !hasUnsavedPagesUrl)
+                      onCopy(cardMarkdown);
+                  }}
                   type="button"
                 >
                   {copy.copyCard}
@@ -517,11 +583,16 @@ export function GitHubShareGuide({
                 <button
                   type="button"
                   className="px-button px-button--secondary px-button--body"
-                  disabled={!pagesReady}
-                  aria-disabled={busy || !pagesReady}
-                  aria-describedby="github-share-readme-placement github-share-readme-download-status"
+                  disabled={!pagesReady || hasUnsavedPagesUrl}
+                  aria-disabled={busy || !pagesReady || hasUnsavedPagesUrl}
+                  aria-describedby={
+                    hasUnsavedPagesUrl
+                      ? "github-share-unsaved-pages-warning github-share-readme-placement github-share-readme-download-status"
+                      : "github-share-readme-placement github-share-readme-download-status"
+                  }
                   onClick={() => {
-                    if (!busy && pagesReady) onDownloadReadme();
+                    if (!busy && pagesReady && !hasUnsavedPagesUrl)
+                      onDownloadReadme();
                   }}
                 >
                   {copy.downloadReadme}
@@ -548,9 +619,11 @@ export function GitHubShareGuide({
                   aria-disabled={busy}
                   disabled={!npcPrepared}
                   aria-describedby={
-                    npcPrepared
-                      ? "github-share-readme-download-status"
-                      : "github-share-readme-preview-needs-npc"
+                    !npcPrepared
+                      ? "github-share-readme-preview-needs-npc"
+                      : hasUnsavedPagesUrl
+                        ? "github-share-unsaved-pages-warning github-share-readme-download-status"
+                        : "github-share-readme-download-status"
                   }
                   onClick={() => {
                     if (!busy) onPreviewReadme();
@@ -591,22 +664,7 @@ export function GitHubShareGuide({
               </button>
             </div>
             <div className="publication-link">
-              <a
-                href="#pages-share-panel-heading"
-                onClick={() => {
-                  const heading = document.getElementById(
-                    "pages-share-panel-heading",
-                  );
-                  if (heading) {
-                    heading.tabIndex = -1;
-                    heading.focus({ preventScroll: true });
-                    heading.scrollIntoView({
-                      block: "start",
-                      behavior: "instant",
-                    });
-                  }
-                }}
-              >
+              <a href="#pages-share-panel-heading" onClick={focusPagesHeading}>
                 {copy.verifyPages}
               </a>
             </div>
@@ -633,11 +691,17 @@ export function GitHubShareGuide({
           </p>
         )}
         <p id="github-share-readme-download-status" role="status">
-          {pagesReady
-            ? copy.readmeStatus.verified
-            : pagesConfigured
-              ? copy.readmeStatus.unverified
-              : copy.readmeStatus.notSaved}
+          {hasUnsavedPagesUrl
+            ? chromeLocale(locale) === "zh-TW"
+              ? adminTemplate(
+                  locale,
+                )`目前只有舊網址已核對；${sectionRef("zh-TW", "pages")}的新網址尚未儲存。`
+              : `Only the previous URL is verified; the edited URL in ${sectionRef("en", "pages")} is not saved yet.`
+            : pagesReady
+              ? copy.readmeStatus.verified
+              : pagesConfigured
+                ? copy.readmeStatus.unverified
+                : copy.readmeStatus.notSaved}
         </p>
         {liveChatOrigin !== undefined && (
           <p data-testid="live-chat-status" role="status">
@@ -660,13 +724,66 @@ export function GitHubShareGuide({
                 retryLabel={copyFor(locale, "重試預覽", "Retry preview")}
               />
             )}
+            {verifiedPagesUrl && (
+              <p
+                className={
+                  hasUnsavedPagesUrl ? "publication-notice" : undefined
+                }
+                data-testid="github-share-readme-preview-url"
+                id="github-share-readme-preview-url"
+                role={hasUnsavedPagesUrl ? "alert" : "status"}
+              >
+                {hasUnsavedPagesUrl ? (
+                  pendingPagesUrl ? (
+                    <>
+                      {chromeLocale(locale) === "zh-TW"
+                        ? adminTemplate(locale)`此預覽仍對應先前的已核對網址（`
+                        : "This preview still uses the previously verified URL ("}
+                      <code>{verifiedPagesUrl}</code>
+                      {chromeLocale(locale) === "zh-TW"
+                        ? adminTemplate(
+                            locale,
+                          )`），不是${sectionRef("zh-TW", "pages")}尚未儲存的新網址（`
+                        : `), not the unsaved URL in ${sectionRef("en", "pages")} (`}
+                      <code>{pendingPagesUrl}</code>
+                      {copyFor(locale, "）。", ").")}
+                    </>
+                  ) : (
+                    <>
+                      {chromeLocale(locale) === "zh-TW"
+                        ? adminTemplate(locale)`此預覽仍對應先前的已核對網址（`
+                        : "This preview still uses the previously verified URL ("}
+                      <code>{verifiedPagesUrl}</code>
+                      {chromeLocale(locale) === "zh-TW"
+                        ? adminTemplate(
+                            locale,
+                          )`）；${sectionRef("zh-TW", "pages")}的網址已清空但尚未儲存。`
+                        : `); the URL in ${sectionRef("en", "pages")} was cleared without saving.`}
+                    </>
+                  )
+                ) : (
+                  <>
+                    {copyFor(
+                      locale,
+                      "此預覽對應的已核對網址：",
+                      "Verified URL shown in this preview: ",
+                    )}
+                    <code>{verifiedPagesUrl}</code>
+                  </>
+                )}
+              </p>
+            )}
             <label htmlFor="github-share-readme-preview">
               {copy.previewReadme}
             </label>
             <textarea
               className="px-field"
               id="github-share-readme-preview"
-              aria-describedby="github-share-readme-preview-help"
+              aria-describedby={
+                verifiedPagesUrl
+                  ? "github-share-readme-preview-url github-share-readme-preview-help"
+                  : "github-share-readme-preview-help"
+              }
               readOnly
               rows={14}
               value={readmePreview}

@@ -30,7 +30,10 @@ describe("planLanguages", () => {
       derived: [{ target: "zh-TW", source: "zh-CN" }],
     });
     expect(planLanguages(["zh-TW", "en"]).derived).toEqual([]);
-    expect(planLanguages(["es"])).toEqual({ written: ["es"], derived: [] });
+    expect(planLanguages(["zh-CN"])).toEqual({
+      written: ["zh-CN"],
+      derived: [],
+    });
   });
 
   it.each(SUBSETS)("partitions the ordered set %s", (_name, site) => {
@@ -50,6 +53,8 @@ describe("planLanguages", () => {
     expect(() => planLanguages([])).toThrow();
     expect(() => planLanguages(["en", "en"])).toThrow();
     expect(() => planLanguages(["en", "xx"])).toThrow();
+    expect(() => planLanguages(["es"])).toThrow();
+    expect(() => planLanguages(["en", "es"])).toThrow();
   });
 
   it("keeps the analysis languages written by the model", () => {

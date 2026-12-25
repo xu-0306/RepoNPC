@@ -64,9 +64,9 @@ describe("GitHub sharing values", () => {
     expect(verifiedPagesMarkdown("https://owner.github.io/", "zh-CN")).toBe(
       "[![看我的作品](<https://owner.github.io/card-light-zh-CN.gif>)](<https://owner.github.io/>)",
     );
-    expect(verifiedPagesMarkdown("https://owner.github.io/", "es")).toBe(
-      "[![Mira mi trabajo](<https://owner.github.io/card-light-es.gif>)](<https://owner.github.io/>)",
-    );
+    expect(
+      verifiedPagesMarkdown("https://owner.github.io/", "es" as never),
+    ).toBe("");
     expect(
       verifiedPagesMarkdown("https://owner.github.io/project/", "en"),
     ).toBe(

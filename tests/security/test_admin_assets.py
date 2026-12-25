@@ -144,6 +144,22 @@ def test_validate_and_preview_are_side_effect_free_and_reject_secret_fields(
             "/api/admin/config/validate",
             json={"content": CONFIG.decode() + "\npassword: CANARY-SECRET\n"},
         )
+        retired_config = (
+            CONFIG.decode()
+            .replace("\r\n", "\n")
+            .replace("supported: [zh-TW, en]", "supported: [es]")
+            .replace("default: zh-TW", "default: es")
+        )
+        assert "supported: [es]" in retired_config
+        retired_validate = client.post(
+            "/api/admin/config/validate",
+            json={"content": retired_config},
+        )
+        retired_preview = client.post(
+            "/api/admin/config/preview",
+            headers={"X-CSRF-Token": csrf},
+            json={"content": retired_config},
+        )
 
     assert valid.status_code == preview.status_code == 200
     assert set(preview.json()["profile"]) == {"zh-TW", "en"}
@@ -151,6 +167,9 @@ def test_validate_and_preview_are_side_effect_free_and_reject_secret_fields(
     assert invalid.status_code == 422
     assert invalid.json()["error"]["code"] == "CONFIG_INVALID"
     assert "CANARY-SECRET" not in invalid.text
+    assert retired_validate.status_code == retired_preview.status_code == 422
+    assert retired_validate.json()["error"]["code"] == "CONFIG_INVALID"
+    assert retired_preview.json()["error"]["code"] == "CONFIG_INVALID"
 
 
 def test_snippet_and_status_use_fixed_server_configuration(tmp_path: Path) -> None:

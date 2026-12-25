@@ -2,7 +2,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VisitorApp } from "./VisitorApp";
 import { VisitorPage } from "./VisitorPage";
-import { readVisitorScheme, syncVisitorPolicy } from "./scene";
+import {
+  contrastRatio,
+  linkUsesAccent,
+  readVisitorScheme,
+  syncVisitorPolicy,
+} from "./scene";
 import type { PublicProfile, PublicScene } from "./publicTypes";
 import { availableLocales, legacyTags } from "./siteLanguages.test-cases";
 
@@ -13,6 +18,7 @@ const hooks = vi.hoisted(() => ({
 }));
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react")>()),
+  useId: () => `scheme-test-${hooks.cursor++}`,
   useEffect: (effect: () => unknown) => hooks.effects.push(effect),
   useCallback: (callback: unknown) => callback,
   useState: (initial: unknown) => {
@@ -310,5 +316,164 @@ describe("P1 visitor scheme data flow", () => {
       alternate.id,
     ]);
     expect(readVisitorScheme()).toBe(scene.scheme.id);
+  });
+
+  it("falls back link text from low-contrast custom accents while keeping accessible schemes", () => {
+    // Dark meadow with custom #858585: ~4.65:1 on page background #111e19, ~3.98:1 on card surface #1b2c23.
+    const lowContrastDark = {
+      ...tokens,
+      background: "#111e19",
+      surface: "#1b2c23",
+      surface_alt: "#21352a",
+      ink: "#f2f7f2",
+      accent: "#858585",
+    };
+    expect(contrastRatio("#858585", "#111e19")).toBeGreaterThan(4.5);
+    expect(contrastRatio("#858585", "#1b2c23")).toBeLessThan(4.5);
+    expect(linkUsesAccent(lowContrastDark)).toBe(false);
+    expect(linkUsesAccent(tokens)).toBe(true);
+
+    const html = renderToStaticMarkup(
+      page({
+        sceneOverride: {
+          ...scene,
+          visitor_scheme_choice: false,
+          themes: { light: tokens, dark: lowContrastDark },
+        },
+      }),
+    );
+    expect(html).toContain('data-link-accent-light="true"');
+    expect(html).toContain('data-link-accent-dark="false"');
+  });
+
+  it("places display mode before colour schemes in the appearance panel", async () => {
+    const render = await app();
+    const initial = VisitorPage(render());
+    // Open appearance panel by clicking the trigger in VisitorPage hook harness.
+    const findTrigger = (node: unknown): { onClick?: () => void } | null => {
+      if (Array.isArray(node)) {
+        for (const child of node) {
+          const found = findTrigger(child);
+          if (found) return found;
+        }
+        return null;
+      }
+      if (!node || typeof node !== "object" || !("props" in node)) return null;
+      const el = node as { props: Record<string, unknown> };
+      if (
+        typeof el.props.className === "string" &&
+        el.props.className.includes("visitor-appearance-trigger")
+      ) {
+        return el.props as { onClick?: () => void };
+      }
+      return findTrigger(el.props.children);
+    };
+    findTrigger(initial)?.onClick?.();
+    const opened = renderToStaticMarkup(VisitorPage(render()));
+    expect(opened).toContain('aria-modal="false"');
+    const modeIndex = opened.indexOf('class="visitor-mode-control"');
+    const schemeIndex = opened.indexOf('class="visitor-scheme-choices"');
+    expect(modeIndex).toBeGreaterThan(0);
+    expect(schemeIndex).toBeGreaterThan(modeIndex);
+  });
+
+  it("dismisses the non-modal appearance panel on outside focus without stealing focus, and restores trigger focus on Escape", async () => {
+    const docListeners = new Map<string, Set<(event: Event) => void>>();
+    const triggerFocus = vi.fn();
+    const panelFocus = vi.fn();
+    const outsideNode = {};
+    const panelNode = {
+      contains: (node: unknown) => node !== outsideNode,
+      querySelector: () => ({ focus: panelFocus }),
+    };
+    const triggerNode = {
+      contains: () => false,
+      focus: triggerFocus,
+    };
+
+    const render = await app();
+    Object.assign(document, {
+      addEventListener: (type: string, listener: (event: Event) => void) => {
+        if (!docListeners.has(type)) docListeners.set(type, new Set());
+        docListeners.get(type)!.add(listener);
+      },
+      removeEventListener: (type: string, listener: (event: Event) => void) => {
+        docListeners.get(type)?.delete(listener);
+      },
+    });
+
+    const pageStart = hooks.cursor;
+    const pageCleanups: (() => void)[] = [];
+    const runPage = () => {
+      for (const cleanup of pageCleanups.splice(0)) cleanup();
+      hooks.cursor = pageStart;
+      hooks.effects = [];
+      const tree = VisitorPage(render());
+      const findByClass = (
+        node: unknown,
+        cls: string,
+      ): Record<string, unknown> | null => {
+        if (Array.isArray(node)) {
+          for (const child of node) {
+            const found = findByClass(child, cls);
+            if (found) return found;
+          }
+          return null;
+        }
+        if (!node || typeof node !== "object" || !("props" in node))
+          return null;
+        const el = node as { props: Record<string, unknown> };
+        if (
+          typeof el.props.className === "string" &&
+          el.props.className.includes(cls)
+        ) {
+          return el.props;
+        }
+        return findByClass(el.props.children, cls);
+      };
+      const triggerProps = findByClass(tree, "visitor-appearance-trigger");
+      if (triggerProps?.ref) {
+        (triggerProps.ref as { current: unknown }).current = triggerNode;
+      }
+      const panelProps = findByClass(tree, "visitor-appearance-panel");
+      if (panelProps?.ref) {
+        (panelProps.ref as { current: unknown }).current = panelNode;
+      }
+      for (const effect of hooks.effects.splice(0)) {
+        const cleanup = effect();
+        if (typeof cleanup === "function")
+          pageCleanups.push(cleanup as () => void);
+      }
+      return { tree, triggerProps, panelProps };
+    };
+
+    try {
+      // Open panel -> focus enters panel.
+      const closed = runPage();
+      (closed.triggerProps!.onClick as () => void)();
+      const opened = runPage();
+      expect(opened.panelProps?.["aria-modal"]).toBe("false");
+      expect(panelFocus).toHaveBeenCalledTimes(1);
+
+      // Tab moves focus outside panel -> closes panel WITHOUT pulling focus back to trigger.
+      for (const listener of docListeners.get("focusin") ?? []) {
+        listener({ target: outsideNode } as unknown as Event);
+      }
+      const afterTabOut = runPage();
+      expect(afterTabOut.panelProps).toBeNull();
+      expect(triggerFocus).not.toHaveBeenCalled();
+
+      // Open again and press Escape -> closes panel AND returns focus to trigger.
+      (afterTabOut.triggerProps!.onClick as () => void)();
+      runPage();
+      const escapeEvent = new Event("keydown");
+      Object.assign(escapeEvent, { key: "Escape" });
+      window.dispatchEvent(escapeEvent);
+      const afterEscape = runPage();
+      expect(afterEscape.panelProps).toBeNull();
+      expect(triggerFocus).toHaveBeenCalledTimes(1);
+    } finally {
+      for (const cleanup of pageCleanups.splice(0)) cleanup();
+    }
   });
 });

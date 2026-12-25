@@ -413,6 +413,15 @@ def test_local_source_marker_requires_valid_existing_draft(state: Fixture) -> No
     before = (root / "draft.json").read_bytes()
     state.check()
     assert (root / "draft.json").read_bytes() == before
+
+    # An intact legacy `es` draft remains recognized during restore checks without rewriting it.
+    from tests.unit.test_local_portfolio import _legacy_es_content, _write_raw_draft
+
+    legacy_path, _revision = _write_raw_draft(state.data, content=_legacy_es_content(("es",), "es"))
+    legacy_before = legacy_path.read_bytes()
+    state.check()
+    assert legacy_path.read_bytes() == legacy_before
+
     (root / "draft.json").write_bytes(b"{broken")
     _fails(state, "RESTORE_PORTFOLIO_UNAVAILABLE")
 

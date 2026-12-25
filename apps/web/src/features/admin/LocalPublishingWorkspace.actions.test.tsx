@@ -270,7 +270,10 @@ it.each([false, true])(
       if (malformed) return { markdown: "untrusted-response-canary" };
       throw new Error("private-request-canary");
     });
-    const view = workspace("en", request as <T>() => Promise<T>);
+    const view = workspace(
+      "en",
+      request as <T>(path: string, options?: RequestInit) => Promise<T>,
+    );
     const guide = () =>
       view.render().find((node) => "onPreviewReadme" in node.props)!;
     (guide().props.onPreviewReadme as () => void)();
@@ -1013,7 +1016,7 @@ it("maps a native network failure without showing the exception", async () => {
   expect(view.button("Save draft only").props["aria-disabled"]).toBe(false);
 });
 
-it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
+it.each(["zh-TW", "zh-CN", "en"] as const)(
   "shows stored GitHub retry waits only while retry_at is in the future in %s",
   (locale) => {
     const now = vi
@@ -1053,19 +1056,16 @@ it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
           "zh-TW": "為了避免被 GitHub 擋下",
           "zh-CN": "为了避免被 GitHub 挡下",
           en: "RepoNPC paused work that needs new data",
-          es: "RepoNPC pausó las tareas que necesitan datos nuevos",
         };
         const waits = {
           "zh-TW": "請在約 2 分 0 秒 後再試。",
           "zh-CN": "请在约 2 分 0 秒 后再试。",
           en: "Try again in about 2m 0s.",
-          es: "Inténtalo de nuevo en unos 2m 0s.",
         };
         const reasons = {
           "zh-TW": ["每小時只開放 60 次讀取", "沒有任何內容遺失"],
           "zh-CN": ["每小时只开放 60 次读取", "没有任何内容遗失"],
           en: ["60 reads per hour", "Nothing is lost"],
-          es: ["60 lecturas por hora", "No se pierde nada"],
         };
         expect(text).toContain(labels[locale]);
         for (const reason of reasons[locale]) expect(text).toContain(reason);
@@ -1074,9 +1074,7 @@ it.each(["zh-TW", "zh-CN", "en", "es"] as const)(
           expect(text).toMatch(/\d{2}:\d{2}/);
         } else {
           expect(text).not.toMatch(/\d{2}:\d{2}/);
-          expect(text).not.toMatch(
-            /請在約|请在约|Try again in about|Inténtalo de nuevo en unos/,
-          );
+          expect(text).not.toMatch(/請在約|请在约|Try again in about/);
         }
         expect(text).not.toMatch(/維護|Maintenance|重新測試|retest/);
         expect(text).not.toContain("private-upstream-exception-canary");
@@ -1202,7 +1200,6 @@ it.each([
     "Save and update NPC",
     "AI provider returned 418",
   ],
-  ["es", "12,5", "Save and update NPC", "El proveedor de IA respondió con 418"],
 ] as const)(
   "shows the missing percentage and keeps the one update button in %s",
   (locale, percent, label, statusCopy) => {
@@ -1261,3 +1258,415 @@ it.each([
     ).toBe(true);
   },
 );
+
+describe("save-to-prepare handoff lock and sharing navigation", () => {
+  it("notifies onSavePendingChange from save start through prepare handoff and releases while preparing runs", async () => {
+    let resolvePut!: (value: unknown) => void;
+    let resolvePrepare!: (value: unknown) => void;
+    const calls: string[] = [];
+    const request = vi.fn((path: string, options?: RequestInit) => {
+      calls.push(`${options?.method ?? "GET"} ${path}`);
+      if (path === "/api/admin/portfolio" && options?.method === "PUT") {
+        return new Promise((resolve) => {
+          resolvePut = resolve;
+        });
+      }
+      if (
+        path === "/api/admin/portfolio/prepare" &&
+        options?.method === "POST"
+      ) {
+        return new Promise((resolve) => {
+          resolvePrepare = resolve;
+        });
+      }
+      return Promise.resolve({});
+    });
+    const onSavePendingChange = vi.fn();
+    const view = workspace(
+      "zh-TW",
+      request as <T>(path: string, options?: RequestInit) => Promise<T>,
+    );
+    Object.assign(view.input, { onSavePendingChange });
+
+    (view.button("儲存並準備 NPC").props.onClick as () => void)();
+    expect(onSavePendingChange.mock.calls).toEqual([[true]]);
+    expect(calls).toEqual(["PUT /api/admin/portfolio"]);
+
+    resolvePut({
+      content: "retained draft",
+      sprite_base64: null,
+      revision: "saved-v2",
+    });
+    await vi.waitFor(() =>
+      expect(calls).toEqual([
+        "PUT /api/admin/portfolio",
+        "POST /api/admin/portfolio/prepare",
+      ]),
+    );
+    // Still locked while waiting for the prepare request handoff to finish.
+    expect(onSavePendingChange.mock.calls).toEqual([[true]]);
+
+    resolvePrepare({
+      state: "preparing",
+      index_ready: false,
+      draft_changed: false,
+      error_code: null,
+      retry_at: null,
+      revision: "saved-v2",
+      active_bundle_id: null,
+    });
+    await vi.waitFor(() =>
+      expect(onSavePendingChange.mock.calls).toEqual([[true], [false]]),
+    );
+    // Once preparation has started in the background, leaving the page is allowed again.
+    expect(
+      view
+        .render()
+        .some(
+          (node) =>
+            node.props.role === "status" &&
+            typeof node.props.children === "string" &&
+            node.props.children.includes("可離開此頁再回來"),
+        ),
+    ).toBe(true);
+  });
+
+  it("releases onSavePendingChange on PUT failure, prepare failure, and draft-only save", async () => {
+    let failAt: "put" | "prepare" | null = "put";
+    const request = vi.fn(async (path: string) => {
+      if (failAt === "put" && path === "/api/admin/portfolio") {
+        throw new Error("REQUEST_FAILED");
+      }
+      if (failAt === "prepare" && path === "/api/admin/portfolio/prepare") {
+        throw new Error("PORTFOLIO_PREPARE_FAILED");
+      }
+      return {
+        content: "retained draft",
+        sprite_base64: null,
+        revision: "saved-v2",
+      };
+    });
+    const onSavePendingChange = vi.fn();
+    const view = workspace(
+      "en",
+      request as <T>(path: string, options?: RequestInit) => Promise<T>,
+    );
+    Object.assign(view.input, { onSavePendingChange });
+
+    (view.button("Save and prepare NPC").props.onClick as () => void)();
+    await vi.waitFor(() =>
+      expect(onSavePendingChange.mock.calls).toEqual([[true], [false]]),
+    );
+
+    onSavePendingChange.mockClear();
+    failAt = "prepare";
+    (view.button("Save and prepare NPC").props.onClick as () => void)();
+    await vi.waitFor(() =>
+      expect(onSavePendingChange.mock.calls).toEqual([[true], [false]]),
+    );
+
+    onSavePendingChange.mockClear();
+    failAt = null;
+    (view.button("Save draft only").props.onClick as () => void)();
+    await vi.waitFor(() =>
+      expect(onSavePendingChange.mock.calls).toEqual([[true], [false]]),
+    );
+  });
+
+  it("tracks the active sharing step chip and opens both optional disclosures symmetrically", () => {
+    const panels: Record<string, { open: boolean }> = {
+      "publication-appearance": { open: false },
+      "publication-live-chat": { open: false },
+    };
+    vi.stubGlobal("document", {
+      getElementById: (id: string) => panels[id] ?? null,
+    });
+    const view = workspace("zh-TW", vi.fn() as <T>() => Promise<T>);
+    const navLinks = () => {
+      const nav = view.render().find((node) => node.type === "nav")!;
+      return elements(nav).filter((node) => node.type === "a");
+    };
+    const activeHref = () =>
+      navLinks().find((link) => link.props["aria-current"] === "step")?.props
+        .href;
+    const detailsOpen = (id: string) =>
+      view
+        .render()
+        .find((node) => node.type === "details" && node.props.id === id)?.props
+        .open;
+
+    expect(activeHref()).toBe("#local-publication-heading");
+    expect(detailsOpen("publication-appearance")).toBe(false);
+    expect(detailsOpen("publication-live-chat")).toBe(false);
+
+    for (const href of [
+      "#publication-appearance",
+      "#visitor-questions-heading",
+      "#pages-share-panel-heading",
+      "#github-share-guide-heading",
+      "#visitor-gateway-heading",
+    ]) {
+      const link = navLinks().find((node) => node.props.href === href)!;
+      (link.props.onClick as () => void)();
+      expect(activeHref()).toBe(href);
+    }
+    expect(detailsOpen("publication-appearance")).toBe(true);
+    expect(detailsOpen("publication-live-chat")).toBe(true);
+    expect(panels["publication-appearance"].open).toBe(true);
+    expect(panels["publication-live-chat"].open).toBe(true);
+  });
+
+  it("locks workspace navigation and pauses sharing polling while a Pages operation is running", async () => {
+    vi.useFakeTimers();
+    try {
+      let sharingRequests = 0;
+      const initialSharing = {
+        pages_url: "https://fixture.github.io/project/",
+        configured: true,
+        verified: false,
+        verified_at: null,
+        verified_content_sha256: null,
+      };
+      const request = vi.fn(async (path: string) => {
+        if (path === "/api/admin/sharing/state") {
+          sharingRequests += 1;
+          if (sharingRequests > 1) throw new Error("SERVICE_NOT_READY");
+          return initialSharing;
+        }
+        return {
+          state: "ready",
+          index_ready: true,
+          draft_changed: false,
+          error_code: null,
+          retry_at: null,
+          revision: "rev-1",
+          active_bundle_id: "bundle-1",
+        };
+      });
+      const onSavePendingChange = vi.fn();
+      const view = workspace(
+        "zh-TW",
+        request as <T>(path: string, options?: RequestInit) => Promise<T>,
+      );
+      Object.assign(view.input, { onSavePendingChange });
+      view.render();
+      // Start the polling effect (deps: [request]).
+      const pollEffect = hooks.effects.find(
+        (item) =>
+          item.deps && item.deps.length === 1 && item.deps[0] === request,
+      )!;
+      const cleanupPoll = pollEffect.fn() as (() => void) | undefined;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sharingRequests).toBe(1);
+
+      const pagesPanel = () =>
+        view.render().find((node) => "onOperationPendingChange" in node.props)!;
+      expect(pagesPanel().props.observedState).toEqual(initialSharing);
+
+      // Starting a Pages download/verify locks workspace navigation and pauses sharing polls.
+      (pagesPanel().props.onOperationPendingChange as (v: boolean) => void)(
+        true,
+      );
+      expect(onSavePendingChange).toHaveBeenLastCalledWith(true);
+
+      await vi.advanceTimersByTimeAsync(3500);
+      // Poll ran for portfolio/status, but skipped /api/admin/sharing/state and kept observedState intact.
+      expect(sharingRequests).toBe(1);
+      expect(pagesPanel().props.observedState).toEqual(initialSharing);
+
+      // Finishing the Pages operation releases navigation lock and resumes polling.
+      (pagesPanel().props.onOperationPendingChange as (v: boolean) => void)(
+        false,
+      );
+      expect(onSavePendingChange).toHaveBeenLastCalledWith(false);
+      await vi.advanceTimersByTimeAsync(3500);
+      expect(sharingRequests).toBe(2);
+
+      cleanupPoll?.();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("scrolls and focuses the target section on chip click, allows folding disclosures, and keeps clicked chip active", () => {
+    const summaryFocus = vi.fn();
+    const targets: Record<
+      string,
+      {
+        tagName: string;
+        open?: boolean;
+        tabIndex: number;
+        focus: ReturnType<typeof vi.fn>;
+        scrollIntoView: ReturnType<typeof vi.fn>;
+        querySelector?: ReturnType<typeof vi.fn>;
+      }
+    > = {
+      "local-publication-heading": {
+        tagName: "H2",
+        tabIndex: 0,
+        focus: vi.fn(),
+        scrollIntoView: vi.fn(),
+      },
+      "publication-appearance": {
+        tagName: "DETAILS",
+        open: false,
+        tabIndex: 0,
+        focus: vi.fn(),
+        scrollIntoView: vi.fn(),
+        querySelector: vi.fn(() => ({
+          tagName: "SUMMARY",
+          focus: summaryFocus,
+        })),
+      },
+      "pages-share-panel-heading": {
+        tagName: "H2",
+        tabIndex: 0,
+        focus: vi.fn(),
+        scrollIntoView: vi.fn(),
+      },
+      "publication-live-chat": {
+        tagName: "DETAILS",
+        open: false,
+        tabIndex: 0,
+        focus: vi.fn(),
+        scrollIntoView: vi.fn(),
+      },
+      "visitor-gateway-heading": {
+        tagName: "H2",
+        tabIndex: 0,
+        focus: vi.fn(),
+        scrollIntoView: vi.fn(),
+      },
+    };
+    const observerState: {
+      callback:
+        | ((
+            entries: Array<{ target: unknown; isIntersecting: boolean }>,
+          ) => void)
+        | null;
+    } = { callback: null };
+    const observed: unknown[] = [];
+    vi.stubGlobal("document", {
+      getElementById: (id: string) => targets[id] ?? null,
+    });
+    vi.stubGlobal("window", {
+      location: { hash: "" },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(
+          cb: (
+            entries: Array<{ target: unknown; isIntersecting: boolean }>,
+          ) => void,
+        ) {
+          observerState.callback = cb;
+        }
+        observe(element: unknown) {
+          observed.push(element);
+        }
+        disconnect() {}
+      },
+    );
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    try {
+      const view = workspace("zh-TW", vi.fn() as <T>() => Promise<T>);
+      view.render();
+      // Run the navigation/observer effect.
+      const navEffect = hooks.effects.find(
+        (item) => item.deps && item.deps.length === 0,
+      );
+      // Second empty-deps effect is the hash + IntersectionObserver effect.
+      const emptyEffects = hooks.effects.filter(
+        (item) => item.deps && item.deps.length === 0,
+      );
+      expect(navEffect).toBeDefined();
+      emptyEffects[1]?.fn();
+      // Live chat observer watches the always-visible <details> wrapper so collapsed sections still track.
+      expect(observed).toContain(targets["publication-live-chat"]);
+
+      const navLinks = () => {
+        const nav = view.render().find((node) => node.type === "nav")!;
+        return elements(nav).filter((node) => node.type === "a");
+      };
+      const activeHref = () =>
+        navLinks().find((link) => link.props["aria-current"] === "step")?.props
+          .href;
+
+      // Clicking Pages scrolls the heading into view and focuses it without scroll.
+      const pagesChip = navLinks().find(
+        (link) => link.props.href === "#pages-share-panel-heading",
+      )!;
+      (pagesChip.props.onClick as () => void)();
+      expect(
+        targets["pages-share-panel-heading"].scrollIntoView,
+      ).toHaveBeenCalledWith({ block: "start", behavior: "instant" });
+      expect(targets["pages-share-panel-heading"].focus).toHaveBeenCalledWith({
+        preventScroll: true,
+      });
+
+      // Clicking optional appearance opens disclosure, scrolls it, and focuses its summary.
+      const appearanceChip = navLinks().find(
+        (link) => link.props.href === "#publication-appearance",
+      )!;
+      (appearanceChip.props.onClick as () => void)();
+      expect(targets["publication-appearance"].open).toBe(true);
+      expect(
+        targets["publication-appearance"].scrollIntoView,
+      ).toHaveBeenCalledWith({ block: "start", behavior: "instant" });
+      expect(summaryFocus).toHaveBeenCalledWith({ preventScroll: true });
+
+      // Folding the disclosure via onToggle closes it cleanly; re-clicking the chip reopens it.
+      const appearanceDetails = view
+        .render()
+        .find(
+          (node) =>
+            node.type === "details" &&
+            node.props.id === "publication-appearance",
+        )!;
+      (appearanceDetails.props.onToggle as (event: unknown) => void)({
+        currentTarget: { open: false },
+      });
+      expect(
+        view
+          .render()
+          .find(
+            (node) =>
+              node.type === "details" &&
+              node.props.id === "publication-appearance",
+          )?.props.open,
+      ).toBe(false);
+      (appearanceChip.props.onClick as () => void)();
+      expect(
+        view
+          .render()
+          .find(
+            (node) =>
+              node.type === "details" &&
+              node.props.id === "publication-appearance",
+          )?.props.open,
+      ).toBe(true);
+
+      // Clicking live chat keeps its chip active even if an earlier section is also intersecting after 600ms.
+      const liveChatChip = navLinks().find(
+        (link) => link.props.href === "#visitor-gateway-heading",
+      )!;
+      (liveChatChip.props.onClick as () => void)();
+      expect(activeHref()).toBe("#visitor-gateway-heading");
+      expect(targets["publication-live-chat"].open).toBe(true);
+      expect(
+        targets["visitor-gateway-heading"].scrollIntoView,
+      ).toHaveBeenCalledWith({ block: "start", behavior: "instant" });
+      now.mockReturnValue(11_000);
+      observerState.callback?.([
+        { target: targets["pages-share-panel-heading"], isIntersecting: true },
+        { target: targets["publication-live-chat"], isIntersecting: true },
+      ]);
+      expect(activeHref()).toBe("#visitor-gateway-heading");
+    } finally {
+      now.mockRestore();
+    }
+  });
+});

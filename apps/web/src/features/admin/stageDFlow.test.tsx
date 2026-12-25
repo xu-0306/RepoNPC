@@ -1002,6 +1002,232 @@ describe("Stage D Part 3: all-language visitor questions", () => {
     const status = elements(afterFail).find((n) => n.props.role === "status")!;
     expect(String(status.props.children)).toContain("1 題未核准成功");
   });
+
+  it.each(["zh-TW", "en"] as const)(
+    "reports which languages failed to reload after partial approval failure and lets the owner retry in %s",
+    async (locale) => {
+      const zh = locale === "zh-TW";
+      resetHooks("direct");
+      let enLoadCount = 0;
+      let zhLoadCount = 0;
+      let enReloadFailures = 2;
+      const reloadCalls: string[] = [];
+      const stepRequest = vi.fn(async (path: string): Promise<unknown> => {
+        if (path.startsWith("/api/admin/portfolio/faq?locale=")) {
+          const lang = path.split("locale=")[1];
+          reloadCalls.push(lang);
+          if (lang === "en") {
+            enLoadCount += 1;
+            if (enLoadCount > 1 && enReloadFailures > 0) {
+              enReloadFailures -= 1;
+              throw new Error("SERVICE_NOT_READY");
+            }
+          } else if (lang === "zh-TW") {
+            zhLoadCount += 1;
+          }
+          return {
+            locale: lang,
+            bundle_id: "bundle-1",
+            entries: [
+              makeFaqEntry(`${lang}-a`, "project:adalin/alpha", {
+                question: `${lang} question`,
+                review_state:
+                  lang === "zh-TW" && zhLoadCount > 1 ? "approved" : "pending",
+                revision: lang === "zh-TW" ? 6 : 9,
+              }),
+            ],
+          };
+        }
+        if (path.includes("en-a/review")) throw new Error("FAQ_CONFLICT");
+        return {};
+      }) as unknown as <T>(path: string, options?: RequestInit) => Promise<T>;
+      const onApprovedCountChange = vi.fn();
+      const render = () => {
+        hooks.cursor = 0;
+        const tree = VisitorQuestionsStep({
+          locale,
+          siteLanguages: ["zh-TW", "en"],
+          request: stepRequest,
+          repositories: ["adalin/alpha"],
+          bundleId: "bundle-1",
+          onApprovedCountChange,
+        });
+        flushEffects();
+        return tree;
+      };
+
+      render();
+      const approveLabel = zh ? "核准勾選的 2 題" : "Approve 2 selected";
+      let loadedTree!: ReactNode;
+      await vi.waitFor(() => {
+        loadedTree = render();
+        expect(
+          elements(loadedTree).some(
+            (n) => n.type === "button" && n.props.children === approveLabel,
+          ),
+        ).toBe(true);
+      });
+      expect(onApprovedCountChange).toHaveBeenLastCalledWith(0);
+
+      const approveBtn = elements(loadedTree).find(
+        (n) => n.type === "button" && n.props.children === approveLabel,
+      )!;
+      (approveBtn.props.onClick as () => void)();
+
+      await vi.waitFor(() => {
+        const status = elements(render()).find(
+          (n) => n.props.role === "status",
+        );
+        expect(String(status?.props.children)).toContain("English");
+      });
+      const failedTree = render();
+      const statusText = String(
+        elements(failedTree).find((n) => n.props.role === "status")?.props
+          .children,
+      );
+      expect(statusText).toContain(zh ? "已核准 1 題" : "Approved 1");
+      expect(statusText).toContain(
+        zh ? "重新讀取以下語言失敗：English" : "Failed to reload: English",
+      );
+      expect(statusText).not.toContain(
+        zh ? "已重新載入所有語言" : "Reloaded every language",
+      );
+      expect(onApprovedCountChange).toHaveBeenLastCalledWith(null);
+
+      // Failed language shows its own alert, disables stale checkboxes, and offers retry.
+      const enGroup = elements(failedTree).find(
+        (n) => n.props["aria-labelledby"] === "visitor-questions-lang-en",
+      )!;
+      const enAlert = elements(enGroup).find((n) => n.props.role === "alert");
+      expect(enAlert).toBeDefined();
+      const enCheckbox = elements(enGroup).find(
+        (n) => n.type === "input" && n.props.type === "checkbox",
+      )!;
+      expect(enCheckbox.props.disabled).toBe(true);
+      const retryLabel = zh ? "重新讀取 English" : "Retry loading English";
+      const retryBtn = elements(enGroup).find(
+        (n) => n.type === "button" && n.props.children === retryLabel,
+      )!;
+      expect(retryBtn).toBeDefined();
+
+      // First retry fails again, keeping the alert and retrying only English.
+      reloadCalls.length = 0;
+      (retryBtn.props.onClick as () => void)();
+      await vi.waitFor(() => {
+        const notice = String(
+          elements(render()).find((n) => n.props.role === "status")?.props
+            .children,
+        );
+        expect(notice).toContain(
+          zh
+            ? "重新讀取以下語言仍失敗：English"
+            : "Still unable to reload: English",
+        );
+      });
+      expect(reloadCalls).toEqual(["en"]);
+
+      // Second retry succeeds, clearing the alert and updating approved count.
+      reloadCalls.length = 0;
+      const retryBtn2 = elements(render()).find(
+        (n) => n.type === "button" && n.props.children === retryLabel,
+      )!;
+      (retryBtn2.props.onClick as () => void)();
+      await vi.waitFor(() => {
+        const notice = String(
+          elements(render()).find((n) => n.props.role === "status")?.props
+            .children,
+        );
+        expect(notice).toContain(
+          zh ? "已重新讀取 English" : "Reloaded English",
+        );
+      });
+      expect(reloadCalls).toEqual(["en"]);
+      const recovered = render();
+      expect(
+        elements(recovered).find((n) => n.props.role === "alert"),
+      ).toBeUndefined();
+      expect(onApprovedCountChange).toHaveBeenLastCalledWith(1);
+    },
+  );
+
+  it("offers a retry-all action when multiple languages fail to reload after approval", async () => {
+    resetHooks("direct");
+    let failReloads = false;
+    const reloadCalls: string[] = [];
+    const stepRequest = vi.fn(async (path: string): Promise<unknown> => {
+      if (path.startsWith("/api/admin/portfolio/faq?locale=")) {
+        const lang = path.split("locale=")[1];
+        reloadCalls.push(lang);
+        if (failReloads) throw new Error("SERVICE_NOT_READY");
+        return {
+          locale: lang,
+          bundle_id: "bundle-1",
+          entries: [
+            makeFaqEntry(`${lang}-a`, "project:adalin/alpha", {
+              question: `${lang} question`,
+              revision: 4,
+            }),
+          ],
+        };
+      }
+      if (path.includes("zh-TW-a/review")) {
+        failReloads = true;
+        throw new Error("FAQ_CONFLICT");
+      }
+      return {};
+    }) as unknown as <T>(path: string, options?: RequestInit) => Promise<T>;
+    const render = () => {
+      hooks.cursor = 0;
+      const tree = VisitorQuestionsStep({
+        locale: "zh-TW",
+        siteLanguages: ["zh-TW", "en"],
+        request: stepRequest,
+        repositories: ["adalin/alpha"],
+        bundleId: "bundle-1",
+      });
+      flushEffects();
+      return tree;
+    };
+
+    render();
+    let loadedTree!: ReactNode;
+    await vi.waitFor(() => {
+      loadedTree = render();
+      expect(
+        elements(loadedTree).some(
+          (n) => n.type === "button" && n.props.children === "核准勾選的 2 題",
+        ),
+      ).toBe(true);
+    });
+    const approveBtn = elements(loadedTree).find(
+      (n) => n.type === "button" && n.props.children === "核准勾選的 2 題",
+    )!;
+    (approveBtn.props.onClick as () => void)();
+
+    await vi.waitFor(() => {
+      const status = elements(render()).find((n) => n.props.role === "status");
+      expect(String(status?.props.children)).toContain("繁體中文、English");
+    });
+    const failed = render();
+    const statusText = String(
+      elements(failed).find((n) => n.props.role === "status")?.props.children,
+    );
+    expect(statusText).not.toContain("已重新載入所有語言");
+    const retryAllBtn = elements(failed).find(
+      (n) => n.type === "button" && n.props.children === "重新讀取失敗的語言",
+    )!;
+    expect(retryAllBtn).toBeDefined();
+
+    failReloads = false;
+    reloadCalls.length = 0;
+    (retryAllBtn.props.onClick as () => void)();
+    await vi.waitFor(() => {
+      expect(
+        elements(render()).find((n) => n.props.role === "alert"),
+      ).toBeUndefined();
+    });
+    expect(reloadCalls).toEqual(["zh-TW", "en"]);
+  });
 });
 
 describe("Stage D Part 4: Pages save-then-download and root URL warning", () => {

@@ -38,7 +38,7 @@
 .guided-analysis__source-chip a {
   background: var(--px-surface-alt);
   border-radius: 0;
-  font-size: 14px;
+  font-size: var(--px-text-control);
   border: 2px solid var(--px-line);
   padding: 0.25rem 0.55rem;
 }
@@ -82,7 +82,7 @@
   box-shadow: 4px 4px 0 var(--px-shadow);
   border-radius: 0;
   color: var(--px-ink);
-  font-size: 13px;
+  font-size: var(--px-text-meta);
   max-width: min(20rem, calc(100vw - 2rem));
   padding: 0.65rem 0.85rem;
 }
@@ -151,7 +151,7 @@
 
 .guided-analysis__more {
   flex: none;
-  font-size: 13px;
+  font-size: var(--px-text-meta);
 }
 
 .guided-analysis__body {
@@ -177,21 +177,48 @@
 
 .guided-analysis__body .guided-analysis__missing {
   color: var(--px-muted);
-  font-size: 13px;
+  font-size: var(--px-text-meta);
   margin: 0.25rem 0 0;
 }
 
 .guided-analysis a,
-.guided-analysis .guided-analysis__info:hover:not(:disabled),
-.guided-analysis .guided-analysis__toggle:hover:not(:disabled) {
+.guided-analysis
+  .guided-analysis__info:hover:not(:disabled):not([aria-disabled="true"]),
+.guided-analysis
+  .guided-analysis__toggle:hover:not(:disabled):not([aria-disabled="true"]) {
   color: var(--px-accent);
+}
+
+.guided-analysis
+  .guided-analysis__info:is(:hover, :active):not(:disabled):not(
+    [aria-disabled="true"]
+  ),
+.guided-analysis
+  .guided-analysis__toggle:is(:hover, :active):not(:disabled):not(
+    [aria-disabled="true"]
+  ) {
+  box-shadow: none;
+  transform: none;
+}
+
+.guided-analysis .guided-analysis__info:disabled,
+.guided-analysis .guided-analysis__info[aria-disabled="true"],
+.guided-analysis .guided-analysis__toggle:disabled,
+.guided-analysis .guided-analysis__toggle[aria-disabled="true"] {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--px-muted);
+  cursor: not-allowed;
+  opacity: 1;
+  transform: none;
 }
 
 .guided-analysis button:focus-visible,
 .guided-analysis a:focus-visible,
 .guided-analysis__popover [role="dialog"]:focus-visible {
-  outline: 3px solid var(--px-accent);
-  outline-offset: 2px;
+  outline: 3px solid var(--px-focus);
+  outline-offset: 4px;
 }
 
 .guided-analysis__actions {

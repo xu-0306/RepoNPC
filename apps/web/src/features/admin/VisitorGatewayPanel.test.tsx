@@ -125,8 +125,8 @@ describe("visitor gateway panel", () => {
       // What the visitor gets without it, and what it adds.
       expect(markup).toContain(
         zh
-          ? "不做這一段，訪客也能打開你的聊天頁，看到常見問答和「休息中」訊息。"
-          : "Skip this section and visitors can still open your chat page. They see the FAQ and a resting message.",
+          ? "略過這一步，訪客仍可瀏覽專案，也可點選已核准的常見問題。"
+          : "Even if you skip this step, visitors can browse projects and select any approved questions.",
       );
       expect(markup).toContain(
         zh

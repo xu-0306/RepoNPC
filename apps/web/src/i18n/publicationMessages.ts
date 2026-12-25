@@ -52,23 +52,6 @@ const publicationLive = {
     resume:
       "Follow the guidance above, then prepare the NPC again to continue where it stopped.",
   },
-  es: {
-    waiting: "Esperando respuesta de la IA",
-    thinking: "La IA está razonando…",
-    generating: "La IA está redactando las descripciones…",
-    stopped: "Se pausaron las descripciones del código.",
-    summary: "Resumen del razonamiento de la IA (sin verificar)",
-    timeout: "El servicio de IA no respondió en 5 minutos",
-    noResponse: "El servicio de IA no pudo completar la solicitud",
-    status: (status: number) => `El proveedor de IA respondió con ${status}`,
-    providerQuote: [": «", "»"],
-    retry: (time: string, attempt: number, attempts: number) =>
-      `Reintento en ${time} (${attempt} de ${attempts})`,
-    eta: (time: string) => `Tiempo restante estimado: ${time}`,
-    calculating: "Calculando",
-    resume:
-      "Sigue las indicaciones anteriores y vuelve a preparar el NPC para continuar donde se interrumpió.",
-  },
 } satisfies Record<Exclude<LanguageTag, "zh-CN">, PublicationLiveMessages>;
 
 export interface PublicationMessages {
@@ -290,70 +273,6 @@ export const publicationMessages = {
         `Turning content into searchable data ${done}/${total} passages`,
       verify:
         "Checking that the new version is complete; it is applied once it passes",
-    },
-  },
-  es: {
-    running: (done: number, total: number) =>
-      `Preparando descripciones del código ${done}/${total}`,
-    missing: (count: number, percent: string) =>
-      `El ${percent} de los fragmentos de código no tiene descripción (${count} fragmentos). Vuelve a actualizar el NPC para completarlas.`,
-    live: publicationLive.es,
-    unavailable:
-      "Esta vez no hay descripciones del código (no hay un modelo de análisis disponible).",
-    activityTitle: "Progreso de la preparación (en vivo)",
-    activityLastTitle: "Progreso de la última preparación",
-    activityHint:
-      "La estimación de abajo se actualiza a medida que se completan los lotes. Puedes salir de esta página y volver.",
-    activityLabel: "Registro del progreso de la preparación",
-    elapsed: (seconds: number) =>
-      `Transcurrido ${formatDuration(seconds, "es", "elapsed")}`,
-    activityNow: "En curso",
-    activityHistory: "Pasos realizados",
-    activityRecent: (count: number) =>
-      `${count === 1 ? "Último paso" : `Últimos ${count} pasos`}`,
-    activityEarlier: (count: number) =>
-      `Mostrar ${count} ${count === 1 ? "paso anterior" : "pasos anteriores"}`,
-    activitySampleToggle: "Ver descripción",
-    sampleLabel: "Última descripción",
-    activityCount: (done: number, total: number) => `${done}/${total}`,
-    activityMeter: {
-      batch: {
-        label: "Preparando descripciones del código",
-        unit: (total: number) => (total === 1 ? "lote" : "lotes"),
-      },
-      embed: {
-        label: "Preparando el contenido para la búsqueda",
-        unit: (total: number) => (total === 1 ? "fragmento" : "fragmentos"),
-      },
-    },
-    activity: {
-      repository: "Obteniendo el proyecto desde GitHub",
-      read: (files: number, passages: number) =>
-        `Leídos ${files} archivos, divididos en ${passages} fragmentos`,
-      describeBatch: (
-        done: number,
-        total: number,
-        count: number,
-        files: number,
-      ) => ({
-        prefix: `Lote ${done}/${total}: `,
-        action: `el modelo describe ${count} fragmentos de código`,
-        suffix: ` de ${files} archivos`,
-      }),
-      describeRetry: (count: number) =>
-        `${count} fragmentos no se escribieron; se pide al modelo una vez más`,
-      describeDone: (
-        done: number,
-        total: number,
-        described: number,
-        cached: number,
-        missing: number,
-      ) =>
-        `Lote ${done}/${total} listo: ${described} nuevos, ${cached} reutilizados${missing > 0 ? `, ${missing} sin escribir` : ""}`,
-      embed: (done: number, total: number) =>
-        `Convirtiendo el contenido en datos de búsqueda ${done}/${total} fragmentos`,
-      verify:
-        "Comprobando que la versión nueva esté completa; se aplica cuando pase",
     },
   },
 } satisfies Record<LanguageTag, PublicationMessages>;

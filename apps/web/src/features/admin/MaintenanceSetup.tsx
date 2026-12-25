@@ -10,6 +10,7 @@ import {
 export interface MaintenanceSetupProps {
   locale: Locale;
   sendRequest: (path: string, init?: RequestInit) => Promise<Response>;
+  onStatusChange?: (status: MaintenanceStatus) => void;
 }
 
 const ROOT = "/api/admin/maintenance";
@@ -210,18 +211,24 @@ function rejectedRestore(error: unknown): boolean {
   ].includes(errorCode(error));
 }
 
+type LocalizedMessage = { format: (targetLocale: Locale) => string };
+
 /** Only the existing authenticated request boundary may communicate with the host. */
 export function MaintenanceSetup({
   locale,
   sendRequest,
+  onStatusChange,
 }: MaintenanceSetupProps) {
-  const copy = adminCopy(locale, COPY);
   const [status, setStatus] = useState<MaintenanceStatus | null>(null);
   const [restorePreview, setRestorePreview] =
     useState<MaintenanceRestorePreview | null>(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [errorMessage, setErrorMessage] = useState<LocalizedMessage | null>(
+    null,
+  );
+  const [noticeMessage, setNoticeMessage] = useState<LocalizedMessage | null>(
+    null,
+  );
   const [backupDownloadUrl, setBackupDownloadUrl] = useState<string | null>(
     null,
   );
@@ -229,6 +236,15 @@ export function MaintenanceSetup({
   const mounted = useRef(false);
   const operation = useRef<AbortController | null>(null);
   const restorationAccepted = useRef(false);
+  const sendRequestRef = useRef(sendRequest);
+  sendRequestRef.current = sendRequest;
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
+
+  const applyStatus = useCallback((value: MaintenanceStatus) => {
+    setStatus(value);
+    onStatusChangeRef.current?.(value);
+  }, []);
 
   const current = useCallback(
     (controller: AbortController, generation: number) =>
@@ -253,8 +269,8 @@ export function MaintenanceSetup({
       const generation = lifetime.current;
       operation.current = controller;
       setPending(true);
-      setError("");
-      setNotice("");
+      setErrorMessage(null);
+      setNoticeMessage(null);
       try {
         await action(controller, generation);
       } catch (caught) {
@@ -264,11 +280,15 @@ export function MaintenanceSetup({
           restorationAccepted.current = true;
           setRestorePreview(null);
           setStatus(null);
-          setError(adminCopy(locale, COPY).uncertain);
+          setErrorMessage({
+            format: (targetLocale) => adminCopy(targetLocale, COPY).uncertain,
+          });
         } else {
           if (errorCode(caught) === "RESTORE_PREVIEW_EXPIRED")
             setRestorePreview(null);
-          setError(failureMessage(locale, caught));
+          setErrorMessage({
+            format: (targetLocale) => failureMessage(targetLocale, caught),
+          });
         }
       } finally {
         if (current(controller, generation)) {
@@ -277,19 +297,19 @@ export function MaintenanceSetup({
         }
       }
     },
-    [current, locale],
+    [current],
   );
 
   const refresh = useCallback(
     () =>
       run(async (controller, generation) => {
-        const response = await sendRequest(`${ROOT}/status`, {
+        const response = await sendRequestRef.current(`${ROOT}/status`, {
           signal: controller.signal,
         });
         const value = (await response.json()) as MaintenanceStatus;
-        if (current(controller, generation)) setStatus(value);
+        if (current(controller, generation)) applyStatus(value);
       }),
-    [run, sendRequest, current],
+    [applyStatus, current, run],
   );
 
   useEffect(() => {
@@ -307,7 +327,7 @@ export function MaintenanceSetup({
   async function backup(password: string) {
     await run(async (controller, generation) => {
       setBackupDownloadUrl(null);
-      const response = await sendRequest(`${ROOT}/backup`, {
+      const response = await sendRequestRef.current(`${ROOT}/backup`, {
         method: "POST",
         body: JSON.stringify({ password }),
         signal: controller.signal,
@@ -327,16 +347,23 @@ export function MaintenanceSetup({
       )
         throw new Error();
       setBackupDownloadUrl(location);
-      setNotice(copy.backup);
+      setNoticeMessage({
+        format: (targetLocale) => adminCopy(targetLocale, COPY).backup,
+      });
       try {
-        const statusResponse = await sendRequest(`${ROOT}/status`, {
+        const statusResponse = await sendRequestRef.current(`${ROOT}/status`, {
           signal: controller.signal,
         });
         const updated = (await statusResponse.json()) as MaintenanceStatus;
-        if (current(controller, generation)) setStatus(updated);
+        if (current(controller, generation)) applyStatus(updated);
       } catch {
         if (current(controller, generation))
-          setNotice(`${copy.backup} ${copy.backupStatusUnavailable}`);
+          setNoticeMessage({
+            format: (targetLocale) => {
+              const localized = adminCopy(targetLocale, COPY);
+              return `${localized.backup} ${localized.backupStatusUnavailable}`;
+            },
+          });
       }
     });
   }
@@ -347,7 +374,7 @@ export function MaintenanceSetup({
       const body = new FormData();
       body.append("backup", file);
       body.append("password", password);
-      const response = await sendRequest(`${ROOT}/restore/inspect`, {
+      const response = await sendRequestRef.current(`${ROOT}/restore/inspect`, {
         method: "POST",
         body,
         signal: controller.signal,
@@ -355,14 +382,16 @@ export function MaintenanceSetup({
       const value = (await response.json()) as MaintenanceRestorePreview;
       if (!current(controller, generation)) return;
       setRestorePreview(value);
-      setNotice(copy.inspected);
+      setNoticeMessage({
+        format: (targetLocale) => adminCopy(targetLocale, COPY).inspected,
+      });
     });
   }
 
   async function restore(previewId: string) {
     if (restorePreview?.preview_id !== previewId) return;
     await run(async (controller, generation) => {
-      const response = await sendRequest(`${ROOT}/restore`, {
+      const response = await sendRequestRef.current(`${ROOT}/restore`, {
         method: "POST",
         body: JSON.stringify({ preview_id: previewId, confirmed: true }),
         signal: controller.signal,
@@ -374,34 +403,43 @@ export function MaintenanceSetup({
       restorationAccepted.current = true;
       setRestorePreview(null);
       setStatus(null);
-      setNotice(copy.restoring);
+      setNoticeMessage({
+        format: (targetLocale) => adminCopy(targetLocale, COPY).restoring,
+      });
     }, true);
   }
 
   async function cancel() {
     const previewId = restorePreview?.preview_id;
     if (!previewId) {
-      setNotice(copy.cancelled);
+      setNoticeMessage({
+        format: (targetLocale) => adminCopy(targetLocale, COPY).cancelled,
+      });
       return;
     }
     await run(async (controller, generation) => {
-      await sendRequest(`${ROOT}/restore/${encodeURIComponent(previewId)}`, {
-        method: "DELETE",
-        signal: controller.signal,
-      });
+      await sendRequestRef.current(
+        `${ROOT}/restore/${encodeURIComponent(previewId)}`,
+        {
+          method: "DELETE",
+          signal: controller.signal,
+        },
+      );
       if (!current(controller, generation)) return;
       setRestorePreview(null);
-      setNotice(copy.cancelled);
+      setNoticeMessage({
+        format: (targetLocale) => adminCopy(targetLocale, COPY).cancelled,
+      });
     });
   }
 
   async function updateStatus(
     path: "/pin" | "/gateway/stop",
     body: object | null,
-    message: string,
+    messageKey: "pinned" | "unpinned" | "stopped",
   ) {
     await run(async (controller, generation) => {
-      const response = await sendRequest(`${ROOT}${path}`, {
+      const response = await sendRequestRef.current(`${ROOT}${path}`, {
         ...(body
           ? { method: "POST", body: JSON.stringify(body) }
           : { method: "DELETE" }),
@@ -409,8 +447,10 @@ export function MaintenanceSetup({
       });
       const value = (await response.json()) as MaintenanceStatus;
       if (!current(controller, generation)) return;
-      setStatus(value);
-      setNotice(message);
+      applyStatus(value);
+      setNoticeMessage({
+        format: (targetLocale) => adminCopy(targetLocale, COPY)[messageKey],
+      });
     });
   }
 
@@ -419,8 +459,8 @@ export function MaintenanceSetup({
       locale={locale}
       status={status}
       pending={pending || restorationAccepted.current}
-      error={error}
-      notice={notice}
+      error={errorMessage ? errorMessage.format(locale) : ""}
+      notice={noticeMessage ? noticeMessage.format(locale) : ""}
       backupDownloadUrl={backupDownloadUrl}
       restorePreview={restorePreview}
       onRefresh={() => void refresh()}
@@ -433,11 +473,11 @@ export function MaintenanceSetup({
         void updateStatus(
           "/pin",
           { bundle_id: bundleId, confirmed: true },
-          copy.pinned,
+          "pinned",
         );
       }}
-      onUnpin={() => void updateStatus("/pin", null, copy.unpinned)}
-      onStopGateway={() => void updateStatus("/gateway/stop", {}, copy.stopped)}
+      onUnpin={() => void updateStatus("/pin", null, "unpinned")}
+      onStopGateway={() => void updateStatus("/gateway/stop", {}, "stopped")}
     />
   );
 }

@@ -34,3 +34,36 @@ it("keeps line breaks and indentation in quoted citation excerpts", () => {
     /\.visitor-page \.citations \.citation-excerpt\s*\{[^}]*white-space: pre-wrap;/,
   );
 });
+
+it("gives both citations and processing disclosures at least 44px touch height", () => {
+  const summaries =
+    css.match(
+      /\.visitor-page \.citations > summary,\s*\.visitor-page \.chat-process__details > summary\s*\{([^}]+)\}/,
+    )?.[1] ?? "";
+  expect(
+    Number(summaries.match(/min-block-size:\s*(\d+)px/)?.[1] ?? 0),
+  ).toBeGreaterThanOrEqual(44);
+  expect(
+    Number(summaries.match(/min-inline-size:\s*(\d+)px/)?.[1] ?? 0),
+  ).toBeGreaterThanOrEqual(44);
+
+  const citationLink =
+    css.match(/\.visitor-page \.citations a\s*\{([^}]+)\}/)?.[1] ?? "";
+  expect(
+    Number(citationLink.match(/min-block-size:\s*(\d+)px/)?.[1] ?? 0),
+  ).toBeGreaterThanOrEqual(44);
+});
+
+it("avoids clipping the mobile appearance panel and enforces contrast-safe underlined links", () => {
+  expect(css).not.toContain("max-height: 48dvh");
+  expect(css).toMatch(/\.visitor-appearance-panel\s*\{[^}]*flex:\s*0 0 auto;/);
+  expect(css).toMatch(
+    /\.visitor-page\s*\{[^}]*--visitor-link:\s*var\(--px-ink\);/,
+  );
+  expect(css).toMatch(
+    /\.visitor-profile-links a,\s*\.visitor-project-card a\s*\{[^}]*color:\s*var\(--visitor-link\);[^}]*text-decoration:\s*underline;/,
+  );
+  expect(css).toMatch(
+    /\.visitor-page \.citations a,\s*\.visitor-page \.turn a\s*\{[^}]*color:\s*var\(--visitor-link\);[^}]*text-decoration:\s*underline;/,
+  );
+});

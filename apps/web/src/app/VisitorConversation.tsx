@@ -1,8 +1,9 @@
-import { messageLocale, messages, outsideScopeStatus } from "../i18n/messages";
-import type { LanguageTag } from "../i18n/languages";
+import { messageLocale, messages } from "../i18n/messages";
+import { endonym, type LanguageTag } from "../i18n/languages";
 import { useEffect, useState } from "react";
 import { AnswerText } from "./AnswerText";
 import type { ChatProcess } from "./visitorChat";
+import { focusCitationInTurn } from "./visitorFocus";
 import {
   CharacterRenderer,
   type CharacterMovement,
@@ -117,6 +118,8 @@ interface Props {
   characterMovement?: CharacterMovement;
   characterState?: CharacterState;
   reducedMotion?: boolean;
+  showOriginLanguage?: boolean;
+  onCitationJump?: () => void;
 }
 
 type MessageCopy = (typeof messages)[LanguageTag];
@@ -157,6 +160,8 @@ export function VisitorConversation({
   characterMovement,
   characterState = "idle",
   reducedMotion = false,
+  showOriginLanguage = true,
+  onCitationJump,
 }: Props) {
   const copy = messages[locale];
   if (turns.length === 0) return null;
@@ -170,149 +175,211 @@ export function VisitorConversation({
       className="conversation"
       lang={messageLocale(locale)}
     >
-      {turns.map((turn) => (
-        <li className={`turn turn--${turn.role}`} key={turn.id}>
-          {turn.role === "assistant" && (
-            <ConversationAvatar
-              assetUrl={characterAssetUrl}
-              frameDurationMs={characterFrameDurationMs}
-              movement={characterMovement}
-              characterState={characterState}
-              copy={copy}
-              isLatest={turn.id === latestAssistantId}
-              reducedMotion={reducedMotion}
-            />
-          )}
-          {turn.process && (
-            <ProcessingDetails
-              process={turn.process}
-              locale={locale}
-              contentLocale={turn.locale ?? locale}
-            />
-          )}
-          <div
-            className="turn__body"
-            lang={
-              turn.contentKey
-                ? messageLocale(locale)
-                : (turn.answerLanguage ?? turn.locale ?? locale)
-            }
+      {turns.map((turn) => {
+        const turnOriginLocale = turn.answerLanguage ?? turn.locale;
+        const turnCitationIds =
+          turn.role === "assistant" && turn.citations?.length
+            ? new Set(turn.citations.map((citation) => citation.id))
+            : undefined;
+        return (
+          <li
+            className={`turn turn--${turn.role}`}
+            data-turn-id={turn.id}
+            key={turn.id}
+            tabIndex={turn.role === "assistant" ? -1 : undefined}
           >
-            <AnswerText
-              inline={turn.role === "assistant"}
+            {turn.role === "assistant" && (
+              <ConversationAvatar
+                assetUrl={characterAssetUrl}
+                frameDurationMs={characterFrameDurationMs}
+                movement={characterMovement}
+                characterState={characterState}
+                copy={copy}
+                isLatest={turn.id === latestAssistantId}
+                reducedMotion={reducedMotion}
+              />
+            )}
+            {turn.process && (
+              <ProcessingDetails
+                process={turn.process}
+                locale={locale}
+                contentLocale={turn.locale ?? locale}
+              />
+            )}
+            {showOriginLanguage &&
+              turn.role === "assistant" &&
+              !turn.contentKey &&
+              turnOriginLocale &&
+              turnOriginLocale !== locale && (
+                <p className="turn__origin-lang px-meta">
+                  {copy.turnOriginalLanguage(endonym(turnOriginLocale))}
+                </p>
+              )}
+            <div
+              className="turn__body"
               lang={
                 turn.contentKey
                   ? messageLocale(locale)
                   : (turn.answerLanguage ?? turn.locale ?? locale)
               }
-              text={
-                turn.contentKey
-                  ? copy[turn.contentKey]
-                  : turn.content ||
-                    (turn.role === "assistant" && pending && !turn.process
-                      ? copy.streamingAnswer
-                      : "")
-              }
-            />
-          </div>
-          {turn.repeatNoMatchHint && <p>{copy.rephraseQuestion}</p>}
-          {turn.suggestedQuestions && turn.suggestedQuestions.length > 0 && (
-            <ul className="answer-suggestions">
-              {[...new Set(turn.suggestedQuestions)].map((suggestion) => (
-                <li key={suggestion}>
-                  <button
-                    disabled={
-                      pending ||
-                      !(canAskSuggestion?.(suggestion) ?? chatAvailable)
-                    }
-                    onClick={() => onRetry(suggestion)}
-                    lang={turn.locale ?? locale}
-                    type="button"
-                  >
-                    {suggestion}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {turn.projectLinks && turn.projectLinks.length > 0 && (
-            <ul>
-              {turn.projectLinks.map(({ label, url }) => (
-                <li key={label}>
-                  <a href={url} rel="noopener noreferrer" target="_blank">
-                    {label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
-          {turn.contactLink && (
-            <p>
-              <a
-                href={turn.contactLink.url}
-                lang={turn.locale ?? locale}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                {turn.contactLink.label}
-              </a>
-            </p>
-          )}
-          {(turn.failed || turn.noMatchKind === "temporary") &&
-            turn.retryQuestion && (
-              <button
-                className="px-button px-button--secondary"
-                disabled={pending || !chatAvailable}
-                onClick={() => onRetry(turn.retryQuestion ?? "")}
-                type="button"
-              >
-                {turn.noMatchKind === "temporary" ? copy.askAgain : copy.retry}
-              </button>
-            )}
-          {turn.citations && turn.citations.length > 0 && (
-            <details className="citations">
-              <summary>{copy.citations}</summary>
-              <ul>
-                {turn.citations.map((citation) => (
-                  <li key={citation.id}>
-                    <a
-                      href={citation.url}
-                      lang={turn.locale ?? locale}
-                      rel="noopener noreferrer"
-                      target="_blank"
-                    >
-                      {citation.id}: {citation.title}
-                    </a>
-                    <p
-                      className="citation-excerpt"
-                      lang={turn.locale ?? locale}
-                    >
-                      {citationExcerpt(citation)}
+            >
+              <AnswerText
+                citationIds={turnCitationIds}
+                citationMarkerLabel={copy.citationJump}
+                inline={turn.role === "assistant"}
+                lang={
+                  turn.contentKey
+                    ? messageLocale(locale)
+                    : (turn.answerLanguage ?? turn.locale ?? locale)
+                }
+                onSelectCitation={(citationId, trigger) => {
+                  focusCitationInTurn(citationId, trigger, onCitationJump);
+                }}
+                text={
+                  turn.contentKey
+                    ? copy[turn.contentKey]
+                    : turn.content ||
+                      (turn.role === "assistant" && pending && !turn.process
+                        ? copy.streamingAnswer
+                        : "")
+                }
+              />
+            </div>
+            {turn.repeatNoMatchHint && <p>{copy.rephraseQuestion}</p>}
+            {turn.suggestedQuestions &&
+              turn.suggestedQuestions.length > 0 &&
+              (() => {
+                const uniqueTurnSuggestions = [
+                  ...new Set(turn.suggestedQuestions),
+                ];
+                const hasAskableOffline =
+                  !chatAvailable &&
+                  uniqueTurnSuggestions.some((suggestion) =>
+                    Boolean(canAskSuggestion?.(suggestion)),
+                  );
+                const suggestionGroupLabel = chatAvailable
+                  ? copy.suggestionActionAsk
+                  : hasAskableOffline
+                    ? copy.suggestionActionApproved
+                    : copy.suggestionActionUnavailable;
+                return (
+                  <div className="answer-suggestions-group">
+                    <p className="answer-suggestions__label px-meta">
+                      {suggestionGroupLabel}
                     </p>
-                    <dl>
-                      <dt>{copy.citationClass}</dt>
-                      <dd>
-                        {citationLabel(
-                          citation.evidence_class,
-                          ownerName,
-                          copy,
-                        )}
-                      </dd>
-                      <dt>{copy.citationLocation}</dt>
-                      <dd>
-                        {citation.evidence_class === "REPOSITORY_METADATA"
-                          ? citation.repository
-                          : `${citation.repository} / ${citation.path}:${citation.start_line}-${citation.end_line}`}{" "}
-                        @ {citation.commit_sha.slice(0, 12)}
-                      </dd>
-                    </dl>
+                    <ul
+                      aria-label={suggestionGroupLabel}
+                      className="answer-suggestions"
+                    >
+                      {uniqueTurnSuggestions.map((suggestion) => {
+                        const askable =
+                          canAskSuggestion?.(suggestion) ?? chatAvailable;
+                        const action = chatAvailable
+                          ? "ask"
+                          : askable
+                            ? "approved"
+                            : "unavailable";
+                        return (
+                          <li key={suggestion}>
+                            <button
+                              className="px-chip"
+                              data-suggestion-action={action}
+                              disabled={pending || !askable}
+                              onClick={() => onRetry(suggestion)}
+                              lang={turn.locale ?? locale}
+                              type="button"
+                            >
+                              {suggestion}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })()}
+            {turn.projectLinks && turn.projectLinks.length > 0 && (
+              <ul>
+                {turn.projectLinks.map(({ label, url }) => (
+                  <li key={label}>
+                    <a href={url} rel="noopener noreferrer" target="_blank">
+                      {label}
+                    </a>
                   </li>
                 ))}
               </ul>
-            </details>
-          )}
-        </li>
-      ))}
+            )}
+            {turn.contactLink && (
+              <p>
+                <a
+                  href={turn.contactLink.url}
+                  lang={turn.locale ?? locale}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  {turn.contactLink.label}
+                </a>
+              </p>
+            )}
+            {(turn.failed || turn.noMatchKind === "temporary") &&
+              turn.retryQuestion && (
+                <button
+                  className="px-button px-button--secondary"
+                  disabled={pending || !chatAvailable}
+                  onClick={() => onRetry(turn.retryQuestion ?? "")}
+                  type="button"
+                >
+                  {turn.noMatchKind === "temporary"
+                    ? copy.askAgain
+                    : copy.retry}
+                </button>
+              )}
+            {turn.citations && turn.citations.length > 0 && (
+              <details className="citations">
+                <summary>{copy.citations}</summary>
+                <ul>
+                  {turn.citations.map((citation) => (
+                    <li key={citation.id}>
+                      <a
+                        data-citation-id={citation.id}
+                        href={citation.url}
+                        lang={turn.locale ?? locale}
+                        rel="noopener noreferrer"
+                        target="_blank"
+                      >
+                        {citation.id}: {citation.title}
+                      </a>
+                      <p
+                        className="citation-excerpt"
+                        lang={turn.locale ?? locale}
+                      >
+                        {citationExcerpt(citation)}
+                      </p>
+                      <dl>
+                        <dt>{copy.citationClass}</dt>
+                        <dd>
+                          {citationLabel(
+                            citation.evidence_class,
+                            ownerName,
+                            copy,
+                          )}
+                        </dd>
+                        <dt>{copy.citationLocation}</dt>
+                        <dd>
+                          {citation.evidence_class === "REPOSITORY_METADATA"
+                            ? citation.repository
+                            : `${citation.repository} / ${citation.path}:${citation.start_line}-${citation.end_line}`}{" "}
+                          @ {citation.commit_sha.slice(0, 12)}
+                        </dd>
+                      </dl>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -345,23 +412,12 @@ function ProcessingDetails({
   const latest = process.currentStage ?? process.stages.at(-1);
   return (
     <div className="chat-process" aria-live="off" lang={messageLocale(locale)}>
-      <p
-        className="chat-process__status"
-        role="status"
-        aria-live="polite"
-        lang={
-          process.status === "outsideScope" && locale === "es"
-            ? locale
-            : undefined
-        }
-      >
+      <p className="chat-process__status" role="status" aria-live="polite">
         {process.status === "pending"
           ? latest
             ? copy.processingStages[latest]
             : copy.processingConnecting
-          : process.status === "outsideScope"
-            ? outsideScopeStatus[locale]
-            : copy.processingStatus[process.status]}
+          : copy.processingStatus[process.status]}
       </p>
       <details className="chat-process__details">
         <summary aria-label={copy.processingDetails}>

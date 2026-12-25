@@ -2344,6 +2344,7 @@ function RepositoriesStep({
               {accountInvalid ? copy.invalidAccount : ""}
             </p>
             <button
+              className="px-button px-button--secondary"
               aria-describedby={
                 discoverReason ? "guided-discover-reason" : undefined
               }
@@ -2380,7 +2381,11 @@ function RepositoriesStep({
               id="guided-manual-ref"
               name="ref"
             />
-            <button disabled={state.selectionConfirmed || busy} type="submit">
+            <button
+              className="px-button px-button--secondary"
+              disabled={state.selectionConfirmed || busy}
+              type="submit"
+            >
               {copy.resolve}
             </button>
           </form>
@@ -2424,7 +2429,10 @@ function RepositoriesStep({
           <p>{copy.noRepositories}</p>
         )}
       </section>
-      <footer className="p4-w1-confirm">
+      <footer
+        className="p4-w1-confirm"
+        data-has-selection={selectedCount > 0 ? "true" : undefined}
+      >
         <button
           className="px-button px-button--primary"
           aria-describedby={selectionDescribedBy}
@@ -2483,7 +2491,12 @@ function AnalysisModelStatusPanel({
     >
       <div>
         <h3 id="guided-provider-heading">{copy.providerHeading}</h3>
-        <button disabled={busy || pending} onClick={onRefresh} type="button">
+        <button
+          className="px-button px-button--secondary"
+          disabled={busy || pending}
+          onClick={onRefresh}
+          type="button"
+        >
           {copy.refreshProvider}
         </button>
       </div>
@@ -3402,9 +3415,11 @@ function ProfileStep({
     : null;
   const footerReason = busy
     ? copy.disabledBusy
-    : !complete
-      ? copy.profileRequired
-      : null;
+    : state.rawYamlHasUnmappedChanges
+      ? copy.rawYamlWarning
+      : !complete
+        ? copy.profileRequired
+        : null;
   const confirmationDisabled = Boolean(
     footerReason || incompleteContributionsReason,
   );
@@ -4181,6 +4196,7 @@ export function GuidedOnboardingView({
           <h2 id="guided-advanced-heading">{copy.advancedMode}</h2>
           <p>{copy.advancedDescription}</p>
           <button
+            className="px-button px-button--secondary"
             disabled={busy}
             onClick={() => onAction({ type: "SET_MODE", mode: "guided" })}
             type="button"

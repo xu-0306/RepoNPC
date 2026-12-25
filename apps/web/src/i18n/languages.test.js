@@ -46,6 +46,9 @@ describe("language registry mirror", () => {
     }
     expect(endonym("xx")).toBe("xx");
     expect(isLanguageTag("xx")).toBe(false);
+    expect(isLanguageTag("es")).toBe(false);
+    expect(languageByTag("es")).toBeUndefined();
+    expect(TAGS).toEqual(["zh-TW", "zh-CN", "en"]);
     expect(languageByTag(TAGS[0])?.tag).toBe(TAGS[0]);
   });
 
@@ -67,7 +70,9 @@ describe("language registry mirror", () => {
     expect(chromeLocale("xx")).toBe("en");
     expect(englishName("xx")).toBe("xx");
     expect(titleMax("xx")).toBeUndefined();
+    expect(titleMax("es")).toBeUndefined();
     expect(deriveConverter(TAGS[0], "xx")).toBeUndefined();
+    expect(deriveConverter(TAGS[0], "es")).toBeUndefined();
   });
 });
 
@@ -95,13 +100,18 @@ describe("matchLocale", () => {
   });
 
   it.each([
-    ["es", "es"],
-    ["es-MX", "es"],
     ["zh-SG", "zh-CN"],
     ["zh-Hans-CN", "zh-CN"],
     ["zh-Hant-TW", "zh-TW"],
   ])("%s follows the longest supported prefix", (browserTag, expected) => {
     expect(matchLocale([browserTag], TAGS, "en")).toBe(expected);
+  });
+
+  it("treats removed es tags as unsupported and falls through to the next matching tag or fallback", () => {
+    expect(matchLocale(["es"], TAGS, "zh-TW")).toBe("zh-TW");
+    expect(matchLocale(["es-MX"], TAGS, "en")).toBe("en");
+    expect(matchLocale(["es-MX", "en-GB"], TAGS, "zh-TW")).toBe("en");
+    expect(matchLocale(["es-ES", "zh-CN"], TAGS, "en")).toBe("zh-CN");
   });
 
   it("normalises case, spaces and underscores", () => {

@@ -473,7 +473,9 @@ function validProfile(
       ids.has(scheme.id) ||
       !integer(scheme.version, Number.MAX_SAFE_INTEGER, 1) ||
       !isRecord(scheme.label) ||
-      Object.keys(scheme.label).sort().join(",") !== "en,zh-TW" ||
+      !["en,zh-TW", "en,zh-CN,zh-TW"].includes(
+        Object.keys(scheme.label).sort().join(","),
+      ) ||
       !Object.values(scheme.label).every(
         (label) => typeof label === "string" && label.trim().length > 0,
       ) ||

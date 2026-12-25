@@ -60,12 +60,15 @@ vi.mock("react", async (importOriginal) => ({
 }));
 vi.mock("../app/visitorData", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../app/visitorData")>()),
-  fetchPublicProfile: async (locale?: LanguageTag) =>
-    languageProfile(locale ?? legacyTags[0]!, legacyTags),
+  fetchPublicProfile: async (locale?: LanguageTag) => {
+    if (locale && locale === failingLocale) throw new Error("Unavailable");
+    return languageProfile(locale ?? legacyTags[0]!, legacyTags);
+  },
   fetchPublicFaq: () => new Promise(() => undefined),
   fetchPublicStatus: () => new Promise(() => undefined),
 }));
 
+let failingLocale: LanguageTag | undefined;
 const stored = new Map<string, string>();
 const storage = {
   getItem: vi.fn((key: string) => stored.get(key) ?? null),
@@ -74,6 +77,7 @@ const storage = {
 const cleanups: (() => void)[] = [];
 
 beforeEach(() => {
+  failingLocale = undefined;
   hooks.values = [];
   stored.clear();
   storage.getItem
@@ -182,11 +186,16 @@ describe("resolveLocaleIn", () => {
   it.each([
     { languages: ["zh-CN"], supported: SET, expected: "zh-CN" },
     { languages: ["zh-SG", "en"], supported: SET, expected: "zh-CN" },
-    { languages: ["es-MX"], supported: SET, expected: "es" },
+    { languages: ["es-MX"], supported: SET, expected: "zh-TW" },
+    { languages: ["es-MX", "en-GB"], supported: SET, expected: "en" },
     { languages: ["zh-CN"], supported: ["zh-TW", "en"], expected: "zh-TW" },
     { languages: ["es"], supported: ["en"], expected: "en" },
-    { languages: ["fr", "es"], supported: ["en", "es"], expected: "es" },
-    { languages: ["fr"], supported: ["es"], expected: "es" },
+    {
+      languages: ["fr", "zh-CN"],
+      supported: ["en", "zh-CN"],
+      expected: "zh-CN",
+    },
+    { languages: ["fr"], supported: ["zh-CN"], expected: "zh-CN" },
   ])(
     "matches $languages against $supported",
     ({ languages, supported, expected }) => {
@@ -196,10 +205,19 @@ describe("resolveLocaleIn", () => {
   );
 
   it("uses the stored choice only while the set still offers it", () => {
+    stored.set("reponpc.locale", "zh-CN");
+    vi.stubGlobal("navigator", { languages: ["en"] });
+    expect(resolveLocaleIn(SET, "en")).toBe("zh-CN");
+    expect(resolveLocaleIn(["zh-TW", "en"], "en")).toBe("en");
+  });
+
+  it("falls back normally when stored UI preference or browser language is removed es", () => {
     stored.set("reponpc.locale", "es");
-    vi.stubGlobal("navigator", { languages: ["zh-CN"] });
-    expect(resolveLocaleIn(SET, "en")).toBe("es");
-    expect(resolveLocaleIn(["zh-CN", "en"], "en")).toBe("zh-CN");
+    vi.stubGlobal("navigator", { languages: ["es-MX", "en-US"] });
+    expect(resolveLocaleIn(SET, "zh-TW")).toBe("en");
+    vi.stubGlobal("navigator", { languages: ["es"] });
+    expect(resolveLocaleIn(SET, "zh-TW")).toBe("zh-TW");
+    expect(resolveLocaleIn(["zh-CN", "en"], "en")).toBe("en");
   });
 
   it("returns the fallback when nothing matches and storage is unusable", () => {
@@ -209,11 +227,11 @@ describe("resolveLocaleIn", () => {
       },
     });
     vi.stubGlobal("navigator", { languages: ["de"] });
-    expect(resolveLocaleIn(["en", "es"], "es")).toBe("es");
+    expect(resolveLocaleIn(["en", "zh-CN"], "zh-CN")).toBe("zh-CN");
   });
 
   it("keeps the legacy pair wrapper on the two phase A languages", () => {
-    stored.set("reponpc.locale", "es");
+    stored.set("reponpc.locale", "zh-CN");
     vi.stubGlobal("navigator", { languages: ["es"] });
     expect(resolveInitialLocale()).toBe("zh-TW");
   });
@@ -227,7 +245,13 @@ describe("resolveLocaleIn", () => {
           const fallback = supported[0]!;
           vi.stubGlobal("navigator", { languages: [tag] });
           const expected = matchLocale([tag], supported, fallback);
-          for (const invalid of [undefined, "", "__proto__", "not-a-tag"]) {
+          for (const invalid of [
+            undefined,
+            "",
+            "__proto__",
+            "not-a-tag",
+            "es",
+          ]) {
             if (invalid !== undefined) stored.set("reponpc.locale", invalid);
             else stored.delete("reponpc.locale");
             expect(resolveLocaleIn(supported, fallback)).toBe(expected);
@@ -285,6 +309,22 @@ async function settled(app: "admin" | "visitor"): Promise<LocaleProps> {
   }
   return props;
 }
+
+it("keeps a way back to the default when the saved locale fails on startup", async () => {
+  failingLocale = legacyTags[1]!;
+  stored.set("reponpc.locale", failingLocale);
+  render("visitor");
+  await vi.waitFor(() => {
+    expect(render("visitor")).toMatchObject({
+      profileError: true,
+      availableLocales: legacyTags.map((tag) =>
+        expect.objectContaining({ tag }),
+      ),
+    });
+  });
+  render("visitor").onLocaleChange(legacyTags[0]!);
+  expect((await settled("visitor")).locale).toBe(legacyTags[0]);
+});
 
 describe.each(["admin", "visitor"] as const)("%s locale owner", (app) => {
   it.each(PAIR)(

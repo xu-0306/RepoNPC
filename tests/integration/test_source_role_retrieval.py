@@ -31,7 +31,6 @@ TECH_QUESTIONS = (
     "What technologies does this project use? Python FastAPI sqlite3",
     "這個專案用了哪些技術？Python FastAPI sqlite3",  # noqa: RUF001
     "这个项目使用哪些技术？Python FastAPI sqlite3",  # noqa: RUF001
-    "¿Qué tecnologías utiliza el proyecto? Python FastAPI sqlite3",
 )
 
 
@@ -54,7 +53,7 @@ def role_index(tmp_path):
         identity=provider.identity(),
         for_analysis=False,
     )
-    data = site_data(("en", "zh-TW", "zh-CN", "es"), default="en")
+    data = site_data(("en", "zh-TW", "zh-CN"), default="en")
     data["retrieval"] = analysis_config.model_dump(mode="json")["retrieval"]
     data["repositories"] = [
         {
@@ -74,10 +73,10 @@ def role_index(tmp_path):
         "pyproject.toml": '[project]\nname = "parcel"\ndependencies = ["fastapi", "sqlite3"]\n',
         "src/service.py": "import sqlite3\nfrom fastapi import FastAPI\n\napp = FastAPI()\n"
         "\ndef deliver(address):\n    return address.strip()\n",
-        "examples/client.py": 'def sample():\n    return "example walkthrough 範例 示例 ejemplo"\n',
+        "examples/client.py": 'def sample():\n    return "example walkthrough 範例 示例"\n',
         **{
             f"tests/test_delivery_{n}.py": f"def test_delivery_{n}():\n"
-            '    """Python FastAPI sqlite3 regression assertions 測試 测试 pruebas."""\n'
+            '    """Python FastAPI sqlite3 regression assertions 測試 测试."""\n'
             f"    assert {n} == {n}\n"
             for n in range(8)
         },
@@ -130,11 +129,9 @@ def test_technology_questions_keep_primary_and_readme_or_dependencies(role_index
         ("regression assertions", "test"),
         ("測試", "test"),
         ("测试", "test"),
-        ("pruebas", "test"),
         ("example walkthrough", "example"),
         ("範例", "example"),
         ("示例", "example"),
-        ("ejemplo", "example"),
     ],
 )
 def test_specific_test_and_example_queries_still_retrieve_supplements(role_index, question, role):
@@ -158,7 +155,7 @@ def test_role_weight_measurement_top_eight_before_after(role_index):
     assert reader.hybrid_candidates(question, query_vector=vector) == after
 
 
-@pytest.mark.parametrize("locale", ["en", "zh-TW", "zh-CN", "es"])
+@pytest.mark.parametrize("locale", ["en", "zh-TW", "zh-CN"])
 def test_comparison_with_real_role_index_keeps_both_projects_and_single_calls(role_index, locale):
     reader, provider = role_index
     bundles = Bundles()

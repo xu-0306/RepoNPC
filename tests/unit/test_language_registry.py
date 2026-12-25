@@ -13,9 +13,16 @@ from reponpc.config.models import Locale
 from reponpc.i18n import languages
 from reponpc.i18n.catalog import MESSAGES
 
-ENTRY: dict[str, Any] = languages.get_language("es").model_dump(
-    mode="json", by_alias=True, exclude_none=True
-)
+ENTRY: dict[str, Any] = {
+    "tag": "fr",
+    "endonym": "Français",
+    "english_name": "French",
+    "scripts": ["LATIN"],
+    "direction": "ltr",
+    "match": ["fr"],
+    "title_max": 80,
+    "chrome": "en",
+}
 
 
 def write_registry(tmp_path: Path, *entries: dict[str, Any], version: int = 1) -> Path:
@@ -25,12 +32,14 @@ def write_registry(tmp_path: Path, *entries: dict[str, Any], version: int = 1) -
 
 
 def test_registry_lists_exactly_the_locales_the_rest_of_the_code_knows() -> None:
+    assert languages.language_tags() == ("zh-TW", "zh-CN", "en")
     assert Locale is languages.Locale
     adapter = TypeAdapter(Locale)
     for tag in languages.language_tags():
         assert adapter.validate_python(tag) == tag
-    with pytest.raises(ValidationError, match="unknown language tag"):
-        adapter.validate_python("not-a-registry-tag")
+    for unknown in ("es", "not-a-registry-tag"):
+        with pytest.raises(ValidationError, match="unknown language tag"):
+            adapter.validate_python(unknown)
 
 
 def test_allowed_scripts_keep_the_values_the_old_hardcoded_table_held() -> None:
@@ -46,14 +55,15 @@ def test_every_entry_matches_itself_and_prefixes_are_unique() -> None:
         assert languages.get_language(language.tag) is language
 
 
-def test_unknown_tag_raises_key_error() -> None:
+@pytest.mark.parametrize("tag", ["xx", "es"])
+def test_unknown_tag_raises_key_error(tag: str) -> None:
     with pytest.raises(KeyError):
-        languages.get_language("xx")
+        languages.get_language(tag)
 
 
 def test_a_valid_extra_language_loads_and_the_packaged_file_still_validates(tmp_path: Path) -> None:
     registry = languages.load_language_registry(write_registry(tmp_path, ENTRY))
-    assert registry.languages[0].endonym == "Español"
+    assert registry.languages[0].endonym == "Français"
     assert languages.REGISTRY_PATH.is_file()
     assert languages.load_language_registry().languages == languages.LANGUAGES
 
@@ -61,25 +71,25 @@ def test_a_valid_extra_language_loads_and_the_packaged_file_still_validates(tmp_
 @pytest.mark.parametrize(
     ("entries", "version", "needle"),
     [
-        ([ENTRY, {**ENTRY, "match": ["es", "es-419"]}], 1, "unique"),
+        ([ENTRY, {**ENTRY, "match": ["fr", "fr-ca"]}], 1, "unique"),
         ([ENTRY], 2, "version"),
         ([{**ENTRY, "endonym": ""}], 1, "endonym"),
         ([{**ENTRY, "scripts": ["KLINGON"]}], 1, "KLINGON"),
         ([{**ENTRY, "scripts": []}], 1, "scripts"),
-        ([{**ENTRY, "tag": "Spanish!"}], 1, "tag"),
-        ([{**ENTRY, "match": ["ES"]}], 1, "match"),
-        ([{**ENTRY, "match": ["spa"]}], 1, "match"),
+        ([{**ENTRY, "tag": "French!"}], 1, "tag"),
+        ([{**ENTRY, "match": ["FR"]}], 1, "match"),
+        ([{**ENTRY, "match": ["fra"]}], 1, "match"),
         ([{**ENTRY, "direction": "up"}], 1, "direction"),
         ([{**ENTRY, "unexpected": 1}], 1, "unexpected"),
         ([{**ENTRY, "english_name": ""}], 1, "english_name"),
         ([{**ENTRY, "english_name": "x" * 41}], 1, "english_name"),
         ([{**ENTRY, "title_max": 0}], 1, "title_max"),
         ([{**ENTRY, "title_max": 201}], 1, "title_max"),
-        ([{**ENTRY, "chrome": "es"}], 1, "chrome"),
+        ([{**ENTRY, "chrome": "fr"}], 1, "chrome"),
         (
-            [ENTRY, {**ENTRY, "tag": "es-MX", "match": ["es-mx", "es"]}],
+            [ENTRY, {**ENTRY, "tag": "fr-CA", "match": ["fr-ca", "fr"]}],
             1,
-            "claimed by es and es-MX",
+            "claimed by fr and fr-CA",
         ),
         ([], 1, "languages"),
     ],
@@ -130,6 +140,7 @@ def test_registry_helpers_follow_every_entry() -> None:
                 else None
             )
             assert languages.converter_for(source.tag, language.tag) == expected
+    assert not languages.is_language_tag("es")
     assert not languages.is_language_tag("not-a-registry-tag")
     assert not languages.is_language_tag(None)
 
@@ -162,10 +173,11 @@ def test_config_site_set_is_one_to_n_unique_registry_tags_with_the_default_insid
         LocalesConfig(default=tags[0], supported=(tags[0], tags[0]))
     with pytest.raises(ValidationError, match="default"):
         LocalesConfig(default=tags[0], supported=tags[1:])
-    with pytest.raises(ValidationError):
-        LocalesConfig(default="xx", supported=("xx",))
-    with pytest.raises(ValidationError):
-        LocalesConfig(default=tags[0], supported=(tags[0], "xx"))
+    for unknown in ("xx", "es"):
+        with pytest.raises(ValidationError):
+            LocalesConfig(default=unknown, supported=(unknown,))
+        with pytest.raises(ValidationError):
+            LocalesConfig(default=tags[0], supported=(tags[0], unknown))
 
 
 def test_api_models_keep_their_phase_a_language_boundary() -> None:
@@ -175,7 +187,7 @@ def test_api_models_keep_their_phase_a_language_boundary() -> None:
     for language in languages.LANGUAGES:
         assert FaqQueueRequest(locale=language.tag).locale == language.tag
         assert PublicChatRequest(message="Project?", locale=language.tag).locale == language.tag
-    for unknown in ("unknown", " " + languages.LANGUAGES[0].tag):
+    for unknown in ("es", "unknown", " " + languages.LANGUAGES[0].tag):
         with pytest.raises(ValidationError):
             FaqQueueRequest(locale=unknown)
         with pytest.raises(ValidationError):

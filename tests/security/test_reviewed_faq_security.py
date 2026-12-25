@@ -250,3 +250,32 @@ def test_unused_legacy_rewrite_values_are_ignored_and_cleared(tmp_path, operatio
         faq.regenerate(entry_id, 1)
     with database.connection() as connection:
         assert connection.execute("SELECT rewrite_json FROM faq_entries").fetchone()[0] is None
+
+
+def test_retired_language_requests_fail_closed_across_public_and_admin_routes(tmp_path):
+    app = local_admin_application(tmp_path)
+    database = app.state.admin_operations.database
+    app.state.runtime_database = database
+    app.state.bundle_manager = SyntheticBundles()
+    with TestClient(app, base_url=ORIGIN) as client:
+        headers = {"Origin": ORIGIN, "X-CSRF-Token": _login(client)}
+        responses = [
+            client.get("/api/public/profile?locale=es"),
+            client.get("/api/public/faq?locale=es"),
+            client.get("/api/public/card.svg?locale=es&theme=light"),
+            client.post(
+                "/api/public/chat/stream",
+                json={"message": "What does this project do?", "locale": "es", "history": []},
+            ),
+            client.get("/api/admin/portfolio/faq?locale=es"),
+            client.get("/api/admin/portfolio/faq/export?locale=es"),
+            client.post("/api/admin/portfolio/faq/check", headers=headers, json={"locale": "es"}),
+            client.get(
+                "/api/admin/readme-snippet",
+                params={"locale": "es", "theme": "light", "extension": "svg", "revision": 0},
+            ),
+        ]
+    assert [response.status_code for response in responses] == [400] * len(responses)
+    assert [response.json()["error"]["code"] for response in responses] == [
+        "VALIDATION_ERROR"
+    ] * len(responses)

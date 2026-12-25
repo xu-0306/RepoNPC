@@ -279,6 +279,11 @@ describe("available visitor languages validation", () => {
       {},
       [...availableLocales(legacyTags), ...availableLocales(legacyTags)],
       [{ tag: "unknown", endonym: "Unknown" }],
+      [{ tag: "es", endonym: "Español" }],
+      [
+        { tag: "en", endonym: "English" },
+        { tag: "es", endonym: "Español" },
+      ],
       [{ tag: locale }],
       [{ tag: locale, endonym: "" }],
       [{ tag: locale, endonym: "  " }],
@@ -331,15 +336,18 @@ describe("available visitor languages validation", () => {
     },
   );
 
-  it("rejects a non-registry static HTML language before requesting a path", async () => {
-    enableStaticExport();
-    document.documentElement.lang = "../private";
-    const send = vi.fn();
-    await expect(
-      fetchPublicProfile(undefined, new AbortController().signal, send),
-    ).rejects.toThrow("profile default locale invalid");
-    expect(send).not.toHaveBeenCalled();
-  });
+  it.each(["../private", "es"])(
+    "rejects a non-registry static HTML language %s before requesting a path",
+    async (tag) => {
+      enableStaticExport();
+      document.documentElement.lang = tag;
+      const send = vi.fn();
+      await expect(
+        fetchPublicProfile(undefined, new AbortController().signal, send),
+      ).rejects.toThrow("profile default locale invalid");
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("static visitor data verification", () => {
@@ -1160,4 +1168,28 @@ describe("gateway-free static visitor", () => {
       ).toBe(true);
     },
   );
+
+  it("accepts optional zh-CN scheme labels while keeping legacy zh-TW/en payloads valid", async () => {
+    const trilingual = profileValue();
+    (trilingual.character.scene.schemes[0].label as Record<string, string>)[
+      "zh-CN"
+    ] = "测试";
+    const loaded = await fetchPublicProfile(
+      locale,
+      new AbortController().signal,
+      vi.fn(async () => Response.json(trilingual)),
+    );
+    expect(loaded.character.scene?.schemes[0].label["zh-CN"]).toBe("测试");
+
+    const invalid = profileValue();
+    (invalid.character.scene.schemes[0].label as Record<string, string>)["es"] =
+      "Prueba";
+    await expect(
+      fetchPublicProfile(
+        locale,
+        new AbortController().signal,
+        vi.fn(async () => Response.json(invalid)),
+      ),
+    ).rejects.toThrow("profile invalid");
+  });
 });

@@ -53,7 +53,7 @@ def test_translate_formats_multiple_declared_placeholders() -> None:
 
 @pytest.mark.parametrize(
     ("locale", "key"),
-    [("fr", "index_unavailable"), ("en", "not_a_message")],
+    [("fr", "index_unavailable"), ("es", "index_unavailable"), ("en", "not_a_message")],
 )
 def test_translate_rejects_unsupported_locale_and_unknown_key(locale: str, key: str) -> None:
     with pytest.raises(ValueError):

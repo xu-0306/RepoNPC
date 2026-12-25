@@ -357,7 +357,7 @@ describe("ADR-078 profile UI", () => {
     directHooks.refs = [];
     try {
       const input = props({
-        state: siteState(["zh-TW", "en", "es"]),
+        state: siteState(["zh-TW", "en", "zh-CN"]),
         analysisSelection: confirmedModels,
         onTranslateProfile: vi.fn(async (items) => translationResponse(items)),
       });
@@ -374,7 +374,7 @@ describe("ADR-078 profile UI", () => {
         {
           field: "greeting",
           source_locale: "zh-TW",
-          target_locale: "es",
+          target_locale: "zh-CN",
           text: input.state.profile.greeting["zh-TW"],
         },
       ]);
@@ -383,7 +383,9 @@ describe("ADR-078 profile UI", () => {
       expect(markup).toContain(
         "Automatically filled fields not reviewed yet: 2 fields.",
       );
-      expect(markup).toContain("<ul><li>Greeting (English, Español)</li></ul>");
+      expect(markup).toContain(
+        "<ul><li>Greeting (English, 简体中文)</li></ul>",
+      );
     } finally {
       directHooks.values = null;
       directHooks.refs = null;
@@ -1043,8 +1045,8 @@ it("sweeps admin chrome in every guided step and preserves sourced text", () => 
     metadata: { ...metadata, name, description: name },
     ownerStatement: owner,
     proposal: {
-      role: { "zh-TW": model, "zh-CN": model, en: model, es: model },
-      summary: { "zh-TW": model, "zh-CN": model, en: model, es: model },
+      role: { "zh-TW": model, "zh-CN": model, en: model },
+      summary: { "zh-TW": model, "zh-CN": model, en: model },
       claims: [],
     },
     analysis: {
@@ -3895,4 +3897,59 @@ describe("analysis run time line and cleanup placement", () => {
       "Only removes replaced records from the list. It does not change whether earlier results are reused.",
     );
   });
+});
+
+describe("raw YAML protection on profile confirmation", () => {
+  it.each(["zh-TW", "en"] as const)(
+    "disables profile draft confirmation with the raw YAML warning when unmapped edits exist in %s",
+    (locale) => {
+      const base = state({
+        step: "profile",
+        profile,
+        repositories: [
+          repository({
+            confirmedContribution: {
+              ...proposal,
+              evidence_class: "OWNER_ASSERTION",
+            },
+          }),
+        ],
+      });
+      const confirmLabel =
+        locale === "zh-TW" ? "確認資料，看名片" : "Confirm and see my card";
+      const enabledMarkup = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale,
+            state: { ...base, rawYamlHasUnmappedChanges: false },
+          })}
+        />,
+      );
+      expect(enabledMarkup).not.toContain('id="guided-profile-confirm-reason"');
+
+      const blockedMarkup = renderToStaticMarkup(
+        <GuidedOnboardingView
+          {...props({
+            locale,
+            state: { ...base, rawYamlHasUnmappedChanges: true },
+          })}
+        />,
+      );
+      expect(blockedMarkup).toContain('id="guided-profile-confirm-reason"');
+      expect(blockedMarkup).toContain(
+        locale === "zh-TW"
+          ? "設定檔有手動修改，這裡的表單無法顯示"
+          : "The settings file has manual edits that this form cannot display",
+      );
+      expect(blockedMarkup).toMatch(
+        new RegExp(
+          `<button[^>]*disabled=""[^>]*>${confirmLabel}</button>|<button[^>]*>${confirmLabel}</button>`,
+        ),
+      );
+      const confirmButton = blockedMarkup.match(
+        new RegExp(`<button[^>]*>${confirmLabel}</button>`),
+      )?.[0];
+      expect(confirmButton).toContain('disabled=""');
+    },
+  );
 });

@@ -5,18 +5,21 @@ no site has been uploaded or externally verified by this task.
 
 ## RepoNPC
 
+下載的 README.md 只顯示一張置中的 NPC 名片。訪客點擊名片後即可到 Pages 查看介紹和專案。
 先在產品內按「預覽 README 內容」。Pages 尚未核對時，內容與名片會標示
 **本機預覽・尚未上線**。這只顯示已套用的公開內容，不會連到尚未核對的
 Pages 或 Funnel，也不能當成可分享的檔案。若尚未準備 NPC，先完成本機準備。
 完成頁的名片則是目前設定草稿的預覽；套用前不會改變訪客版本。
 
+The downloaded README.md displays one centered NPC card. Select it to see the introduction and projects on Pages.
 Select **Preview README content** inside RepoNPC first. Before verification,
 the README and card say **Local preview · not published**. They show the applied
 public content with local relative paths, without an unchecked Pages/Funnel
 destination. Prepare the local NPC first if no applied bundle exists. The card
 on draft completion previews the current draft; applying is a separate step.
-Simplified Chinese uses **本机预览・尚未上线**; Spanish uses
-**Vista previa local · sin publicar**. Download and formal sharing stay locked
+Simplified Chinese uses **本机预览・尚未上线**. Supported site languages are
+Traditional Chinese (`zh-TW`), Simplified Chinese (`zh-CN`), and English (`en`);
+Spanish (`es`) was removed on 2026-12-25. Download and formal sharing stay locked
 until verification passes.
 
 管理頁的 Pages 區塊填網站網址後，按**看圖解步驟**，另一個分頁會列出六個步驟與

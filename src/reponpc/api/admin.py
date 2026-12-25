@@ -100,7 +100,7 @@ from reponpc.config.models import (
     PublicConfig,
     SceneFocusConfig,
 )
-from reponpc.i18n.languages import Locale
+from reponpc.i18n.languages import Locale, language_tags
 from reponpc.i18n.plan import ANALYSIS_LOCALES, LocaleNotEnabledError, require_enabled
 from reponpc.providers import ProviderError
 from reponpc.runtime.chat_answer_settings import (
@@ -378,7 +378,9 @@ class AnalysisBatchReanalyzeRequest(_StrictRequest):
 class ContributionSuggestRequest(_StrictRequest):
     slug: str = Field(min_length=3, max_length=201)
     owner_statement: str = Field(min_length=1, max_length=4000)
-    locales: tuple[Locale, ...] = Field(default=ANALYSIS_LOCALES, min_length=1, max_length=4)
+    locales: tuple[Locale, ...] = Field(
+        default=ANALYSIS_LOCALES, min_length=1, max_length=len(language_tags())
+    )
     analysis: ContributionAnalysis | None = None
 
     @model_validator(mode="after")
@@ -563,6 +565,17 @@ def create_admin_router(
             )
         return None
 
+    def local_error(request: Request, exc: Exception) -> Response:
+        code = getattr(exc, "code", "PORTFOLIO_INVALID")
+        return error_response(
+            request,
+            status_code=409
+            if code in {"PORTFOLIO_CONFLICT", "PORTFOLIO_BUSY", "EMBEDDING_REINDEX_ACTIVE"}
+            else 422,
+            code=code,
+            message="Local portfolio operation could not be completed.",
+        )
+
     class PrivateOriginRoute(APIRoute):
         def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
             handler = super().get_route_handler()
@@ -643,6 +656,10 @@ def create_admin_router(
                     return _locale_error(request)
                 except GuidedOnboardingError as exc:
                     return _onboarding_error(request, exc)
+                except ConfigValidationError as exc:
+                    return _config_error(request, exc)
+                except LocalPortfolioError as exc:
+                    return local_error(request, exc)
 
             return guarded
 
@@ -2271,17 +2288,6 @@ def create_admin_router(
     ) -> Response:
         return await tailscale_operation(
             request, session_token, csrf_token or "", "stop", body.revision
-        )
-
-    def local_error(request: Request, exc: Exception) -> Response:
-        code = getattr(exc, "code", "PORTFOLIO_INVALID")
-        return error_response(
-            request,
-            status_code=409
-            if code in {"PORTFOLIO_CONFLICT", "PORTFOLIO_BUSY", "EMBEDDING_REINDEX_ACTIVE"}
-            else 422,
-            code=code,
-            message="Local portfolio operation could not be completed.",
         )
 
     async def faq_operation(request: Request, operation: Callable[[], Any]) -> Response:

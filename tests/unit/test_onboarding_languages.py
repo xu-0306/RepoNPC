@@ -269,7 +269,9 @@ def test_draft_rejects_wrong_keys_in_every_localized_value(tmp_path: Path, field
         assert error.value.code == "VALIDATION_ERROR"
 
 
-@pytest.mark.parametrize("site", [[], [TAGS[0], TAGS[0]], ["unknown"], [*TAGS, TAGS[0]]])
+@pytest.mark.parametrize(
+    "site", [[], [TAGS[0], TAGS[0]], ["es"], ["en", "es"], ["unknown"], [*TAGS, TAGS[0]]]
+)
 def test_suggest_invalid_site_fails_before_provider(tmp_path: Path, site) -> None:
     with pytest.raises(ValidationError):
         ContributionSuggestRequest.model_validate(
@@ -295,12 +297,12 @@ def test_chinese_product_suggestions_use_chinese_question_punctuation() -> None:
         )
 
 
-def test_profile_defaults_cover_registry_and_spanish_review_notice() -> None:
-    assert tuple(_profile_defaults()) == TAGS
+def test_profile_defaults_cover_registry_without_retired_spanish() -> None:
+    assert tuple(_profile_defaults()) == TAGS == ("zh-TW", "zh-CN", "en")
+    assert "es" not in _profile_defaults()
     path = Path(__file__).parents[2] / "src/reponpc/admin/profile_defaults.yml"
-    assert "# DRAFT: Spanish defaults need review by a Spanish speaker.\nes:" in path.read_text(
-        "utf-8"
-    )
+    text = path.read_text("utf-8")
+    assert "# DRAFT:" not in text and "Spanish" not in text
 
 
 @pytest.mark.parametrize("target", [language for language in LANGUAGES if language.derive])
@@ -369,6 +371,7 @@ def test_localized_values_validate_registry_keys_and_stripped_text(language) -> 
     }
     for value in (
         {" " + language.tag: "text"},
+        {"es": "text"},
         {"unknown": "text"},
         {language.tag: " "},
         {language.tag: "x" * 2001},
@@ -397,7 +400,7 @@ def test_readme_snippet_service_requires_enabled_language(tmp_path, site, monkey
             )
             == "Rendered " + tag
         )
-    for tag in ("unknown", *(tag for tag in TAGS if tag not in site)):
+    for tag in ("es", "unknown", *(tag for tag in TAGS if tag not in site)):
         with pytest.raises(LocaleNotEnabledError):
             operations.readme_snippet(
                 locale=tag, theme="light", extension="svg", revision=1, locales=site
@@ -473,5 +476,6 @@ def test_a_blank_bio_survives_draft_public_profile_and_readme(
             localized, pages_url="https://owner.github.io/", locale=locale
         ).decode()
         assert "\n\n\n" not in readme
-        assert "Owner headline" in readme
-        assert ("Owner bio" in readme) == bool(localized.profile.bio)
+        assert "Owner headline" not in readme
+        assert "Owner bio" not in readme
+        assert f"card-light-{locale}.gif" in readme

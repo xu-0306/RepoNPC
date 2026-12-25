@@ -70,7 +70,7 @@ def test_profile_translate_authorization_matches_contribution_suggest(
     assert state["calls"] == []
 
 
-@pytest.mark.parametrize("invalid", ["length", "duplicate", "extra", "locale"])
+@pytest.mark.parametrize("invalid", ["length", "duplicate", "extra", "locale", "retired_locale"])
 def test_profile_translate_strict_models_hide_owner_text_in_errors_and_repr(invalid: str) -> None:
     item = _item(text=OWNER_CANARY)
     valid = ProfileTranslateRequest.model_validate({"items": [item]})
@@ -81,6 +81,8 @@ def test_profile_translate_strict_models_hide_owner_text_in_errors_and_repr(inva
         item["extra"] = OWNER_CANARY
     elif invalid == "locale":
         item["source_locale"] = "unknown"
+    elif invalid == "retired_locale":
+        item["target_locale"] = "es"
     items = [item, dict(item)] if invalid == "duplicate" else [item]
     with pytest.raises(ValidationError) as error:
         ProfileTranslateRequest.model_validate({"items": items})
@@ -128,3 +130,38 @@ def test_profile_translate_failure_releases_permit_and_session_without_retry(
     result = onboarding.translate_profile(session_hash="session-a", items=[_item()])
     assert result["items"][0]["method"] == "model"
     assert len(state["calls"]) == 2
+
+
+def test_onboarding_admin_routes_reject_retired_language_before_provider(translation_app) -> None:
+    app, _, _, state = translation_app
+    with TestClient(app, base_url=ORIGIN) as client:
+        headers = {"Origin": ORIGIN, "X-CSRF-Token": _login(client)}
+        responses = [
+            client.post(
+                ROUTE,
+                headers=headers,
+                json={"items": [_item(source_locale="es", text=OWNER_CANARY)]},
+            ),
+            client.post(
+                ROUTE,
+                headers=headers,
+                json={"items": [_item(target_locale="es", text=OWNER_CANARY)]},
+            ),
+            client.post(
+                "/api/admin/onboarding/contributions/suggest",
+                headers=headers,
+                json={
+                    "slug": "octocat/demo",
+                    "owner_statement": OWNER_CANARY,
+                    "locales": ["es"],
+                },
+            ),
+        ]
+    assert [response.status_code for response in responses] == [400, 400, 400]
+    assert [response.json()["error"]["code"] for response in responses] == [
+        "VALIDATION_ERROR",
+        "VALIDATION_ERROR",
+        "VALIDATION_ERROR",
+    ]
+    assert all(OWNER_CANARY not in response.text for response in responses)
+    assert state["calls"] == []

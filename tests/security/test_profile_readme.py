@@ -130,11 +130,14 @@ def test_download_uses_verified_public_snapshot_and_actual_card(readme_site, loc
     assert result.headers["cache-control"] == "no-store"
     assert result.headers["x-content-type-options"] == "nosniff"
     exported = json.loads(documents[f"profile-{locale}.json"])
-    assert exported["profile"]["display_name"] in result.text
-    assert "https://github.com/" + exported["repositories"][0]["slug"] in result.text
-    assert f"{pages_url}card-light-{locale}.gif" in result.text
-    assert f"](<{pages_url}>)" in result.text
-    assert ("與我的 NPC 對話" if locale == "zh-TW" else "Chat with my NPC") in result.text
+    owner = exported["profile"]["display_name"]
+    label = "與我的 NPC 對話" if locale == "zh-TW" else "Chat with my NPC"
+    assert result.text == (
+        '<div align="center">\n\n'
+        f"[![{owner} · {label}](<{pages_url}card-light-{locale}.gif>)](<{pages_url}>)\n\n"
+        "</div>\n"
+    )
+    assert exported["repositories"][0]["slug"] not in result.text
     assert "./reponpc-card.gif" not in result.text
     assert "/api/admin" not in result.text
     assert "PRIVATE_KEY_CANARY" not in result.text
@@ -163,6 +166,7 @@ def test_readme_requires_verification_private_session_origin_and_valid_locale(re
     publish_fixture(client, headers, resources)
     fetched.clear()
     assert client.get("/api/admin/sharing/readme?locale=unknown").status_code == 400
+    assert client.get("/api/admin/sharing/readme?locale=es").status_code == 400
     assert (
         client.get(
             "/api/admin/sharing/readme", headers={"Origin": "https://attacker.test"}
@@ -243,6 +247,7 @@ def test_local_readme_preview_has_no_unverified_destination_or_download(
     assert client.get("/api/admin/sharing/state").json() == before
     assert client.get("/api/admin/sharing/readme").status_code == 409
     assert client.get("/api/admin/sharing/readme-preview?locale=unknown").status_code == 400
+    assert client.get("/api/admin/sharing/readme-preview?locale=es").status_code == 400
     assert (
         client.get(
             "/api/admin/sharing/readme-preview", headers={"Origin": "https://attacker.test"}
@@ -254,7 +259,9 @@ def test_local_readme_preview_has_no_unverified_destination_or_download(
     assert app.chat.calls == calls_before
 
 
-@pytest.mark.parametrize("failure", ["missing_bundle", "unsafe_source", "disabled_locale"])
+@pytest.mark.parametrize(
+    "failure", ["missing_bundle", "unsafe_source", "disabled_locale", "retired_locale"]
+)
 def test_local_preview_rejects_unavailable_or_unsafe_sources(readme_site, monkeypatch, failure):
     client, _headers, _resources, fetched, app = readme_site
     before = client.get("/api/admin/sharing/state").json()
@@ -272,13 +279,16 @@ def test_local_preview_rejects_unavailable_or_unsafe_sources(readme_site, monkey
         (app.web_dist / "assets/visitor.js").write_text(
             "/* PRIVATE_KEY_CANARY */", encoding="utf-8"
         )
-    result = client.get(
-        "/api/admin/sharing/readme-preview?locale="
-        + ("es" if failure == "disabled_locale" else "en")
-    )
+    locale = {"disabled_locale": "zh-CN", "retired_locale": "es"}.get(failure, "en")
+    result = client.get(f"/api/admin/sharing/readme-preview?locale={locale}")
     assert (
         result.status_code
-        == {"missing_bundle": 409, "unsafe_source": 422, "disabled_locale": 400}[failure]
+        == {
+            "missing_bundle": 409,
+            "unsafe_source": 422,
+            "disabled_locale": 400,
+            "retired_locale": 400,
+        }[failure]
     )
     assert "content-disposition" not in result.headers
     assert "markdown" not in result.json()
@@ -375,7 +385,15 @@ def test_public_text_and_links_cannot_inject_markdown_or_html():
                     "slug": "another-owner/useful-project",
                     "summary": "Confirmed [summary]",
                     "role": "Confirmed **role**",
-                    "tags": ["C++"],
+                    "tags": [
+                        "C++",
+                        "C#",
+                        "R&D",
+                        "one\n\n# heading",
+                        "` ![fake](https://evil.test) `",
+                        "</details><img src=x>",
+                        "\n~~~html\n<script>\n~~~",
+                    ],
                     "demo_url": "https://demo.example/run(test)",
                 }
             ],
@@ -387,11 +405,12 @@ def test_public_text_and_links_cannot_inject_markdown_or_html():
     ).decode()
     assert "<script>" not in result and "<img" not in result
     assert "![injected](" not in result and "[Injected](" not in result and "```html" not in result
-    assert "&lt;script&gt;" in result and "Confirmed \\[summary\\]" in result
-    assert "Confirmed \\*\\*role\\*\\*" in result
-    assert "https://demo.example/run%28test%29" in result
-    assert "https://github.com/another-owner/useful-project" in result
-    assert "\n# Forged heading" not in result
+    assert result.count("![") == 1 and result.count("](<") == 2
+    assert "Nova" in result and r"\!\[injected\]" in result
+    assert "javascript:" not in result and "Confirmed" not in result
+    assert "https://demo.example/" not in result and "https://github.com/" not in result
+    assert "https://public.example/" not in result and "another-owner" not in result
+    assert result.count("</div>") == 1 and "<details>" not in result
 
 
 @pytest.mark.parametrize(
@@ -413,7 +432,6 @@ def test_askability_needs_live_chat_or_an_approved_answer(gateway, entries, aska
         ("zh-TW", "與我的 NPC 對話", "看我的作品"),
         ("zh-CN", "与我的 NPC 对话", "看我的作品"),
         ("en", "Chat with my NPC", "See my work"),
-        ("es", "Habla con mi NPC", "Mira mi trabajo"),
     ],
 )
 def test_readme_offers_the_work_instead_of_a_chat_when_nothing_can_be_asked(locale, chat, browse):
@@ -422,7 +440,7 @@ def test_readme_offers_the_work_instead_of_a_chat_when_nothing_can_be_asked(loca
             "profile": {
                 "display_name": "Owner",
                 "headline": "Headline",
-                "bio": "Bio",
+                "bio": "",
                 "greeting": "Hi",
                 "location": None,
                 "avatar_url": None,
@@ -437,11 +455,17 @@ def test_readme_offers_the_work_instead_of_a_chat_when_nothing_can_be_asked(loca
     showing = render_profile_readme(document, pages_url=url, locale=locale, askable=False).decode()
     assert chat in asking and browse not in asking
     assert browse in showing and chat not in showing
-    # The closing line speaks to visitors and never explains how GitHub works.
-    assert "GitHub" not in asking.split("\n")[-2] + showing.split("\n")[-2]
+    for result, label in ((asking, chat), (showing, browse)):
+        assert result == (
+            '<div align="center">\n\n'
+            f"[![Owner · {label}](<{url}card-light-{locale}.gif>)](<{url}>)\n\n"
+            "</div>\n"
+        )
+        assert "GitHub" not in result
+        assert "## " not in result and "<details>" not in result
 
 
-def test_readme_rejects_an_oversized_escaped_document():
+def test_card_omits_large_project_text_and_enforces_utf8_bound(monkeypatch):
     document = LocalizedPublicProfile.model_validate(
         {
             "profile": {
@@ -462,6 +486,43 @@ def test_readme_rejects_an_oversized_escaped_document():
             "suggested_questions": ["What did you build?"],
         }
     )
+    from reponpc.sharing import readme
+
+    url = "https://owner.github.io/"
+    card = render_profile_readme(document, pages_url=url, locale="en")
+    assert b"&lt;" not in card and len(card) < 500
+    monkeypatch.setattr(readme, "MAX_README_BYTES", len(card))
+    assert render_profile_readme(document, pages_url=url, locale="en") == card
+    monkeypatch.setattr(readme, "MAX_README_BYTES", len(card) - 1)
     with pytest.raises(pages_module.SiteExportError) as failure:
         render_profile_readme(document, pages_url="https://owner.github.io/", locale="en")
     assert failure.value.code == "SHARING_EXPORT_TOO_LARGE"
+
+
+def test_retired_language_requests_are_rejected_across_public_and_admin_endpoints(readme_site):
+    client, headers, _resources, fetched, app = readme_site
+    calls_before = app.chat.calls
+    responses = [
+        client.get("/api/public/profile?locale=es"),
+        client.get("/api/public/faq?locale=es"),
+        client.get("/api/public/card.svg?locale=es&theme=light"),
+        client.post(
+            "/api/public/chat/stream",
+            json={"message": "What does this project do?", "locale": "es", "history": []},
+        ),
+        client.get("/api/admin/portfolio/faq?locale=es"),
+        client.get("/api/admin/portfolio/faq/export?locale=es"),
+        client.post("/api/admin/portfolio/faq/check", headers=headers, json={"locale": "es"}),
+        client.get(
+            "/api/admin/readme-snippet",
+            params={"locale": "es", "theme": "light", "extension": "svg", "revision": 0},
+        ),
+        client.get("/api/admin/sharing/readme?locale=es"),
+        client.get("/api/admin/sharing/readme-preview?locale=es"),
+    ]
+    assert [response.status_code for response in responses] == [400] * len(responses)
+    assert [response.json()["error"]["code"] for response in responses] == [
+        "VALIDATION_ERROR"
+    ] * len(responses)
+    assert app.chat.calls == calls_before
+    assert fetched == []

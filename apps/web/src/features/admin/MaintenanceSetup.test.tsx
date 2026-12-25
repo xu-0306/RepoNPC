@@ -1,6 +1,9 @@
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { MaintenancePanelProps } from "./MaintenancePanel";
+import type {
+  MaintenancePanelProps,
+  MaintenanceStatus,
+} from "./MaintenancePanel";
 import { MaintenanceSetup } from "./MaintenanceSetup";
 
 // The project has no DOM unit-test runtime. Exercise only the request callbacks
@@ -86,12 +89,19 @@ const json = (value: unknown, status = 200) =>
   });
 type Request = (path: string, init?: RequestInit) => Promise<Response>;
 
-function view(sendRequest: Request, locale: "en" | "zh-TW" = "en") {
-  const render = () => {
+function view(
+  sendRequest: Request,
+  locale: "en" | "zh-TW" = "en",
+  onStatusChange?: (status: MaintenanceStatus) => void,
+) {
+  let currentLocale: "en" | "zh-TW" = locale;
+  const render = (nextLocale?: "en" | "zh-TW") => {
+    if (nextLocale) currentLocale = nextLocale;
     hooks.cursor = 0;
     const element = MaintenanceSetup({
-      locale,
+      locale: currentLocale,
       sendRequest,
+      onStatusChange,
     }) as ReactElement<MaintenancePanelProps>;
     const effects = hooks.effects.splice(0);
     effects.forEach((effect) => effect());
@@ -646,5 +656,133 @@ describe("MaintenanceSetup request boundary", () => {
     expect(app.render().status).toBeNull();
     expect(app.render().notice).toBe("");
     expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("notifies parent status synchronization when loading, pinning, and unpinning website data", async () => {
+    const pinnedStatus = {
+      ...STATUS,
+      active_bundle_id: "retained",
+      previous_bundle_id: "current",
+      pinned_bundle_id: "retained",
+    };
+    const unpinnedStatus = {
+      ...pinnedStatus,
+      pinned_bundle_id: null,
+    };
+    const onStatusChange = vi.fn();
+    const request = vi.fn<Request>(async (path, init) => {
+      if (path.endsWith("/status")) return json(STATUS);
+      if (path.endsWith("/pin") && init?.method === "POST")
+        return json(pinnedStatus);
+      if (path.endsWith("/pin") && init?.method === "DELETE")
+        return json(unpinnedStatus);
+      return json(STATUS);
+    });
+    const app = view(request, "en", onStatusChange);
+    await settle();
+    expect(onStatusChange).toHaveBeenLastCalledWith(STATUS);
+
+    app.render().onPinPrevious("retained");
+    await settle();
+    expect(onStatusChange).toHaveBeenLastCalledWith(pinnedStatus);
+
+    app.render().onUnpin();
+    await settle();
+    expect(onStatusChange).toHaveBeenLastCalledWith(unpinnedStatus);
+    expect(onStatusChange).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not cancel an in-flight backup, duplicate submissions, or lose clarity when switching interface language", async () => {
+    let finishBackup: ((response: Response) => void) | undefined;
+    let statusReads = 0;
+    const updated = { ...STATUS, last_backup_at: "2026-10-03T10:01:02Z" };
+    const request = vi.fn<Request>(async (path) => {
+      if (path.endsWith("/status")) {
+        return json(statusReads++ === 0 ? STATUS : updated);
+      }
+      return new Promise((resolve) => {
+        finishBackup = resolve;
+      });
+    });
+    const app = view(request, "zh-TW");
+    await settle();
+
+    app.render().onBackup("typed-only-fixture-password");
+    expect(request).toHaveBeenCalledTimes(2);
+    const backupSignal = request.mock.calls[1][1]?.signal;
+    expect(backupSignal?.aborted).toBe(false);
+
+    // Switch locale mid-backup: must not abort, refresh, or unlock duplicate submit.
+    const duringSwitch = app.render("en");
+    expect(backupSignal?.aborted).toBe(false);
+    expect(duringSwitch.pending).toBe(true);
+    duringSwitch.onBackup("second-attempt-password");
+    duringSwitch.onRefresh();
+    expect(request).toHaveBeenCalledTimes(2);
+
+    finishBackup?.(encrypted());
+    await settle();
+
+    const afterEn = app.render("en");
+    expect(afterEn.pending).toBe(false);
+    expect(afterEn.error).toBe("");
+    expect(afterEn.backupDownloadUrl).toBe(BACKUP_LOCATION);
+    expect(afterEn.notice).toContain("The backup was created");
+    expect(afterEn.status?.last_backup_at).toBe(updated.last_backup_at);
+    expect(
+      request.mock.calls.filter(([path]) => path.endsWith("/backup")),
+    ).toHaveLength(1);
+
+    // Switching back to zh-TW keeps the result clear in Traditional Chinese.
+    const afterZh = app.render("zh-TW");
+    expect(afterZh.notice).toContain("備份已建立");
+    expect(afterZh.backupDownloadUrl).toBe(BACKUP_LOCATION);
+  });
+
+  it("does not cancel an in-flight restore or allow duplicate restore submissions when switching interface language", async () => {
+    let finishRestore: ((response: Response) => void) | undefined;
+    const request = vi.fn<Request>(async (path) => {
+      if (path.endsWith("/status")) return json(STATUS);
+      if (path.endsWith("/inspect")) return json(PREVIEW);
+      return new Promise((resolve) => {
+        finishRestore = resolve;
+      });
+    });
+    const app = view(request, "zh-TW");
+    await settle();
+
+    app
+      .render()
+      .onInspect(
+        new File(["fixture"], "fixture.reponpc-backup"),
+        "fixture-password",
+      );
+    await settle();
+
+    app.render().onRestore(PREVIEW.preview_id);
+    expect(request).toHaveBeenCalledTimes(3);
+    const restoreSignal = request.mock.calls[2][1]?.signal;
+    expect(restoreSignal?.aborted).toBe(false);
+
+    // Switch locale while restore request is still in flight.
+    const switched = app.render("en");
+    expect(restoreSignal?.aborted).toBe(false);
+    expect(switched.pending).toBe(true);
+    switched.onRestore(PREVIEW.preview_id);
+    switched.onBackup("duplicate-password");
+    expect(request).toHaveBeenCalledTimes(3);
+
+    finishRestore?.(json({ status: "restoring" }, 202));
+    await settle();
+
+    const completedEn = app.render("en");
+    expect(completedEn.pending).toBe(true);
+    expect(completedEn.notice).toContain("Restoration was accepted");
+    completedEn.onRestore(PREVIEW.preview_id);
+    completedEn.onRefresh();
+    expect(request).toHaveBeenCalledTimes(3);
+
+    const completedZh = app.render("zh-TW");
+    expect(completedZh.notice).toContain("還原已接受");
   });
 });

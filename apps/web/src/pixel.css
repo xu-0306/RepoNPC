@@ -18,6 +18,12 @@
   --px-font-display:
     "Press Start 2P", "Noto Sans TC", "Microsoft JhengHei UI", "PingFang TC",
     ui-sans-serif, system-ui, sans-serif;
+  --px-text-body: 15px;
+  --px-text-control: 14px;
+  --px-text-field: 15px;
+  --px-text-meta: 13px;
+  --px-field-pad-y: 8px;
+  --px-field-pad-x: 12px;
 }
 
 .px-body,
@@ -26,7 +32,7 @@
   box-sizing: border-box;
   color: var(--px-ink);
   font-family: var(--px-font-body);
-  font-size: 15px;
+  font-size: var(--px-text-body, 15px);
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
@@ -40,12 +46,12 @@
 .px-meta {
   color: var(--px-muted);
   font-family: var(--px-font-body);
-  font-size: 13px;
+  font-size: var(--px-text-meta, 13px);
 }
 
 .px-label {
   font-family: var(--px-font-body);
-  font-size: 14px;
+  font-size: var(--px-text-control, 14px);
 }
 
 .px-panel,
@@ -94,7 +100,7 @@
   cursor: pointer;
   display: inline-flex;
   font-family: var(--px-font-display);
-  font-size: 14px;
+  font-size: var(--px-text-control, 14px);
   font-weight: 400;
   gap: 8px;
   justify-content: center;
@@ -108,8 +114,13 @@
   white-space: normal;
 }
 
-.px-button.px-button--primary,
-.px-chip.px-chip[aria-pressed="true"] {
+.px-button.px-button--primary:not(:disabled):not([aria-disabled="true"]),
+.px-button.px-button[aria-pressed="true"]:not(:disabled):not(
+    [aria-disabled="true"]
+  ),
+.px-chip.px-chip[aria-pressed="true"]:not(:disabled):not(
+    [aria-disabled="true"]
+  ) {
   background: var(--px-accent);
   color: var(--px-accent-ink);
 }
@@ -120,6 +131,13 @@
 
 .px-button.px-button--quiet {
   box-shadow: none;
+}
+
+.px-button.px-button--danger-quiet {
+  background: var(--px-surface);
+  border-color: var(--px-danger);
+  box-shadow: none;
+  color: var(--px-danger);
 }
 
 .px-button.px-button--danger {
@@ -147,6 +165,23 @@
   background: var(--px-surface-alt);
   border-style: dashed;
   color: var(--px-muted);
+  border-color: var(--px-line);
+}
+
+.px-button.px-button--danger:disabled,
+.px-button.px-button--danger[aria-disabled="true"] {
+  border-width: 2px;
+  padding: 8px 16px;
+}
+
+.px-chip.px-chip:disabled,
+.px-chip.px-chip[aria-disabled="true"] {
+  background: var(--px-surface-alt);
+  border-color: var(--px-line);
+  border-style: dashed;
+  border-width: 2px;
+  color: var(--px-muted);
+  padding: 8px 16px;
 }
 
 .px-button.px-button:disabled,
@@ -159,13 +194,23 @@
   transform: none;
 }
 
+.px-button.px-button[aria-pressed="true"]:disabled,
+.px-button.px-button[aria-pressed="true"][aria-disabled="true"],
+.px-chip.px-chip[aria-pressed="true"]:disabled,
+.px-chip.px-chip[aria-pressed="true"][aria-disabled="true"] {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 .px-chip.px-chip,
 .px-button.px-button,
 .px-button.px-button--body {
   font-family: var(--px-font-body);
 }
 
-.px-chip.px-chip[aria-pressed="true"] {
+.px-chip.px-chip[aria-pressed="true"]:not(:disabled):not(
+    [aria-disabled="true"]
+  ) {
   border-style: double;
   border-width: 4px;
   padding: 6px 14px;
@@ -179,11 +224,17 @@
   box-sizing: border-box;
   color: var(--px-ink);
   font-family: var(--px-font-body);
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: var(--px-text-field, 15px);
+  font-weight: 400;
+  line-height: 1.5;
   max-width: 100%;
   min-height: 44px;
-  padding: 10px 12px;
+  padding: var(--px-field-pad-y, 8px) var(--px-field-pad-x, 12px);
+}
+
+.px-field.px-field--compact {
+  --px-field-pad-y: 6px;
+  --px-field-pad-x: 10px;
 }
 
 .px-field.px-field::placeholder {
@@ -193,16 +244,21 @@
 
 .px-field.px-field:disabled {
   background: var(--px-surface-alt);
+  border-style: dashed;
+  box-shadow: none;
   color: var(--px-muted);
   cursor: not-allowed;
+  opacity: 1;
 }
 
 /* The double border is 2px thicker on each side; take it from the padding so an
    invalid field is exactly as tall and wide as the valid one beside it. */
 .px-field.px-field[aria-invalid="true"] {
+  border-color: var(--px-danger);
   border-style: double;
   border-width: 4px;
-  padding: 8px 10px;
+  padding: calc(var(--px-field-pad-y, 8px) - 2px)
+    calc(var(--px-field-pad-x, 12px) - 2px);
 }
 
 .px-button.px-button:focus-visible,
@@ -218,7 +274,7 @@
   color: var(--px-accent-ink);
   display: table;
   font-family: var(--px-font-body);
-  font-size: 14px;
+  font-size: var(--px-text-control, 14px);
   line-height: 1.6;
   margin: -36px 0 12px;
   max-width: 100%;
@@ -258,13 +314,15 @@
 }
 
 .px-badge {
-  background: var(--px-surface-alt);
-  border: 2px solid var(--px-line);
+  align-items: center;
+  background: var(--px-surface);
+  border: 1px solid var(--px-line);
+  box-shadow: none;
   color: var(--px-ink);
-  display: inline-block;
+  display: inline-flex;
   font-family: var(--px-font-body);
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: var(--px-text-meta, 13px);
+  line-height: 1.4;
   padding: 2px 8px;
 }
 
@@ -275,7 +333,7 @@
   cursor: pointer;
   display: flex;
   font-family: var(--px-font-body);
-  font-size: max(14px, 0.875rem);
+  font-size: var(--px-text-control, 14px);
   font-weight: 400;
   gap: 6px;
   list-style: none;

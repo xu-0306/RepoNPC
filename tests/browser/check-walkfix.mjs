@@ -54,7 +54,9 @@ try {
   result.review = [];
   for (const width of [1440, 768, 375]) {
     await open("draft", width);
-    await page.locator("details > summary", { hasText: "檢視已確認內容" }).click();
+    await page
+      .locator("details > summary", { hasText: "檢視已確認內容" })
+      .click();
     const values = await page
       .locator(".p4-w2__review-profile dl > div dd")
       .evaluateAll((nodes) =>
@@ -117,6 +119,21 @@ try {
       ),
     );
   }
+  const localeButtons = page.locator(".visitor-language-switcher button");
+  result.languages = await localeButtons.evaluateAll((buttons) =>
+    buttons.map((button) => [button.lang, button.textContent]),
+  );
+  assert.deepEqual(result.languages, [
+    ["zh-TW", "繁體中文"],
+    ["zh-CN", "简体中文"],
+    ["en", "English"],
+  ]);
+  for (const tag of ["zh-CN", "en", "zh-TW"]) {
+    const choice = page.locator(`[data-locale-tag="${tag}"]`);
+    await choice.press("Enter");
+    assert.equal(await choice.getAttribute("aria-pressed"), "true");
+    assert(await choice.evaluate((node) => document.activeElement === node));
+  }
   const input = page.locator(".visitor-question-form textarea");
   const submitted = () => page.locator("#submitted").textContent();
   await input.fill("first line");
@@ -146,6 +163,20 @@ try {
   result.keyboard = "Enter, Shift+Enter, IME composition, IME 229, send button";
 
   await open("citations", 375);
+  const marker = page.locator(".turn__body .citation-marker");
+  assert.equal(await marker.count(), 1);
+  assert.equal(await marker.textContent(), "[S1]");
+  assert(
+    (await page.locator(".citations > summary").boundingBox()).height >= 44,
+  );
+  await marker.press("Enter");
+  const source = page.locator(".citations[open] a");
+  assert(await source.evaluate((node) => node === document.activeElement));
+  assert((await source.boundingBox()).height >= 44);
+  assert(
+    (await source.getAttribute("href")).endsWith("/docs/commands.md#L1-L8"),
+  );
+  await page.locator(".citations > summary").click();
   await page.locator(".citations > summary").click();
   const excerpt = page.locator(".citations li > p");
   assert(await excerpt.isVisible());
@@ -158,7 +189,51 @@ try {
   assert(excerptText.includes("<img src=x onerror=alert(1)>"));
   assert(!excerptText.includes("flowchart"));
   assert.equal(await excerpt.locator("img").count(), 0);
-  result.citations = "Command and fenced HTML shown as text; diagram removed";
+  result.citations =
+    "Matched marker focuses the source. Fenced HTML stays text and diagrams are removed.";
+
+  await open("repositories", 1440);
+  await page.locator(".p4-w1-repositories details > summary").first().click();
+  result.controls = [];
+  for (const [scale, size] of [
+    ["standard", 14],
+    ["comfortable", 15.75],
+    ["large", 17.5],
+  ]) {
+    const measurements = await page.evaluate((value) => {
+      document.documentElement.dataset.adminUiScale = value;
+      const measure = (selector) => {
+        const button = document.querySelector(selector);
+        const style = getComputedStyle(button);
+        return {
+          size: parseFloat(style.fontSize),
+          weight: style.fontWeight,
+          shadow: style.boxShadow,
+          height: button.getBoundingClientRect().height,
+          disabled: button.matches(":disabled"),
+        };
+      };
+      return [
+        measure(".p4-w1-discovery form button"),
+        measure(".p4-w1-confirm > button"),
+      ];
+    }, scale);
+    const [discover, confirm] = measurements;
+    assert.equal(discover.disabled, false);
+    assert.equal(discover.size, size);
+    assert(discover.height >= 44);
+    assert.notEqual(discover.shadow, "none");
+    assert.deepEqual(discover, confirm);
+    result.controls.push({ scale, ...discover });
+  }
+  await page.locator("#guided-github-account").fill("");
+  const disabled = page.locator(".p4-w1-discovery form button:disabled");
+  assert(
+    await disabled.evaluate((button) => {
+      const style = getComputedStyle(button);
+      return style.boxShadow === "none" && style.borderStyle === "dashed";
+    }),
+  );
 
   result.projectRetry = [];
   for (const locale of ["zh-TW", "en"]) {
@@ -166,7 +241,14 @@ try {
     await page.setViewportSize({ width: 768, height: 350 });
     const card = page.locator('[data-analysis-result="fixture/first"]');
     const alert = card.getByRole("alert");
-    const diagnostics = page.locator(".p4-w1-diagnostics");
+    const diagnostics = page.locator(".p4-w1-diagnostics").filter({
+      has: page.getByText(
+        locale === "zh-TW"
+          ? "單一專案分析結果"
+          : "Single-project analysis result",
+        { exact: true },
+      ),
+    });
     const original = await alert.textContent();
     const retry = card.getByRole("button");
     await retry.scrollIntoViewIfNeeded();
@@ -183,7 +265,7 @@ try {
     assert(await alert.isVisible());
     assert.notEqual(await alert.textContent(), original);
     assert.equal(await page.locator('[role="alert"]').count(), 1);
-    assert.equal(await diagnostics.evaluate((node) => node.open), false);
+    assert.equal(await diagnostics.count(), 0);
     await retry.press("Enter");
     assert(
       await card
@@ -192,13 +274,11 @@ try {
     );
     assert.equal(await page.evaluate(() => scrollY), beforeRetry);
     assert.equal(await alert.count(), 0);
+    assert.equal(await diagnostics.evaluate((node) => node.open), false);
     await diagnostics.locator("summary").click();
-    assert(await diagnostics.locator("section > p").isVisible());
-    assert(
-      (await diagnostics.locator("section > p").textContent()).includes(
-        "fixture/first",
-      ),
-    );
+    const singleResult = diagnostics.locator(":scope > p");
+    assert(await singleResult.isVisible());
+    assert((await singleResult.textContent()).includes("fixture/first"));
     result.projectRetry.push({
       locale,
       retainedScrollY: beforeRetry,
@@ -223,12 +303,31 @@ try {
   const openStates = () =>
     cards.evaluateAll((nodes) => nodes.map((node) => node.open));
   assert.deepEqual(await openStates(), [true, true, true]);
+  for (const width of [375, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    const headings = cards.locator(":scope > summary");
+    assert.equal(await headings.count(), 3);
+    assert(
+      await headings.evaluateAll((nodes) =>
+        nodes.every((node) => node.scrollWidth <= node.clientWidth),
+      ),
+      `Expanded project arrows must fit their headings at ${width}px`,
+    );
+  }
   const button = cards
     .first()
     .locator(".guided-onboarding__proposal-actions > button");
   await button.press("Enter");
-  await cards.first().locator("[data-confirmed=true]").waitFor();
-  assert.deepEqual(await openStates(), [true, true, true]);
+  const confirmed = cards.first().locator("[data-confirmed=true]");
+  await confirmed.waitFor({ state: "attached" });
+  await confirmed.waitFor({ state: "hidden" });
+  assert.deepEqual(await openStates(), [false, true, true]);
+  assert(
+    await cards
+      .nth(1)
+      .locator(":scope > summary")
+      .evaluate((node) => node === document.activeElement),
+  );
   assert.notEqual(await confirmationStatus.textContent(), beforeConfirmation);
   assert.equal(await confirmationStatus.count(), 1);
   assert.equal(
@@ -239,7 +338,7 @@ try {
     0,
   );
   result.contribution =
-    "Three open cards stayed open and the changed card announced once";
+    "Confirmed card closed, focus advanced, other cards stayed open and status updated once";
 
   result.profile = [];
   for (const locale of ["zh-TW", "en"]) {
@@ -248,7 +347,25 @@ try {
     const required = page.locator(
       ".p4-w2__profile-fields :is(input, textarea)[required]",
     );
-    assert.equal(await required.count(), 8);
+    assert.deepEqual(
+      await required.evaluateAll((fields) =>
+        fields.map((field) => field.id).sort(),
+      ),
+      [
+        "guided-profile-display-name",
+        "guided-profile-github-login",
+        ...result.languages.flatMap(([tag]) => [
+          `guided-profile-headline-${tag}`,
+          `guided-profile-greeting-${tag}`,
+        ]),
+      ].sort(),
+    );
+    assert.equal(
+      await page
+        .locator('[id^="guided-profile-bio-"]:is(textarea):not([required])')
+        .count(),
+      3,
+    );
     for (const field of await required.all()) {
       const id = await field.getAttribute("id");
       assert.equal(await field.getAttribute("aria-invalid"), null);

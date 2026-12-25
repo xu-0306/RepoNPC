@@ -13,7 +13,10 @@ import {
   retainSuccessfulExchanges,
   type SuccessfulExchange,
 } from "./visitorChat";
-import { focusQuestionAfterPendingClears } from "./visitorFocus";
+import {
+  focusElementIfLost,
+  focusQuestionAfterPendingClears,
+} from "./visitorFocus";
 import type { Citation, VisitorTurn } from "./VisitorConversation";
 import { VisitorPage } from "./VisitorPage";
 import { useOwnerTitle } from "./ownerTitle";
@@ -37,7 +40,14 @@ import "../visitor.css";
 import "./scene-fallback.generated.css";
 
 export function VisitorApp() {
-  const [requestedLocale, setLocale] = useState<LanguageTag>();
+  const [profileRequest, setProfileRequest] = useState<{
+    locale?: LanguageTag;
+    persist: boolean;
+    attempt: number;
+  }>({ persist: false, attempt: 0 });
+  const [resolvedInitialLocale, setResolvedInitialLocale] = useState<
+    LanguageTag | undefined
+  >();
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<VisitorTurn[]>([]);
   const [exchanges, setExchanges] = useState<SuccessfulExchange[]>([]);
@@ -50,13 +60,18 @@ export function VisitorApp() {
   );
   const [pending, setPending] = useState(false);
   const [profile, setProfile] = useState<PublicProfile | null>(null);
+  const [knownLocales, setKnownLocales] = useState<
+    PublicProfile["available_locales"]
+  >([]);
   const documentLocale = document.documentElement.lang;
   const locale =
-    requestedLocale ??
+    profileRequest.locale ??
+    resolvedInitialLocale ??
     profile?.locale ??
     (isLanguageTag(documentLocale) ? documentLocale : "en");
   const [profileError, setProfileError] = useState(false);
-  const [profileReload, setProfileReload] = useState(0);
+  const [profileErrorTick, setProfileErrorTick] = useState(0);
+  const [statusErrorTick, setStatusErrorTick] = useState(0);
   useOwnerTitle(profile?.profile.display_name);
   const [faq, setFaq] = useState<PublicFaq | null>(null);
   const [characterState, setCharacterState] = useState<CharacterState>("idle");
@@ -72,9 +87,24 @@ export function VisitorApp() {
   const questionInput = useRef<HTMLTextAreaElement>(null);
   const profileErrorAlert = useRef<HTMLParagraphElement>(null);
   const chatStatus = useRef<HTMLParagraphElement>(null);
+  const profileController = useRef<AbortController | null>(null);
   const statusController = useRef<AbortController | null>(null);
   const requestController = useRef<AbortController | null>(null);
   const focusQuestionWhenIdle = useRef(false);
+  const focusProfileError = useRef(false);
+  const focusChatStatus = useRef(false);
+  const currentLocaleState = useRef<{
+    profileLocale?: LanguageTag;
+    resolvedInitialLocale?: LanguageTag;
+    locale: LanguageTag;
+    profileError: boolean;
+  }>({ locale, profileError });
+  currentLocaleState.current = {
+    profileLocale: profile?.locale,
+    resolvedInitialLocale,
+    locale,
+    profileError,
+  };
   const characterTimer = useRef<number | null>(null);
   const copy = messages[locale];
 
@@ -118,6 +148,12 @@ export function VisitorApp() {
       requestController.current?.abort();
       requestController.current = null;
       statusController.current?.abort();
+      statusController.current = null;
+      profileController.current?.abort();
+      profileController.current = null;
+      focusQuestionWhenIdle.current = false;
+      focusProfileError.current = false;
+      focusChatStatus.current = false;
       if (characterTimer.current !== null) {
         window.clearTimeout(characterTimer.current);
         characterTimer.current = null;
@@ -145,12 +181,16 @@ export function VisitorApp() {
   }, [reducedMotion, transitionCharacter]);
 
   const refreshStatus = useCallback(() => {
+    focusChatStatus.current = false;
     statusController.current?.abort();
     const controller = new AbortController();
     statusController.current = controller;
+    const isCurrent = () =>
+      !controller.signal.aborted && statusController.current === controller;
     void fetchPublicStatus(controller.signal)
       .then((status) => {
-        if (statusController.current !== controller) return;
+        if (!isCurrent()) return;
+        focusChatStatus.current = false;
         setChatAvailable(status.chat_available);
         setLiveChatConfigured(status.live_chat_configured !== false);
         setStatusBundleMismatch(status.bundle_mismatch === true);
@@ -159,11 +199,14 @@ export function VisitorApp() {
         }
       })
       .catch((error: unknown) => {
-        if (!(error instanceof DOMException && error.name === "AbortError")) {
-          if (statusController.current !== controller) return;
+        if (
+          isCurrent() &&
+          !(error instanceof DOMException && error.name === "AbortError")
+        ) {
           setChatAvailable(false);
           if (!requestController.current) transitionCharacter("offline");
-          window.setTimeout(() => chatStatus.current?.focus(), 0);
+          focusChatStatus.current = true;
+          setStatusErrorTick((value) => value + 1);
         }
       });
     return controller;
@@ -171,7 +214,12 @@ export function VisitorApp() {
 
   useEffect(() => {
     const controller = refreshStatus();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (statusController.current === controller) {
+        statusController.current = null;
+      }
+    };
   }, [refreshStatus]);
 
   useEffect(() => {
@@ -184,63 +232,80 @@ export function VisitorApp() {
 
   useEffect(() => {
     const controller = new AbortController();
+    profileController.current = controller;
+    focusProfileError.current = false;
     setProfile(null);
     setFaq(null);
     setProfileError(false);
-    void fetchPublicProfile(requestedLocale, controller.signal)
+    const isCurrent = () =>
+      !controller.signal.aborted && profileController.current === controller;
+    void fetchPublicProfile(profileRequest.locale, controller.signal)
       .then(async (initial) => {
+        if (!isCurrent()) return;
         let value = initial;
-        if (requestedLocale === undefined) {
+        if (profileRequest.locale === undefined) {
           const resolved = resolveLocaleIn(
             initial.available_locales.map(({ tag }) => tag),
             initial.locale,
           );
-          if (resolved !== initial.locale && !controller.signal.aborted)
+          if (resolved !== initial.locale && isCurrent()) {
+            // Keep the target locale and switcher choices consistent if the follow-up fails.
+            setKnownLocales(initial.available_locales);
+            setResolvedInitialLocale(resolved);
             value = await fetchPublicProfile(resolved, controller.signal);
+          }
         }
-        if (!controller.signal.aborted) {
-          setProfile(value);
-          const scene = value.character.scene;
-          setCurrentVisitorMode(
-            syncVisitorPolicy(
-              scene?.color_mode ?? "system",
-              scene?.visitor_mode_toggle ?? true,
-              scene?.scheme.id,
-              scene?.visitor_scheme_choice,
-              scene?.schemes.map((scheme) => scheme.id),
-            ),
+        if (!isCurrent()) return;
+        setProfile(value);
+        setKnownLocales(value.available_locales);
+        setResolvedInitialLocale(undefined);
+        if (profileRequest.persist) storeLocale(value.locale);
+        const scene = value.character.scene;
+        setCurrentVisitorMode(
+          syncVisitorPolicy(
+            scene?.color_mode ?? "system",
+            scene?.visitor_mode_toggle ?? true,
+            scene?.scheme.id,
+            scene?.visitor_scheme_choice,
+            scene?.schemes.map((scheme) => scheme.id),
+          ),
+        );
+        setCurrentVisitorScheme(readVisitorScheme());
+        try {
+          const loadedFaq = await fetchPublicFaq(
+            value.locale,
+            controller.signal,
+            fetch,
+            observedFaq.current[value.locale],
           );
-          setCurrentVisitorScheme(readVisitorScheme());
-          try {
-            const loadedFaq = await fetchPublicFaq(
-              value.locale,
-              controller.signal,
-              fetch,
-              observedFaq.current[value.locale],
-            );
-            if (!controller.signal.aborted) {
-              observedFaq.current[value.locale] = loadedFaq;
-              setFaq(loadedFaq);
-            }
-          } catch {
-            if (!controller.signal.aborted) {
-              observedFaq.current[value.locale] = null;
-              setFaq(null);
-            }
+          if (isCurrent()) {
+            observedFaq.current[value.locale] = loadedFaq;
+            setFaq(loadedFaq);
+          }
+        } catch {
+          if (isCurrent()) {
+            observedFaq.current[value.locale] = null;
+            setFaq(null);
           }
         }
       })
       .catch((error: unknown) => {
         if (
-          !controller.signal.aborted &&
+          isCurrent() &&
           !(error instanceof DOMException && error.name === "AbortError")
         ) {
           setProfileError(true);
-          window.setTimeout(() => profileErrorAlert.current?.focus(), 0);
+          focusProfileError.current = true;
+          setProfileErrorTick((value) => value + 1);
         }
       });
-    return () => controller.abort();
-  }, [requestedLocale, profileReload]);
+    return () => {
+      controller.abort();
+      if (profileController.current === controller) {
+        profileController.current = null;
+      }
+    };
+  }, [profileRequest.locale, profileRequest.persist, profileRequest.attempt]);
 
   async function submit(questionText: string) {
     const trimmed = questionText.trim();
@@ -485,6 +550,7 @@ export function VisitorApp() {
       );
       if (insufficientEvidence) transitionCharacter("idle");
       else showCharacterSuccess();
+      focusQuestionWhenIdle.current = true;
     } catch (error) {
       if (controller.signal.aborted || requestController.current !== controller)
         return;
@@ -593,15 +659,36 @@ export function VisitorApp() {
   // A published site without live chat offers approved answers, or only the work.
   const currentFaq =
     faq && faq.bundle_id === profile?.index.version ? faq : null;
-  const askMode =
-    liveChatConfigured || !currentFaq
-      ? "live"
-      : currentFaq.entries.length > 0
-        ? "answers"
-        : "showcase";
+  const approvedQuestions = new Set(
+    currentFaq ? currentFaq.entries.map((entry) => entry.question) : [],
+  );
+  const askMode = liveChatConfigured
+    ? "live"
+    : currentFaq?.entries.length
+      ? "answers"
+      : "showcase";
+
+  useEffect(() => {
+    focusElementIfLost(
+      profileError,
+      focusProfileError,
+      profileErrorAlert.current,
+    );
+  }, [profileError, profileErrorTick]);
+
+  useEffect(() => {
+    focusElementIfLost(
+      chatStatusValue === false && !profileError && askMode === "live",
+      focusChatStatus,
+      chatStatus.current,
+    );
+  }, [chatStatusValue, profileError, askMode, statusErrorTick]);
 
   const offlineFaqAvailable = Boolean(
-    chatStatusValue === false && !statusBundleMismatch && currentFaq,
+    chatStatusValue === false &&
+      !statusBundleMismatch &&
+      currentFaq &&
+      currentFaq.entries.length > 0,
   );
   const latestSuggestions = new Set(
     [...turns]
@@ -624,7 +711,9 @@ export function VisitorApp() {
   return (
     <VisitorPage
       askMode={askMode}
+      availableLocales={profile?.available_locales ?? knownLocales}
       canAskSuggestion={canAskSuggestion}
+      isApprovedSuggestion={(suggestion) => approvedQuestions.has(suggestion)}
       chatAvailable={chatAvailable}
       chatStatusLoading={chatStatusValue === null}
       offlineFaqAvailable={offlineFaqAvailable && liveChatConfigured}
@@ -637,8 +726,22 @@ export function VisitorApp() {
       }
       locale={locale}
       onLocaleChange={(next) => {
-        setLocale(next);
-        storeLocale(next);
+        const current = currentLocaleState.current;
+        if (
+          current.profileLocale !== undefined &&
+          !current.profileError &&
+          next === current.profileLocale &&
+          next === current.locale
+        ) {
+          storeLocale(next);
+          return;
+        }
+        setResolvedInitialLocale(undefined);
+        setProfileRequest((current) => ({
+          locale: next,
+          persist: true,
+          attempt: current.attempt + 1,
+        }));
       }}
       onQuestionChange={(value) => {
         setQuestion(value);
@@ -648,7 +751,15 @@ export function VisitorApp() {
       }}
       onRecheckStatus={() => refreshStatus()}
       onRetry={(retryQuestion) => void submit(retryQuestion)}
-      onRetryProfile={() => setProfileReload((value) => value + 1)}
+      onRetryProfile={() => {
+        const fallbackLocale = currentLocaleState.current.resolvedInitialLocale;
+        setResolvedInitialLocale(undefined);
+        setProfileRequest((current) => ({
+          locale: current.locale ?? fallbackLocale,
+          persist: current.persist,
+          attempt: current.attempt + 1,
+        }));
+      }}
       onSelectSuggestion={selectSuggestion}
       onSubmit={() => void submit(question)}
       onCancel={cancelChat}

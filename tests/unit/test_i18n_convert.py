@@ -47,10 +47,11 @@ def test_converter_capabilities_match_the_registry(source, target) -> None:
             convert("sample", source.tag, target.tag)
 
 
-def test_unknown_pairs_are_rejected() -> None:
-    assert not can_convert("en", "not-a-registry-tag")
-    with pytest.raises(ValueError, match=r"en.*not-a-registry-tag"):
-        convert("sample", "en", "not-a-registry-tag")
+@pytest.mark.parametrize("unknown", ["not-a-registry-tag", "es"])
+def test_unknown_pairs_are_rejected(unknown: str) -> None:
+    assert not can_convert("en", unknown)
+    with pytest.raises(ValueError, match=rf"en.*{unknown}"):
+        convert("sample", "en", unknown)
 
 
 def test_only_the_conversion_wrapper_imports_opencc() -> None:
