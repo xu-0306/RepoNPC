@@ -788,23 +788,18 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
 
 By owner decision on 2026-12-25, Spanish (`es`) was removed due to incomplete implementation. Updated RepoNPC builds support only `zh-TW`, `zh-CN`, and `en` across UI, visitor sites, configurations, APIs, FAQ, cards, exports, and security fixtures. No schema version, endpoint, database migration, or error code changes.
 
-**Compatibility boundaries (what updating does and does not do):**
+As of 2026-12-26, Web Admin treats `es` like any unsupported language. It offers no special draft recovery or conversion.
 
-- Updating does **not** destructively rewrite existing saved drafts, immutable bundles, runtime SQLite rows (including historical `es` `faq_entries`), or already-deployed static GitHub Pages exports.
-- Old browser `es` display preferences stored in `localStorage` are ignored in favor of normal browser-language and default matching.
-- If guided setup finds older progress with `es` in the current tab, it pauses automatic saving. Use **Download previous progress (JSON)** before signing out or closing the tab. Copy the text you need into supported languages, then choose **Save current progress instead** and confirm to resume saving. Canceling preserves the old progress.
-- An existing intact server draft (`local-portfolio/draft.json`) whose only incompatibility is retired `es` stays readable in Web Admin (`GET /api/admin/portfolio` returns its original YAML and revision without modifying the file on disk) so the owner can review or copy their text and save a replacement draft using supported languages (`zh-TW`, `zh-CN`, `en`) with the matching revision (`PUT /api/admin/portfolio`).
-- Old configurations (`reponpc.yml` / saved drafts) or immutable bundles that contain `es` **cannot be newly validated, saved, previewed, or activated** by the updated application; they fail with the existing `CONFIG_INVALID` (422) error (wrong draft revisions still return `PORTFOLIO_CONFLICT` (409), and other draft corruption returns `PORTFOLIO_CORRUPT` (422)). Without an active bundle, admin endpoints that derive site languages from the saved draft (FAQ, README preview/export, README snippet) also return `CONFIG_INVALID` (422) until a valid supported-language draft is saved.
-- RepoNPC does **not** provide automatic conversion of `es` text, full rollback/downgrade support across releases, or ongoing live Spanish serving.
+- Normal autosave can replace incompatible guided setup progress in the current tab. The advanced editor still protects unsaved YAML and can download the text currently in the editor.
+- Web Admin rejects an incompatible `local-portfolio/draft.json` with HTTP 422 (`PORTFOLIO_CORRUPT`). It leaves the file untouched, even when a replacement request supplies its exact revision. Without an active bundle, FAQ and README operations that need the saved language set return the same error.
+- New YAML containing `es` fails configuration validation with HTTP 422 (`CONFIG_INVALID`). Bundles containing `es` cannot be activated. The update leaves existing bundles, runtime rows and deployed static sites untouched. Historical Spanish FAQ entries are not served. The browser ignores old `es` display preferences.
 
-**Migration steps for installations that previously used `es`:**
+**If your installation used Spanish**
 
-1. **Save a copy.** Back up `reponpc.yml`, custom character and scene PNGs, and the private data directory with the service stopped. If you already updated, open the advanced editor in Web Admin and download the YAML before editing. The download contains the current editor text. If the tab has unsaved changes, keep that copy and open Web Admin in a fresh tab without restored progress to retrieve the saved server draft. The server file stays intact until you save a replacement.
-2. **Choose supported defaults and keep exact localized keys:** Update `locales.supported` to one or more supported tags from `zh-TW`, `zh-CN`, `en`, set `locales.default` to one of those supported tags, and remove `es` from every localized mapping (`profile.headline`, `profile.bio`, `profile.links[].label`, `profile.greeting`, `profile.suggested_questions`, `repositories[].role`, `repositories[].summary`, `repositories[].claims[].statement`, `card.call_to_action`) so every localized map has exact keys matching `locales.supported`.
-3. **Review translations manually (including `es`-only portfolios):** Using your saved copy or the readable draft in Web Admin as reference, manually write or translate and review every profile field, project description, role, and personal claim in your chosen supported language(s). This is required especially when content existed only in `es`; do not expect automatic translation or conversion.
-4. **Check and save the replacement.** In the advanced editor, select **Check configuration**. If a field still has an extra language, correct that field and check again. After validation succeeds, open **Preview & share** and select **Save draft only**. Then prepare a new local NPC bundle and verify that it activates cleanly. For a local file, you can check it with `reponpc config validate reponpc.yml` before saving.
-5. **Reapprove FAQ:** Regenerate, review, and approve visitor FAQ entries for the new bundle in your active supported languages (approvals are bound to the bundle ID; historical `es` rows left in `runtime.sqlite` are neither rewritten nor served).
-6. **Re-export and re-verify Pages / README:** Download a fresh `reponpc-site.zip`, upload it to your GitHub Pages repository, run **Check Pages site**, and update your profile README card/snippet if its language changed.
+1. Before updating, copy any text you need from the old version. Stop the service and back up the private data directory, configuration and custom images.
+2. If the saved draft uses `es`, move only `local-portfolio/draft.json` out of the data directory while the service is stopped. This also works if you have already updated. Keep the file private.
+3. Start the service and create a draft using supported languages. If editing YAML, set `locales.default` to a member of `locales.supported`. Match the keys of every localized field to that list. Review the profile, project descriptions, roles, claims, links and card text.
+4. Validate and save the draft, build and activate a new bundle, and review FAQ entries for the new bundle. Re-export the site and update any affected Pages and README links.
 
 ### Anonymous repository resolution
 

@@ -136,7 +136,6 @@ import {
   guidedOnboardingFromConfig,
   guidedOnboardingFromAnalysisSelection,
   withSharedRole,
-  hasRetiredDraftLanguage,
   hasUnmappedYamlFeatures,
   initialGuidedOnboardingState,
   parseGuidedOnboarding,
@@ -1529,7 +1528,6 @@ export function AdminPage({
   const publicationSavePendingRef = useRef(false);
   publicationSavePendingRef.current = publicationSavePending;
   const [guidedResumeReady, setGuidedResumeReady] = useState(false);
-  const [retiredProgress, setRetiredProgress] = useState<string | null>(null);
   const [invalidLanguages, setInvalidLanguages] = useState(false);
   const guidedResumeFound = useRef(false);
   const resumedSyncedDraftDigest = useRef<string | undefined>(undefined);
@@ -2284,9 +2282,6 @@ export function AdminPage({
       window.sessionStorage.getItem(GUIDED_ONBOARDING_STORAGE_KEY) ?? "";
     const resumed = parseGuidedOnboarding(stored);
     resumedSyncedDraftDigest.current = resumed?.syncedDraftDigest;
-    // The parser can restore supported fields while filtering retired role text.
-    // Keep the original bytes for download until replacement is confirmed.
-    setRetiredProgress(hasRetiredDraftLanguage(stored) ? stored : null);
     guidedResumeFound.current = resumed !== null;
     if (resumed)
       setGuidedState((current) =>
@@ -2515,7 +2510,7 @@ export function AdminPage({
   ]);
 
   useEffect(() => {
-    if (!authenticated || !guidedResumeReady || retiredProgress) return;
+    if (!authenticated || !guidedResumeReady) return;
     try {
       window.sessionStorage.setItem(
         GUIDED_ONBOARDING_STORAGE_KEY,
@@ -2524,7 +2519,7 @@ export function AdminPage({
     } catch {
       // Resume is a convenience. The in-memory guided flow remains authoritative.
     }
-  }, [authenticated, guidedResumeReady, guidedState, retiredProgress]);
+  }, [authenticated, guidedResumeReady, guidedState]);
 
   useEffect(() => {
     if (!authenticated || !draftHydrated.current) return;
@@ -4222,16 +4217,12 @@ export function AdminPage({
   function downloadGuidedDraft() {
     const content = currentDraft.current || draft;
     if (!content) return;
-    downloadDraftFile(content, "reponpc.yml", "text/yaml");
-  }
-
-  function downloadDraftFile(content: string, name: string, mime: string) {
     const url = URL.createObjectURL(
-      new Blob([content], { type: mime + ";charset=utf-8" }),
+      new Blob([content], { type: "text/yaml;charset=utf-8" }),
     );
     const link = document.createElement("a");
     link.href = url;
-    link.download = name;
+    link.download = "reponpc.yml";
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -4453,7 +4444,6 @@ export function AdminPage({
     guidedResumeFound.current = false;
     resumedSyncedDraftDigest.current = undefined;
     setGuidedResumeReady(false);
-    setRetiredProgress(null);
     setInvalidLanguages(false);
     draftHydrated.current = false;
     batchEventSource.current?.close();
@@ -5028,72 +5018,6 @@ export function AdminPage({
         activeCharacter={activeCharacter}
         blockedNotice={blockedNotice}
         invalidLanguages={invalidLanguages}
-        recoveryView={
-          retiredProgress && (
-            <aside className="admin-workspace__notice" role="alert">
-              <p>
-                {copyFor(
-                  locale,
-                  "這個分頁的舊進度含有已停用的語言（es）。新進度暫時不會覆蓋舊資料。請在登出或關閉分頁前下載備份，將需要的文字填入支援的語言欄位。",
-                  "This tab has an older draft with a retired language (es). New progress will not replace it yet. Download a copy before signing out or closing this tab, and transfer the text you need to a supported language.",
-                )}
-              </p>
-              <div className="admin-workspace__actions">
-                <button
-                  type="button"
-                  className="px-button px-button--secondary"
-                  onClick={() =>
-                    downloadDraftFile(
-                      retiredProgress,
-                      "reponpc-progress.json",
-                      "application/json",
-                    )
-                  }
-                >
-                  {copyFor(
-                    locale,
-                    "下載舊進度（JSON）",
-                    "Download previous progress (JSON)",
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className="px-button px-button--danger-quiet"
-                  disabled={busy || publicationSavePending}
-                  onClick={async () => {
-                    if (
-                      await confirm({
-                        title: copyFor(
-                          locale,
-                          "要取代舊進度嗎？",
-                          "Replace previous progress?",
-                        ),
-                        description: copyFor(
-                          locale,
-                          "此分頁會開始儲存目前表單，舊進度將無法復原。",
-                          "This tab will save the current form. You cannot undo the replacement.",
-                        ),
-                        confirmLabel: copyFor(
-                          locale,
-                          "取代舊進度",
-                          "Replace previous progress",
-                        ),
-                        destructive: true,
-                      })
-                    )
-                      setRetiredProgress(null);
-                  }}
-                >
-                  {copyFor(
-                    locale,
-                    "改存目前進度",
-                    "Save current progress instead",
-                  )}
-                </button>
-              </div>
-            </aside>
-          )
-        }
         guidedRoute={guidedState.route}
         questRail={
           workspaceMode === "publish" ? null : (

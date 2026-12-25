@@ -26,6 +26,7 @@ from tests.integration.test_bundle_producer_consumer import _fixture_snapshot
 from tests.integration.test_embedding_reindex import _candidate, _profile, _system
 from tests.integration.test_index_build import FIXTURE_CONFIG
 from tests.security.test_admin_assets import ORIGIN, _login, _sprite, local_admin_application
+from tests.support.portfolio_drafts import localized_content, write_raw_draft
 
 
 class FixtureResolver:
@@ -764,11 +765,8 @@ def test_local_draft_replaces_only_the_legacy_default_include(tmp_path, action):
     assert store.read() == updated
 
 
-def test_legacy_es_draft_status_is_readable_and_prepare_rejects_without_building(tmp_path):
-    import hashlib
+def test_unsupported_draft_blocks_status_and_prepare_without_building(tmp_path):
     from types import SimpleNamespace
-
-    from tests.integration.test_admin_language_boundaries import _legacy_es_yaml
 
     _database, providers, manager, registry, _, transition = _system(tmp_path)
     provider = providers["a"]
@@ -785,17 +783,8 @@ def test_legacy_es_draft_status_is_readable_and_prepare_rejects_without_building
     )
     data_dir = tmp_path / "data"
     store = LocalPortfolioStore(data_dir)
-    legacy_yaml = _legacy_es_yaml(("en", "es"), "es")
-    legacy_revision = hashlib.sha256(legacy_yaml.encode("utf-8")).hexdigest()
-    draft_path = data_dir / "local-portfolio" / "draft.json"
-    draft_path.parent.mkdir(parents=True, exist_ok=True)
-    draft_path.write_text(
-        json.dumps(
-            {"content": legacy_yaml, "sprite_base64": None, "revision": legacy_revision},
-            ensure_ascii=False,
-            sort_keys=True,
-        ),
-        encoding="utf-8",
+    draft_path, legacy_revision = write_raw_draft(
+        data_dir, content=localized_content(("en", "es"), "es")
     )
     before = draft_path.read_bytes()
 
@@ -829,8 +818,8 @@ def test_legacy_es_draft_status_is_readable_and_prepare_rejects_without_building
             headers = {"Origin": ORIGIN, "X-CSRF-Token": csrf}
 
             status = client.get("/api/admin/portfolio/status", headers=headers)
-            assert status.status_code == 200
-            assert status.json()["draft_revision"] == legacy_revision
+            assert status.status_code == 422
+            assert status.json()["error"]["code"] == "PORTFOLIO_CORRUPT"
 
             prepared = client.post(
                 "/api/admin/portfolio/prepare",
@@ -842,7 +831,7 @@ def test_legacy_es_draft_status_is_readable_and_prepare_rejects_without_building
                 },
             )
             assert prepared.status_code == 422
-            assert prepared.json()["error"]["code"] == "CONFIG_INVALID"
+            assert prepared.json()["error"]["code"] == "PORTFOLIO_CORRUPT"
             assert manager.status().active_bundle_id is None
             assert draft_path.read_bytes() == before
     finally:

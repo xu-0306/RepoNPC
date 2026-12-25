@@ -12,7 +12,6 @@ import {
   guidedOnboardingFromConfig,
   guidedOnboardingReducer,
   hasDisabledRepositories,
-  hasRetiredDraftLanguage,
   hasUnmappedYamlFeatures,
   hasYamlComment,
   normalizeGithubAccount,
@@ -28,32 +27,15 @@ import {
   type RepositoryMetadata,
 } from "./guidedOnboarding";
 
-it("keeps partial Spanish text even after a draft's language list changed", () => {
-  const progress = {
-    version: 1,
-    locales: { default: "en", supported: ["en"] },
-    profile: { bio: { en: "es" } },
-  };
-  expect(hasRetiredDraftLanguage(JSON.stringify(progress))).toBe(false);
-  expect(
-    hasRetiredDraftLanguage(
-      JSON.stringify({
-        ...progress,
-        profile: { bio: { en: "English", es: "Original" } },
-      }),
-    ),
-  ).toBe(true);
-  expect(
-    hasRetiredDraftLanguage(
-      JSON.stringify({
-        ...progress,
-        repositories: [
-          { confirmedContribution: { summary: { es: "Original" } } },
-        ],
-      }),
-    ),
-  ).toBe(true);
-});
+it.each(["es", "fr"])(
+  "rejects progress that requests unsupported %s",
+  (tag) => {
+    const progress = JSON.parse(serializeGuidedOnboarding(selectedState()));
+    expect(parseGuidedOnboarding(JSON.stringify(progress))).not.toBeNull();
+    progress.locales.supported.push(tag);
+    expect(parseGuidedOnboarding(JSON.stringify(progress))).toBeNull();
+  },
+);
 
 describe("repository size", () => {
   it.each([

@@ -78,7 +78,7 @@ To move public content to production, download `reponpc.yml`, keep custom charac
 
 Upgrade note (ADR-071): If an existing `.env` still contains `REPONPC_CONFIG_REPOSITORY` or `REPONPC_INDEX_MANIFEST_URL`, delete those lines.
 
-Upgrade note (2026-12-25 Spanish removal): RepoNPC now supports only `zh-TW`, `zh-CN`, and `en`. Existing saved drafts, bundles, runtime rows, and deployed static sites are not rewritten automatically, stored `es` display preferences are ignored in favor of normal matching, and old `es` configs or bundles cannot be newly validated or activated. Before updating an installation that uses `es`, follow the manual migration steps in [OPERATIONS.md](docs/OPERATIONS.md#removing-spanish-es-before-updating-2026-12-25).
+RepoNPC supports `zh-TW`, `zh-CN`, and `en`. Since 2026-12-26, Web Admin no longer recovers drafts that use Spanish (`es`). A saved file stays on disk, but normal autosave can replace incompatible setup progress in a browser tab. If you need any of that text, [save a copy and change languages before updating](docs/OPERATIONS.md#removing-spanish-es-before-updating-2026-12-25).
 
 ## 給開發者與自行部署者
 
@@ -129,7 +129,7 @@ Windows Docker Desktop 從 Windows 檔案系統 bind mount 的 secret，在 Linu
 
 升級提醒（ADR-071）：若既有 `.env` 仍含 `REPONPC_CONFIG_REPOSITORY` 或 `REPONPC_INDEX_MANIFEST_URL`，請刪除這些行。
 
-升級提醒（2026-12-25 移除西班牙文 `es`）：目前僅支援 `zh-TW`、`zh-CN`、`en`。更新不會改寫既有草稿、bundle、執行期資料或已發布靜態網站，瀏覽器舊的 `es` 顯示偏好會略過並改用一般語言比對；含 `es` 的舊設定與 bundle 無法在新版重新驗證或啟用。若曾啟用 `es`，更新前請依 [操作手冊的移轉步驟](docs/OPERATIONS.md#removing-spanish-es-before-updating-2026-12-25)手動備份並切換語言。
+目前支援繁中（`zh-TW`）、簡中（`zh-CN`）和英文（`en`）。自 2026-12-26 起，管理頁不再復原含西班牙文（`es`）的草稿。磁碟上的原檔會保留，瀏覽器分頁中不相容的引導進度則可能被自動儲存覆蓋。如需保留文字，請在更新前[備份並切換語言](docs/OPERATIONS.md#removing-spanish-es-before-updating-2026-12-25)。
 
 - `REPONPC_PUBLIC_BASE_URL`、`REPONPC_TRUSTED_HOSTS`
 - `REPONPC_ADMIN_ORIGINS`：正式部署的私人管理 origin；啟用訪客 gateway 必須明確填寫。

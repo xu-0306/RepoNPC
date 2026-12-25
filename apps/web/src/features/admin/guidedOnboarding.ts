@@ -1442,48 +1442,6 @@ export function serializeGuidedOnboarding(
   return content;
 }
 
-/** Never replace a retired-language draft with the empty wizard on first load. */
-export function hasRetiredDraftLanguage(content: string): boolean {
-  if (!content || content.length > STORAGE_LIMIT) return false;
-  try {
-    const value: unknown = JSON.parse(content);
-    if (!isRecord(value) || value.version !== 1 || !isRecord(value.profile))
-      return false;
-    const locales = value.locales;
-    // A partially converted draft may still have translated text even if
-    // the language list was already changed. Preserve it for recovery.
-    const hasSpanish = (field: unknown) =>
-      isRecord(field) && Object.hasOwn(field, "es");
-    if (
-      (isRecord(locales) &&
-        (locales.default === "es" ||
-          (Array.isArray(locales.supported) &&
-            locales.supported.includes("es")))) ||
-      Object.values(value.profile).some(hasSpanish) ||
-      hasSpanish(value.sharedRole)
-    )
-      return true;
-    return (
-      Array.isArray(value.repositories) &&
-      value.repositories.some((item) => {
-        if (!isRecord(item) || !isRecord(item.confirmedContribution))
-          return false;
-        const { role, summary, claims } = item.confirmedContribution;
-        return (
-          hasSpanish(role) ||
-          hasSpanish(summary) ||
-          (Array.isArray(claims) &&
-            claims.some(
-              (claim) => isRecord(claim) && hasSpanish(claim.statement),
-            ))
-        );
-      })
-    );
-  } catch {
-    return false;
-  }
-}
-
 export function parseGuidedOnboarding(
   content: string,
   metadata?: RepositoryMetadata[],

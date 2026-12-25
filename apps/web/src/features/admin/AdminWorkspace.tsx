@@ -128,7 +128,6 @@ export interface AdminWorkspaceProps {
   authenticated: boolean;
   notice: string;
   blockedNotice?: WorkspaceBlockedNotice | null;
-  recoveryView?: ReactNode;
   invalidLanguages?: boolean;
   onDraftChange: (draft: string) => void;
   onValidate: () => void;
@@ -376,7 +375,6 @@ export function AdminWorkspace({
   authenticated,
   notice,
   blockedNotice = null,
-  recoveryView,
   invalidLanguages = false,
   onDraftChange,
   onValidate,
@@ -769,7 +767,6 @@ export function AdminWorkspace({
       <div className="admin-workspace__layout">
         {authenticated && questRail}
         <main className="admin-workspace__content">
-          {authenticated && recoveryView}
           {navigationLocked && (
             <p
               className="admin-workspace__notice"

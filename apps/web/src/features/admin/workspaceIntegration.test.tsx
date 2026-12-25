@@ -150,7 +150,7 @@ async function mountAdmin(options?: {
   storedDraft?: string;
   storage?: Map<string, string>;
   initialDraft?: string;
-  initialRevision?: string | null;
+  corruptDraft?: boolean;
   invalidLanguage?: boolean;
   indexStatus?: () => Record<string, unknown>;
   validateResponse?: Record<string, unknown>;
@@ -190,15 +190,12 @@ async function mountAdmin(options?: {
       return json({ csrf_token: "csrf-token" });
     }
     if (path === "/api/admin/portfolio") {
+      if (options?.corruptDraft)
+        return json({ error: { code: "PORTFOLIO_CORRUPT" } }, 422);
       return json({
         content: options?.initialDraft ?? "",
         sprite_base64: null,
-        revision:
-          options?.initialRevision !== undefined
-            ? options.initialRevision
-            : options?.initialDraft
-              ? "rev-1"
-              : null,
+        revision: options?.initialDraft ? "rev-1" : null,
       });
     }
     if (path === "/api/admin/index/status") {
@@ -303,46 +300,42 @@ async function mountAdmin(options?: {
 }
 
 describe("AdminPage workspace integration regressions", () => {
-  it("keeps retired shared role text even when supported fields still load", async () => {
+  it("autosaves the supported role without retaining unknown language keys", async () => {
     const progress = JSON.parse(
       serializeGuidedOnboarding(completeEnglishGuidedProgress()),
     );
     progress.sharedRole = { en: "Designer", es: "Diseñador" };
-    const storedProgress = JSON.stringify(progress);
-    const app = await mountAdmin({ storedProgress });
-    expect(app.workspace().recoveryView).toBeTruthy();
-    expect(app.storage.get("reponpc.guided-onboarding.v1")).toBe(
-      storedProgress,
-    );
+    const app = await mountAdmin({ storedProgress: JSON.stringify(progress) });
+    const saved = JSON.parse(app.storage.get("reponpc.guided-onboarding.v1")!);
+    expect(saved.sharedRole).toEqual({ en: "Designer" });
+    expect(saved.locales).toEqual(progress.locales);
   });
 
-  it("preserves retired-language progress until a confirmed replacement", async () => {
-    const key = "reponpc.guided-onboarding.v1";
-    const storedProgress = JSON.stringify({
-      version: 1,
-      locales: { default: "es", supported: ["es", "en"] },
-      profile: { headline: { es: "Mi proyecto", en: "My project" } },
-    });
-    const app = await mountAdmin({ storedProgress });
-    const recovery = () =>
-      elements(app.workspace().recoveryView).filter((n) => n.type === "button");
-    expect(recovery()).toHaveLength(2);
-    expect(app.storage.get(key)).toBe(storedProgress);
-    hooks.confirmResult = false;
-    await (recovery()[1].props.onClick as () => Promise<void>)();
-    expect(recovery()).toHaveLength(2);
-    expect(app.storage.get(key)).toBe(storedProgress);
-    hooks.confirmResult = true;
-    await (recovery()[1].props.onClick as () => Promise<void>)();
-    expect(recovery()).toHaveLength(0);
-    expect(JSON.parse(app.storage.get(key)!).locales.supported).not.toContain(
-      "es",
-    );
-  });
+  it.each(["es", "fr"])(
+    "resumes normal autosave after unsupported %s progress",
+    async (tag) => {
+      const progress = JSON.parse(
+        serializeGuidedOnboarding(completeEnglishGuidedProgress()),
+      );
+      progress.locales = { default: tag, supported: [tag, "en"] };
+      const app = await mountAdmin({
+        storedProgress: JSON.stringify(progress),
+      });
+      const saved = JSON.parse(
+        app.storage.get("reponpc.guided-onboarding.v1")!,
+      );
+      expect(saved.locales.supported.length).toBeGreaterThan(0);
+      expect(saved.locales.supported).not.toContain(tag);
+      expect(hooks.confirmMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps an unsupported language config in the editor and explains how to fix it", async () => {
-    const initialDraft = "locales: {default: es, supported: [es]}\n";
-    const app = await mountAdmin({ initialDraft, invalidLanguage: true });
+    const initialDraft = "locales: {default: fr, supported: [fr]}\n";
+    const app = await mountAdmin({
+      storedDraft: initialDraft,
+      invalidLanguage: true,
+    });
     expect(app.workspace().workspaceMode).toBe("advanced");
     expect(app.workspace().invalidLanguages).toBe(true);
     expect(app.workspace().draft).toBe(initialDraft);
@@ -661,7 +654,7 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
-describe("AdminPage refresh YAML protection, legacy es recovery, and share-workspace races", () => {
+describe("AdminPage refresh YAML protection and share-workspace races", () => {
   it("protects unsaved English-comment YAML from guided overwrite after refresh", async () => {
     const storage = new Map<string, string>();
     const initialProgress = serializeGuidedOnboarding(
@@ -887,115 +880,34 @@ describe("AdminPage refresh YAML protection, legacy es recovery, and share-works
     expect(syncedOld.workspace().blockedNotice).toBeNull();
   });
 
-  it.each([
-    {
-      label: "es-only server draft",
-      legacyYaml:
-        "schema_version: 1\nlocales:\n  default: es\n  supported: [es]\nprofile:\n  headline:\n    es: Hola\n",
-      errorPath: "locales.supported.0",
-    },
-    {
-      label: "mixed en+es server draft with unrelated guided session",
-      legacyYaml:
-        "schema_version: 1\nlocales:\n  default: en\n  supported: [en, es]\nprofile:\n  headline:\n    en: Hello\n    es: Hola\n",
-      errorPath: "locales.supported.1",
-      withValidGuidedProgress: true,
-    },
-  ])(
-    "retrieves a legacy server $label with revision intact, protects it across refresh, and allows repair",
-    async ({ legacyYaml, errorPath, withValidGuidedProgress }) => {
-      const storage = new Map<string, string>();
-      if (withValidGuidedProgress) {
-        storage.set(
-          "reponpc.guided-onboarding.v1",
-          serializeGuidedOnboarding(completeEnglishGuidedProgress()),
-        );
-      }
-      const fixedYaml =
-        "schema_version: 1\nlocales:\n  default: en\n  supported: [en]\n";
-      const onValidate = (content: string) => {
-        if (/\bes\b/.test(content)) {
-          return jsonResponse(
-            {
-              error: {
-                code: "CONFIG_INVALID",
-                details: { fields: [{ path: errorPath, code: "value_error" }] },
-              },
-            },
-            422,
-          );
-        }
-        return jsonResponse({
-          valid: true,
-          errors: [],
-          warnings: [],
-          parsed: validParsedEnglishConfig(),
-        });
-      };
-
-      const app = await mountAdmin({
-        storage,
-        initialDraft: legacyYaml,
-        initialRevision: "rev-legacy-es",
-        onValidate,
-      });
-
-      expect(app.workspace().workspaceMode).toBe("advanced");
-      expect(app.workspace().invalidLanguages).toBe(true);
-      expect(app.workspace().draft).toBe(legacyYaml);
-      const publish = app.workspace().publicationView as ReactElement<
-        React.ComponentProps<typeof LocalPublishingWorkspace>
-      >;
-      expect(publish.props.revision).toBe("rev-legacy-es");
-
-      // Refresh before repairing keeps the original es YAML and revision intact.
-      const refreshed = await mountAdmin({
-        storage,
-        initialDraft: legacyYaml,
-        initialRevision: "rev-legacy-es",
-        onValidate,
-      });
-      expect(refreshed.workspace().workspaceMode).toBe("advanced");
-      expect(refreshed.workspace().invalidLanguages).toBe(true);
-      expect(refreshed.workspace().draft).toBe(legacyYaml);
-
-      // Repair in editor, validate, and store with the preserved revision.
-      refreshed.workspace().onDraftChange(fixedYaml);
-      expect(refreshed.workspace().invalidLanguages).toBe(false);
-      refreshed.workspace().onValidate();
-      await vi.waitFor(() => {
-        expect(refreshed.workspace().validation?.valid).toBe(true);
-      });
-
-      const refreshedPublish = refreshed.workspace()
-        .publicationView as ReactElement<
-        React.ComponentProps<typeof LocalPublishingWorkspace>
-      >;
-      expect(refreshedPublish.props.revision).toBe("rev-legacy-es");
-      refreshedPublish.props.onStored({
-        content: fixedYaml,
-        sprite_base64: null,
-        revision: "rev-repaired-2",
-      });
-      await vi.waitFor(() => {
-        expect(refreshed.workspace().validation?.valid).toBe(true);
-        const updatedPublish = refreshed.workspace()
-          .publicationView as ReactElement<
-          React.ComponentProps<typeof LocalPublishingWorkspace>
-        >;
-        expect(updatedPublish.props.revision).toBe("rev-repaired-2");
-      });
-    },
-  );
+  it("reports an unreadable server draft without importing or overwriting it", async () => {
+    const app = await mountAdmin({ corruptDraft: true });
+    expect(app.workspace().notice).toBeTruthy();
+    expect(app.workspace().draft).toBe("");
+    const publish = app.workspace().publicationView as ReactElement<
+      React.ComponentProps<typeof LocalPublishingWorkspace>
+    >;
+    expect(publish.props.revision).toBeNull();
+    expect(
+      app.fetchMock.mock.calls.filter(
+        ([path]) => path === "/api/admin/portfolio",
+      ),
+    ).toHaveLength(1);
+    expect(
+      app.fetchMock.mock.calls.some(
+        ([path]) => path === "/api/admin/config/validate",
+      ),
+    ).toBe(false);
+  });
 
   it("exposes direct reponpc.yml download and handles '$' locale keys mismatch 422 without leaking secrets", async () => {
-    const legacyYaml =
+    const editedYaml =
       "schema_version: 1\nlocales:\n  default: en\n  supported: [en]\nprofile:\n  headline:\n    en: Hello\n    es: Hola\n";
     let downloadedBlob: Blob | null = null;
     const click = vi.fn();
     const createObjectURL = vi.fn((blob: Blob) => {
       downloadedBlob = blob;
-      return "blob:legacy-es";
+      return "blob:edited-draft";
     });
     const revokeObjectURL = vi.fn();
     vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
@@ -1004,8 +916,7 @@ describe("AdminPage refresh YAML protection, legacy es recovery, and share-works
     });
 
     const app = await mountAdmin({
-      initialDraft: legacyYaml,
-      initialRevision: "rev-es-mismatch",
+      storedDraft: editedYaml,
       onValidate: () =>
         jsonResponse(
           {
@@ -1044,9 +955,9 @@ describe("AdminPage refresh YAML protection, legacy es recovery, and share-works
     expect(app.workspace().onDownloadDraft).toBeTypeOf("function");
     app.workspace().onDownloadDraft?.();
     expect(click).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:legacy-es");
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:edited-draft");
     expect(downloadedBlob).not.toBeNull();
-    expect(await downloadedBlob!.text()).toBe(legacyYaml);
+    expect(await downloadedBlob!.text()).toBe(editedYaml);
   });
 
   it("keeps guided users unlocked after automatic appearance apply or include normalization in onStored while preserving AI analysis, ownerStatement, baseConfig, and digest", async () => {

@@ -19,6 +19,7 @@ from reponpc.admin.local_portfolio import (
 )
 from reponpc.cards.assets import HARD_MAX_BYTES, validate_sprite
 from reponpc.config.models import MAX_CONFIG_BYTES
+from tests.support.portfolio_drafts import localized_content, write_raw_draft
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "phase2" / "reponpc.yml"
 
@@ -246,78 +247,6 @@ def test_apply_character_preserves_existing_custom_config_and_increments_revisio
     assert rewritten["character"]["custom"]["sprite_path"] == ("assets/character/portfolio.png")
 
 
-def _legacy_es_content(
-    supported: tuple[str, ...],
-    default: str,
-    *,
-    custom: bool = False,
-    empty_bio: bool = False,
-) -> str:
-    values = yaml.safe_load(_custom_content() if custom else _builtin_content())
-    values["locales"] = {"default": default, "supported": list(supported)}
-
-    def localize(source: dict[str, object], fallback: object) -> dict[str, object]:
-        result: dict[str, object] = {}
-        for tag in supported:
-            if tag in source:
-                result[tag] = source[tag]
-            elif tag == "es":
-                result[tag] = fallback
-            else:
-                result[tag] = source["zh-TW"]
-        return result
-
-    profile = values["profile"]
-    profile["headline"] = localize(profile["headline"], "Desarrollador de prueba")
-    profile["bio"] = (
-        {tag: "" for tag in supported}
-        if empty_bio
-        else localize(profile["bio"], "Biografía de prueba")
-    )
-    profile["greeting"] = localize(profile["greeting"], "Hola visitante")
-    profile["suggested_questions"] = localize(
-        profile["suggested_questions"], ["¿Qué hace este proyecto?"]
-    )
-    for link in profile.get("links", []):
-        link["label"] = localize(link["label"], "Enlace")
-    values["card"]["call_to_action"] = localize(
-        values["card"]["call_to_action"], "Hablar con el NPC"
-    )
-    for repo in values["repositories"]:
-        repo["role"] = localize(repo["role"], "Autor principal")
-        repo["summary"] = localize(repo["summary"], "Resumen del proyecto")
-        for claim in repo.get("claims", []):
-            claim["statement"] = localize(claim["statement"], "Afirmación del proyecto")
-    return yaml.safe_dump(values, allow_unicode=True, sort_keys=False)
-
-
-def _write_raw_draft(
-    root: Path,
-    *,
-    content: str,
-    sprite_base64: str | None = None,
-    scene_background: bytes | None = None,
-) -> tuple[Path, str]:
-    sprite_bytes = None if sprite_base64 is None else base64.b64decode(sprite_base64)
-    digest = hashlib.sha256(content.encode("utf-8"))
-    if sprite_bytes is not None:
-        digest.update(sprite_bytes)
-    if scene_background is not None:
-        digest.update(scene_background)
-    revision = digest.hexdigest()
-    payload: dict[str, object] = {
-        "content": content,
-        "sprite_base64": sprite_base64,
-        "revision": revision,
-    }
-    if scene_background is not None:
-        payload["scene_background_base64"] = base64.b64encode(scene_background).decode("ascii")
-    path = _store_path(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, sort_keys=True), encoding="utf-8")
-    return path, revision
-
-
 def _scene_png_bytes() -> bytes:
     output = io.BytesIO()
     Image.new("RGBA", (640, 360), (20, 40, 60, 255)).save(output, format="PNG")
@@ -327,67 +256,47 @@ def _scene_png_bytes() -> bytes:
 
 
 @pytest.mark.parametrize(
-    ("supported", "default", "empty_bio"),
+    ("supported", "default"),
     [
-        (("es",), "es", False),
-        (("es",), "es", True),
-        (("en", "es"), "en", False),
-        (("en", "es"), "es", False),
-        (("zh-CN", "es"), "zh-CN", False),
-        (("zh-TW", "zh-CN", "en", "es"), "zh-TW", False),
+        (("es",), "es"),
+        (("en", "es"), "en"),
+        (("en", "es"), "es"),
+        (("zh-CN", "es"), "zh-CN"),
+        (("zh-TW", "zh-CN", "en", "es"), "zh-TW"),
+        (("fr",), "fr"),
+        (("es", "fr"), "es"),
     ],
 )
-def test_legacy_es_draft_reads_intact_and_allows_verified_replacement(
-    tmp_path: Path, supported: tuple[str, ...], default: str, empty_bio: bool
+def test_unsupported_language_is_rejected_on_disk_and_on_new_save(
+    tmp_path: Path, supported: tuple[str, ...], default: str
 ) -> None:
-    content = _legacy_es_content(supported, default, empty_bio=empty_bio)
-    path, revision = _write_raw_draft(tmp_path, content=content)
+    content = localized_content(supported, default)
+    path, revision = write_raw_draft(tmp_path, content=content)
     before = path.read_bytes()
     store = LocalPortfolioStore(tmp_path)
 
-    loaded = store.read()
-    assert loaded is not None
-    assert loaded.content == content
-    assert loaded.revision == revision
-    assert loaded.sprite_base64 is None
-    assert path.read_bytes() == before
+    with pytest.raises(LocalPortfolioError) as read_error:
+        store.read()
+    assert read_error.value.code == "PORTFOLIO_CORRUPT"
 
-    # New saves containing retired `es` remain strictly rejected even with exact revision.
-    with pytest.raises(LocalPortfolioError) as new_es_error:
+    with pytest.raises(LocalPortfolioError) as invalid:
         store.save(content=content, sprite_base64=None, expected_revision=revision)
-    assert new_es_error.value.code == "CONFIG_INVALID"
+    assert invalid.value.code == "CONFIG_INVALID"
+
+    with pytest.raises(LocalPortfolioError) as replacement:
+        store.save(content=_builtin_content(), sprite_base64=None, expected_revision=revision)
+    assert replacement.value.code == "PORTFOLIO_CORRUPT"
     assert path.read_bytes() == before
 
-    # Stale or missing revisions remain strictly rejected.
-    replacement = _builtin_content()
-    for stale in (None, "0" * 64):
-        with pytest.raises(LocalPortfolioError) as conflict:
-            store.save(content=replacement, sprite_base64=None, expected_revision=stale)
-        assert conflict.value.code == "PORTFOLIO_CONFLICT"
-        assert path.read_bytes() == before
 
-    # Publication upgrade strictly rejects unmigrated `es` drafts.
-    with pytest.raises(LocalPortfolioError) as publish_error:
-        store.upgrade_for_publication(loaded)
-    assert publish_error.value.code == "CONFIG_INVALID"
-    assert path.read_bytes() == before
-
-    # Replacing with a valid supported-language draft and matching revision succeeds.
-    saved = store.save(content=replacement, sprite_base64=None, expected_revision=revision)
-    assert saved.revision != revision
-    assert store.read() == saved
-
-
-def test_legacy_es_draft_with_custom_sprite_and_scene_background_round_trips_on_save(
-    tmp_path: Path,
-) -> None:
+def test_custom_sprite_and_scene_background_round_trip_on_save(tmp_path: Path) -> None:
     canonical_sprite = validate_sprite(
         base64.b64decode(_sprite_base64()), max_bytes=HARD_MAX_BYTES
     ).content
     sprite_b64 = base64.b64encode(canonical_sprite).decode("ascii")
     scene_bytes = _scene_png_bytes()
-    content = _legacy_es_content(("en", "es"), "en", custom=True)
-    path, revision = _write_raw_draft(
+    content = _custom_content()
+    path, revision = write_raw_draft(
         tmp_path, content=content, sprite_base64=sprite_b64, scene_background=scene_bytes
     )
     before = path.read_bytes()
@@ -411,49 +320,40 @@ def test_legacy_es_draft_with_custom_sprite_and_scene_background_round_trips_on_
     "case",
     [
         "wrong_revision",
-        "unknown_locale_fr",
-        "es_plus_fr",
-        "missing_es_key",
-        "blank_es_headline",
+        "missing_en_key",
+        "blank_en_headline",
         "secret_key",
-        "duplicate_es",
+        "duplicate_en",
         "default_not_supported",
         "builtin_with_sprite",
         "malformed_yaml",
     ],
 )
-def test_legacy_es_draft_strictly_rejects_other_corruption(tmp_path: Path, case: str) -> None:
-    content = _legacy_es_content(("en", "es"), "en")
+def test_invalid_stored_draft_blocks_read_and_replacement(tmp_path: Path, case: str) -> None:
     sprite_b64: str | None = None
-    values = yaml.safe_load(content)
-    if case == "unknown_locale_fr":
-        content = _legacy_es_content(("fr",), "fr")
-    elif case == "es_plus_fr":
-        content = _legacy_es_content(("es", "fr"), "es")
-    elif case == "missing_es_key":
-        del values["profile"]["headline"]["es"]
-        content = yaml.safe_dump(values, allow_unicode=True, sort_keys=False)
-    elif case == "blank_es_headline":
-        values["profile"]["headline"]["es"] = "   "
-        content = yaml.safe_dump(values, allow_unicode=True, sort_keys=False)
+    values = yaml.safe_load(_builtin_content())
+    if case == "missing_en_key":
+        del values["profile"]["headline"]["en"]
+    elif case == "blank_en_headline":
+        values["profile"]["headline"]["en"] = "   "
     elif case == "secret_key":
         values["api_key"] = "DO_NOT_ALLOW"
-        content = yaml.safe_dump(values, allow_unicode=True, sort_keys=False)
-    elif case == "duplicate_es":
-        values["locales"]["supported"] = ["en", "es", "es"]
-        content = yaml.safe_dump(values, allow_unicode=True, sort_keys=False)
+    elif case == "duplicate_en":
+        values["locales"]["supported"].append("en")
     elif case == "default_not_supported":
-        values["locales"]["default"] = "zh-TW"
-        content = yaml.safe_dump(values, allow_unicode=True, sort_keys=False)
+        values["locales"]["default"] = "zh-CN"
     elif case == "builtin_with_sprite":
         canonical = validate_sprite(
             base64.b64decode(_sprite_base64()), max_bytes=HARD_MAX_BYTES
         ).content
         sprite_b64 = base64.b64encode(canonical).decode("ascii")
-    elif case == "malformed_yaml":
-        content = "locales: [unterminated"
+    content = (
+        "locales: [unterminated"
+        if case == "malformed_yaml"
+        else yaml.safe_dump(values, allow_unicode=True, sort_keys=False)
+    )
 
-    path, _revision = _write_raw_draft(tmp_path, content=content, sprite_base64=sprite_b64)
+    path, _revision = write_raw_draft(tmp_path, content=content, sprite_base64=sprite_b64)
     if case == "wrong_revision":
         payload = json.loads(path.read_text(encoding="utf-8"))
         payload["revision"] = "f" * 64

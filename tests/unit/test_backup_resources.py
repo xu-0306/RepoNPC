@@ -25,6 +25,7 @@ from reponpc.scene.images import validate_scene_image
 from tests.integration import test_bundle_producer_consumer as bundle_fixtures
 from tests.integration import test_index_build as index_fixtures
 from tests.integration.test_index_build import DeterministicEmbeddingProvider
+from tests.support.portfolio_drafts import localized_content, write_raw_draft
 
 STAMP = "2026-10-03T00:00:00Z"
 OTHER_ID = "20261003T000000Z-123456789abc"
@@ -414,13 +415,10 @@ def test_local_source_marker_requires_valid_existing_draft(state: Fixture) -> No
     state.check()
     assert (root / "draft.json").read_bytes() == before
 
-    # An intact legacy `es` draft remains recognized during restore checks without rewriting it.
-    from tests.unit.test_local_portfolio import _legacy_es_content, _write_raw_draft
-
-    legacy_path, _revision = _write_raw_draft(state.data, content=_legacy_es_content(("es",), "es"))
-    legacy_before = legacy_path.read_bytes()
-    state.check()
-    assert legacy_path.read_bytes() == legacy_before
+    path, _ = write_raw_draft(state.data, content=localized_content(("es",), "es"))
+    before = path.read_bytes()
+    _fails(state, "RESTORE_PORTFOLIO_UNAVAILABLE")
+    assert path.read_bytes() == before
 
     (root / "draft.json").write_bytes(b"{broken")
     _fails(state, "RESTORE_PORTFOLIO_UNAVAILABLE")

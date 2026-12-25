@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -11,7 +9,6 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-import yaml
 from fastapi.testclient import TestClient
 
 from reponpc.admin.faq import ReviewedFaq
@@ -28,6 +25,7 @@ from reponpc.i18n.languages import language_tags
 from reponpc.i18n.plan import ANALYSIS_LOCALES, LocaleNotEnabledError
 from tests.integration.test_admin_onboarding import ORIGIN, _application, _login
 from tests.integration.test_admin_profile_translate import translation_app as translation_app
+from tests.support.portfolio_drafts import localized_content, write_raw_draft
 from tests.unit.test_guided_onboarding import _service
 from tests.unit.test_onboarding_languages import SITE_SETS, LanguageChat, draft_payload
 
@@ -306,52 +304,6 @@ def test_retired_spanish_onboarding_suggest_and_draft_are_rejected_without_model
     assert onboarding._active_sessions == set()
 
 
-def _legacy_es_yaml(supported: tuple[str, ...], default: str) -> str:
-    fixture = Path(__file__).parents[1] / "fixtures" / "phase2" / "reponpc.yml"
-    values = yaml.safe_load(fixture.read_text(encoding="utf-8"))
-    values["locales"] = {"default": default, "supported": list(supported)}
-
-    def localize(source: dict[str, object], fallback: object) -> dict[str, object]:
-        return {
-            tag: source[tag] if tag in source else (fallback if tag == "es" else source["zh-TW"])
-            for tag in supported
-        }
-
-    profile = values["profile"]
-    profile["headline"] = localize(profile["headline"], "Desarrollador de prueba")
-    profile["bio"] = localize(profile["bio"], "Biografía de prueba")
-    profile["greeting"] = localize(profile["greeting"], "Hola visitante")
-    profile["suggested_questions"] = localize(
-        profile["suggested_questions"], ["¿Qué hace este proyecto?"]
-    )
-    for link in profile.get("links", []):
-        link["label"] = localize(link["label"], "Enlace")
-    values["card"]["call_to_action"] = localize(
-        values["card"]["call_to_action"], "Hablar con el NPC"
-    )
-    for repo in values["repositories"]:
-        repo["role"] = localize(repo["role"], "Autor principal")
-        repo["summary"] = localize(repo["summary"], "Resumen del proyecto")
-        for claim in repo.get("claims", []):
-            claim["statement"] = localize(claim["statement"], "Afirmación del proyecto")
-    return yaml.safe_dump(values, allow_unicode=True, sort_keys=False)
-
-
-def _write_legacy_es_draft_file(portfolio_root: Path, content: str) -> tuple[Path, str]:
-    revision = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    draft_path = portfolio_root / "local-portfolio" / "draft.json"
-    draft_path.parent.mkdir(parents=True, exist_ok=True)
-    draft_path.write_text(
-        json.dumps(
-            {"content": content, "sprite_base64": None, "revision": revision},
-            ensure_ascii=False,
-            sort_keys=True,
-        ),
-        encoding="utf-8",
-    )
-    return draft_path, revision
-
-
 def _six_locale_requests(client, csrf: str, locale: str | None):
     headers = {"Origin": ORIGIN, "X-CSRF-Token": csrf}
     params = {} if locale is None else {"locale": locale}
@@ -374,13 +326,13 @@ def _six_locale_requests(client, csrf: str, locale: str | None):
     [(("es",), "es"), (("en", "es"), "en"), (("en", "es"), "es")],
     ids=["es-only", "en+es-default-en", "en+es-default-es"],
 )
-def test_legacy_es_server_draft_get_validate_put_and_six_no_bundle_endpoints(
+def test_unsupported_draft_blocks_read_and_write_without_bundle(
     tmp_path: Path, supported: tuple[str, ...], default: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app, faq, calls, _, _prepared = _locale_application(tmp_path, ("zh-TW", "en"), monkeypatch)
-    legacy_yaml = _legacy_es_yaml(supported, default)
+    legacy_yaml = localized_content(supported, default)
     portfolio_root = tmp_path / "portfolio"
-    draft_path, legacy_revision = _write_legacy_es_draft_file(portfolio_root, legacy_yaml)
+    draft_path, legacy_revision = write_raw_draft(portfolio_root, content=legacy_yaml)
     before = draft_path.read_bytes()
     replacement_yaml = (
         Path(__file__).parents[1] / "fixtures" / "phase2" / "reponpc.yml"
@@ -390,17 +342,12 @@ def test_legacy_es_server_draft_get_validate_put_and_six_no_bundle_endpoints(
         csrf = _login(client)
         headers = {"Origin": ORIGIN, "X-CSRF-Token": csrf}
 
-        # GET returns the exact original content and revision without mutating disk.
         loaded = client.get("/api/admin/portfolio", headers=headers)
-        assert loaded.status_code == 200
-        assert loaded.json() == {
-            "content": legacy_yaml,
-            "sprite_base64": None,
-            "revision": legacy_revision,
-        }
+        assert loaded.status_code == 422
+        assert loaded.json()["error"]["code"] == "PORTFOLIO_CORRUPT"
+        assert "content" not in loaded.json()
         assert draft_path.read_bytes() == before
 
-        # Validate & preview continue to reject `es` so the frontend language-repair banner fires.
         validated = client.post(
             "/api/admin/config/validate", headers=headers, json={"content": legacy_yaml}
         )
@@ -424,7 +371,7 @@ def test_legacy_es_server_draft_get_validate_put_and_six_no_bundle_endpoints(
             responses = _six_locale_requests(client, csrf, locale)
             assert [response.status_code for response in responses] == [422] * 6
             assert all(
-                response.json()["error"]["code"] == "CONFIG_INVALID" for response in responses
+                response.json()["error"]["code"] == "PORTFOLIO_CORRUPT" for response in responses
             )
         es_responses = _six_locale_requests(client, csrf, "es")
         assert [response.status_code for response in es_responses] == [400] * 6
@@ -435,7 +382,7 @@ def test_legacy_es_server_draft_get_validate_put_and_six_no_bundle_endpoints(
         assert calls == []
         assert draft_path.read_bytes() == before
 
-        # PUT strictly rejects new `es` even with matching revision, and rejects wrong revisions.
+        # New content is validated independently of the saved draft.
         new_es_put = client.put(
             "/api/admin/portfolio",
             headers=headers,
@@ -449,20 +396,7 @@ def test_legacy_es_server_draft_get_validate_put_and_six_no_bundle_endpoints(
         assert new_es_put.json()["error"]["code"] == "CONFIG_INVALID"
         assert draft_path.read_bytes() == before
 
-        stale_put = client.put(
-            "/api/admin/portfolio",
-            headers=headers,
-            json={
-                "content": replacement_yaml,
-                "sprite_base64": None,
-                "expected_revision": "0" * 64,
-            },
-        )
-        assert stale_put.status_code == 409
-        assert stale_put.json()["error"]["code"] == "PORTFOLIO_CONFLICT"
-        assert draft_path.read_bytes() == before
-
-        # PUT with valid supported languages and exact legacy revision succeeds.
+        # A matching revision cannot bypass validation of the stored file.
         saved = client.put(
             "/api/admin/portfolio",
             headers=headers,
@@ -472,10 +406,9 @@ def test_legacy_es_server_draft_get_validate_put_and_six_no_bundle_endpoints(
                 "expected_revision": legacy_revision,
             },
         )
-        assert saved.status_code == 200
-        assert saved.json()["revision"] != legacy_revision
-        assert saved.json()["content"] == replacement_yaml
-        assert client.get("/api/admin/portfolio", headers=headers).json() == saved.json()
+        assert saved.status_code == 422
+        assert saved.json()["error"]["code"] == "PORTFOLIO_CORRUPT"
+        assert draft_path.read_bytes() == before
 
 
 def test_corrupt_draft_without_bundle_returns_422_on_six_admin_endpoints_and_blocks_put(
@@ -515,12 +448,12 @@ def test_corrupt_draft_without_bundle_returns_422_on_six_admin_endpoints_and_blo
     [(("es",), "es"), (("en", "es"), "en")],
     ids=["es-only", "en+es"],
 )
-def test_legacy_es_draft_with_active_bundle_uses_bundle_locales_and_keeps_draft_readable(
+def test_unsupported_draft_does_not_change_active_bundle_locales(
     tmp_path: Path, supported: tuple[str, ...], default: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app, faq, calls, scene, prepared = _locale_application(tmp_path, ("zh-TW", "en"), monkeypatch)
-    legacy_yaml = _legacy_es_yaml(supported, default)
-    draft_path, legacy_revision = _write_legacy_es_draft_file(tmp_path / "portfolio", legacy_yaml)
+    legacy_yaml = localized_content(supported, default)
+    draft_path, _ = write_raw_draft(tmp_path / "portfolio", content=legacy_yaml)
     before = draft_path.read_bytes()
     scene.locales = ("zh-TW", "en")
     scene.schema_version = 2
@@ -531,9 +464,9 @@ def test_legacy_es_draft_with_active_bundle_uses_bundle_locales_and_keeps_draft_
         headers = {"Origin": ORIGIN, "X-CSRF-Token": csrf}
 
         loaded = client.get("/api/admin/portfolio", headers=headers)
-        assert loaded.status_code == 200
-        assert loaded.json()["revision"] == legacy_revision
-        assert loaded.json()["content"] == legacy_yaml
+        assert loaded.status_code == 422
+        assert loaded.json()["error"]["code"] == "PORTFOLIO_CORRUPT"
+        assert "content" not in loaded.json()
         assert draft_path.read_bytes() == before
 
         for locale in ("zh-TW", "en"):
