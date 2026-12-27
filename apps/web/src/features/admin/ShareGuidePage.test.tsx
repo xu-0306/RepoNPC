@@ -45,6 +45,7 @@ describe("ShareGuidePage", () => {
       expect(markup.match(/rel="noopener noreferrer"/g)).toHaveLength(7);
       expect(markup).toContain(warning);
       expect(markup).toContain("export-manifest.json");
+      expect(markup).toContain("owner-statement-*.txt");
       expect(markup).not.toContain("reponpc-manifest.json");
       expect(markup).toContain("Uploading replaces the old file.");
       expect(markup).toContain("Already have a profile README");

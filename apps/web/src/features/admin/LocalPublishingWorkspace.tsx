@@ -392,12 +392,21 @@ export function LocalPublishingWorkspace({
     message: (locale: LanguageTag) => string;
     error?: boolean;
   } | null>(null);
-  const [account, setAccount] = useState(
-    githubAccount(initialAccount) ?? initialAccount,
-  );
+  const [accountOverride, setAccountOverride] = useState<string | null>(null);
   const [pagesSharingState, setPagesSharingState] =
     useState<PagesSharingState | null>(null);
-  const [metadata, setMetadata] = useState<ShareMetadata | null>(null);
+  // Follow the saved Pages owner until the owner explicitly chooses a profile account.
+  const account =
+    accountOverride ??
+    pagesSite(pagesSharingState?.pages_url ?? "")?.login ??
+    githubAccount(initialAccount) ??
+    initialAccount;
+  const [checkedProfile, setMetadata] = useState<ShareMetadata | null>(null);
+  const metadata =
+    checkedProfile?.account.toLowerCase() ===
+    githubAccount(account)?.toLowerCase()
+      ? checkedProfile
+      : null;
   const [readmePreview, setReadmePreview] = useState<{
     key: string;
     text: string;
@@ -420,11 +429,6 @@ export function LocalPublishingWorkspace({
   spriteRef.current = spriteBase64;
   const accountRef = useRef(account);
   accountRef.current = account;
-  // A saved Pages URL names its account, so the README links need no retyping.
-  const pagesLogin = pagesSite(pagesSharingState?.pages_url ?? "")?.login;
-  useEffect(() => {
-    if (pagesLogin) setAccount((current) => current || pagesLogin);
-  }, [pagesLogin]);
   const onActiveSceneChangeRef = useRef(onActiveSceneChange);
   onActiveSceneChangeRef.current = onActiveSceneChange;
   const onSavePendingChangeRef = useRef(onSavePendingChange);
@@ -731,7 +735,7 @@ export function LocalPublishingWorkspace({
         const safe = safeShareFields(
           typeof saved.account === "string" ? saved.account : "",
         );
-        if (safe.account) setAccount(safe.account);
+        if (safe.account) setAccountOverride(safe.account);
         try {
           if (Object.keys(safe).length > 0)
             sessionStorage.setItem(
@@ -875,9 +879,11 @@ export function LocalPublishingWorkspace({
       },
     );
     if (mounted.current && githubAccount(accountRef.current) === chosen) {
-      setAccount(chosen);
       setMetadata(result);
-      remember(chosen);
+      if (accountOverride !== null) {
+        setAccountOverride(chosen);
+        remember(chosen);
+      }
     }
   }
   const selectedCard = preview?.cards?.[`light-${contentLocale}`];
@@ -1676,7 +1682,7 @@ export function LocalPublishingWorkspace({
         }
         notice={notice?.scope === "share" ? notice.message(locale) : ""}
         onAccountChange={(value) => {
-          setAccount(value);
+          setAccountOverride(value);
           setMetadata(null);
           remember(value);
         }}

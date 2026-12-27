@@ -83,7 +83,12 @@ function enableStaticExport(origin: string | null = gatewayOrigin) {
 }
 
 function urlOf(input: RequestInfo | URL): string {
-  return input instanceof Request ? input.url : String(input);
+  const url = input instanceof Request ? input.url : String(input);
+  // Match the fixture file by path, as Pages does for versioned asset URLs.
+  return url.replace(
+    /^(\.\/(?:profile|faq)-[\w-]+\.json)\?v=[0-9a-f]{64}$/,
+    "$1",
+  );
 }
 
 function profileValue() {
@@ -233,11 +238,15 @@ describe.each(siteSets.map((supported) => ({ supported })))(
       const signal = new AbortController().signal;
       const initial = await fetchPublicProfile(undefined, signal, send);
       expect(initial.locale).toBe(supported[0]);
-      expect(
-        send.mock.calls.some(
-          ([url]) => url === `./profile-${supported[0]}.json`,
-        ),
-      ).toBe(true);
+      expect(send).toHaveBeenCalledWith(
+        "./export-manifest.json",
+        expect.objectContaining({ cache: "no-cache" }),
+      );
+      const profilePath = `profile-${supported[0]}.json`;
+      expect(send).toHaveBeenCalledWith(
+        `./${profilePath}?v=${await digest(files[profilePath])}`,
+        expect.anything(),
+      );
       for (const tag of supported) {
         expect(
           (await fetchPublicProfile(tag, signal, send)).available_locales,
@@ -248,9 +257,11 @@ describe.each(siteSets.map((supported) => ({ supported })))(
             ([url]) => url === `${gatewayOrigin}/api/public/faq?locale=${tag}`,
           ),
         ).toBe(true);
-        expect(
-          send.mock.calls.some(([url]) => url === `./faq-${tag}.json`),
-        ).toBe(true);
+        const faqPath = `faq-${tag}.json`;
+        expect(send).toHaveBeenCalledWith(
+          `./${faqPath}?v=${await digest(files[faqPath])}`,
+          expect.anything(),
+        );
       }
     });
   },
@@ -656,6 +667,54 @@ describe("static visitor data verification", () => {
     ).resolves.toMatchObject({ character: { revision: 0 } });
   });
 
+  it.each([
+    ["scene.png", "same", true],
+    ["scene.webp", "same", true],
+    ["scene.png", "stale", false],
+    ["scene.webp", "missing", false],
+    ["other.png", "same", false],
+    ["scene.svg", "same", false],
+  ] as const)(
+    "checks static background %s against the %s manifest entry",
+    async (path, state, valid) => {
+      enableStaticExport();
+      const payload = profileValue();
+      payload.character.asset_url = "./character.png";
+      const version = await digest(state === "stale" ? "old" : "image");
+      const url = `./${path}?v=${version}`;
+      const profile = JSON.stringify({
+        ...payload,
+        character: {
+          ...payload.character,
+          scene: { ...payload.character.scene, background_url: url },
+        },
+      });
+      const manifest = await staticManifest({
+        "profile-en.json": profile,
+        "character.png": "",
+        ...(state === "missing" ? {} : { [path]: "image" }),
+      });
+      const send = vi.fn(async (input: RequestInfo | URL) => {
+        if (urlOf(input) === "./export-manifest.json")
+          return new Response(manifest);
+        if (urlOf(input) === "./profile-en.json") return new Response(profile);
+        throw new Error("unexpected request");
+      });
+      const result = fetchPublicProfile(
+        locale,
+        new AbortController().signal,
+        send,
+      );
+      if (valid) {
+        await expect(result).resolves.toMatchObject({
+          character: { scene: { background_url: url } },
+        });
+      } else {
+        await expect(result).rejects.toThrow("profile invalid");
+      }
+    },
+  );
+
   it("accepts hash-bound static profile with only canonical local character URL", async () => {
     enableStaticExport();
     const payload = profileValue();
@@ -673,7 +732,9 @@ describe("static visitor data verification", () => {
     });
     await expect(
       fetchPublicProfile(locale, new AbortController().signal, send),
-    ).resolves.toMatchObject({ character: { asset_url: "./character.png" } });
+    ).resolves.toMatchObject({
+      character: { asset_url: `./character.png?v=${await digest("")}` },
+    });
   });
 
   it.each(["rejected", "withdrawn", "changed"])(
@@ -876,7 +937,9 @@ describe("static visitor data verification", () => {
     await expect(
       fetchPublicFaq(locale, new AbortController().signal, send),
     ).resolves.toBeNull();
-    expect(send).not.toHaveBeenCalledWith("./faq-en.json", expect.anything());
+    expect(
+      send.mock.calls.some(([url]) => urlOf(url) === "./faq-en.json"),
+    ).toBe(false);
   });
 
   it("uses only a hash-verified export FAQ after a network failure", async () => {

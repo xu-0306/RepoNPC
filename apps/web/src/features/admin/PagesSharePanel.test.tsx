@@ -24,22 +24,12 @@ describe("PagesSharePanel", () => {
     unconfiguredState,
     { ...configuredState, verified: false },
     configuredState,
-  ])("shows the three site actions with known state %j", (observedState) => {
-    const html = renderToStaticMarkup(
-      <PagesSharePanel
-        locale="en"
-        account="fixture"
-        request={vi.fn()}
-        observedState={observedState}
-        onStateChange={vi.fn()}
-        onOperationPendingChange={vi.fn()}
-        npcPrepared
-      />,
-    );
-    expectAdminChrome((chromeLocale) =>
-      renderToStaticMarkup(
+  ])(
+    "shows download, upload, guide and check actions with known state %j",
+    (observedState) => {
+      const html = renderToStaticMarkup(
         <PagesSharePanel
-          locale={chromeLocale}
+          locale="en"
           account="fixture"
           request={vi.fn()}
           observedState={observedState}
@@ -47,17 +37,36 @@ describe("PagesSharePanel", () => {
           onOperationPendingChange={vi.fn()}
           npcPrepared
         />,
-      ),
-    );
-    expect(html).not.toContain('aria-current="step"');
-    expect(html).toContain("See the picture guide");
-    expect(html).toContain(
-      observedState.configured
-        ? "Download website ZIP file"
-        : "Save URL and download website ZIP",
-    );
-    expect(html).toContain("Check Pages site");
-  });
+      );
+      expectAdminChrome((chromeLocale) =>
+        renderToStaticMarkup(
+          <PagesSharePanel
+            locale={chromeLocale}
+            account="fixture"
+            request={vi.fn()}
+            observedState={observedState}
+            onStateChange={vi.fn()}
+            onOperationPendingChange={vi.fn()}
+            npcPrepared
+          />,
+        ),
+      );
+      expect(html).not.toContain('aria-current="step"');
+      expect(html).toContain("Open the GitHub Pages upload page");
+      expect(html).toContain(
+        observedState.configured
+          ? 'href="https://github.com/fixture/project/upload"'
+          : 'href="https://github.com/fixture/fixture.github.io/upload"',
+      );
+      expect(html).toContain("See the picture guide");
+      expect(html).toContain(
+        observedState.configured
+          ? "Download website ZIP file"
+          : "Save URL and download website ZIP",
+      );
+      expect(html).toContain("Check Pages site");
+    },
+  );
   it("before a site is known, guesses nothing and disables guide, download and verify", () => {
     const html = renderToStaticMarkup(
       <PagesSharePanel
@@ -71,6 +80,9 @@ describe("PagesSharePanel", () => {
     );
     expect(html).not.toContain('href="https://github.com');
     expect(html).not.toContain("/admin/share-guide");
+    expect(html).toMatch(
+      /<button[^>]*disabled=""[^>]*>Open the GitHub Pages upload page</,
+    );
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>See the picture guide</);
     expect(html).toMatch(
       /<button[^>]*data-testid="pages-site-download"[^>]*disabled=""[^>]*>Save URL and download website ZIP</,
@@ -220,7 +232,10 @@ describe("PagesSharePanel", () => {
       '<button class="px-button px-button--secondary" data-testid="pages-site-download" type="button">Download website ZIP file</button>',
     );
     expect(markup).toContain(
-      'class="px-button px-button--primary" data-testid="pages-share-guide-link" href="/admin/share-guide#https%3A%2F%2Ffixture.github.io%2Fproject%2F" rel="noopener noreferrer" target="_blank"',
+      'class="px-button px-button--primary" data-testid="pages-site-upload" href="https://github.com/fixture/project/upload" rel="noopener noreferrer" target="_blank"',
+    );
+    expect(markup).toContain(
+      'class="px-button px-button--secondary" data-testid="pages-share-guide-link" href="/admin/share-guide#https%3A%2F%2Ffixture.github.io%2Fproject%2F" rel="noopener noreferrer" target="_blank"',
     );
     expect(markup).not.toMatch(/試用|trial|正式模式|production mode/i);
     expect(markup).not.toContain("pages-share-local-note");

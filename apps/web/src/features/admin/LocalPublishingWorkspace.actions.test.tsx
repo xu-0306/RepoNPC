@@ -286,6 +286,34 @@ it.each([false, true])(
   },
 );
 
+it("tracks the saved Pages owner in README links until a profile account is entered", () => {
+  const view = workspace("en", vi.fn());
+  const guide = () =>
+    view.render().find((node) => "onPreviewReadme" in node.props)!;
+  const saveSite = (owner: string) => {
+    const pages = view.render().find((node) => "observedState" in node.props)!;
+    (pages.props.onStateChange as (value: unknown) => void)({
+      pages_url: `https://${owner}.github.io/portfolio/`,
+      configured: true,
+      verified: true,
+      verified_at: "2026-12-27T00:00:00Z",
+      verified_content_sha256: "a".repeat(64),
+    });
+  };
+  expect(guide().props.account).toBe("fixture");
+  saveSite("first");
+  expect(guide().props.repositoryUrl).toBe("https://github.com/first/first");
+  saveSite("second");
+  expect(guide().props.account).toBe("second");
+  expect(guide().props.repositoryUrl).toBe("https://github.com/second/second");
+  (guide().props.onAccountChange as (value: string) => void)("personal");
+  saveSite("third");
+  expect(guide().props.account).toBe("personal");
+  expect(guide().props.repositoryUrl).toBe(
+    "https://github.com/personal/personal",
+  );
+});
+
 it("discards an in-flight local preview when Pages verification changes", async () => {
   let finish!: (value: unknown) => void;
   const request = vi.fn(

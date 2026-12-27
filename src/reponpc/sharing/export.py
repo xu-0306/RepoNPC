@@ -45,6 +45,12 @@ _MAX_OWNER_ASSERTIONS = 512
 _SOURCE_ID = re.compile(r"^S[1-9][0-9]*$")
 _REPOSITORY_SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _MAX_FILE_COUNT = 4096
+# The web build uses Vite's [name]-[hash] convention. Only exported visitor
+# files move the version from the filename to the URL.
+_VITE_ASSET = re.compile(
+    r"assets/([A-Za-z0-9][A-Za-z0-9._-]*)-([A-Za-z0-9_-]{8})(\.(?:js|css|woff2))"
+)
+_ASSET_REFERENCE = re.compile(rb"""(?<=["'`(])(?:/assets/|\./)?([A-Za-z0-9._-]{1,128})(?=["'`)])""")
 _SCENE_PATH = re.compile(r"^public/scene/([0-9a-f]{64})\.(png|webp)$")
 _PEM_SECRET = re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")
 _CREDENTIAL_CANARY = re.compile(
@@ -144,8 +150,11 @@ def build_site_files(
             _add_public_documents(files, snapshot, faq, bundle_id)
             _add_bundle_assets(files, public_directory, public_manifest, snapshot)
             _add_cited_owner_assertions(files, index)
-            if any("/" in path for path in files):
-                # Flat on purpose: GitHub's web upload can drop folders (ADR-133).
+            # Pages receives a flat folder, often extracted on a case-insensitive host.
+            if (
+                any("/" in path for path in files)
+                or len({path.casefold() for path in (*files, MANIFEST_NAME)}) != len(files) + 1
+            ):
                 raise SiteExportError("SHARING_EXPORT_INVALID")
             _validate_public_links(files)
             _scan_public_secrets(files)
@@ -272,7 +281,7 @@ def _visitor_dependencies(web_dist: Path) -> dict[str, bytes]:
         else:
             if not public_path.startswith("/") or public_path[1:] != relative:
                 raise SiteExportError("SHARING_EXPORT_INVALID")
-            output_path = public_path[1:].removeprefix("assets/")
+            output_path = public_path[1:]
         if not safe_relative_path(output_path) or output_path in result:
             raise SiteExportError("SHARING_EXPORT_INVALID")
         remaining = MAX_EXPORT_BYTES - sum(map(len, result.values()))
@@ -286,6 +295,35 @@ def _visitor_dependencies(web_dist: Path) -> dict[str, bytes]:
                 _MAX_HTML_BYTES if output_path in {"index.html", "scene-mode.js"} else remaining,
             ),
         )
+    return _stable_visitor_assets(result)
+
+
+def _stable_visitor_assets(files: dict[str, bytes]) -> dict[str, bytes]:
+    """Keep hand uploads replaceable, including imports, preloads and CSS font URLs."""
+    names: dict[str, str] = {}
+    references: dict[bytes, bytes] = {}
+    seen: set[str] = set()
+    for name in files:
+        target = name.removeprefix("assets/")
+        if match := _VITE_ASSET.fullmatch(name):
+            stem, version, suffix = match.groups()
+            filename = stem + suffix
+            references[target.encode("ascii")] = f"./{filename}?v={version}".encode("ascii")
+            target = filename
+        # Extraction to a case-insensitive filesystem must not overwrite another file.
+        if target.startswith((".", "_")) or target.casefold() in seen:
+            raise SiteExportError("SHARING_EXPORT_INVALID")
+        seen.add(target.casefold())
+        names[name] = target
+
+    def replace_reference(match: re.Match[bytes]) -> bytes:
+        return references.get(match[1], match[0])
+
+    result: dict[str, bytes] = {}
+    for name, payload in files.items():
+        if references and name.endswith((".html", ".js", ".css")):
+            payload = _ASSET_REFERENCE.sub(replace_reference, payload)
+        _put_file(result, names[name], payload)
     return result
 
 
@@ -326,6 +364,10 @@ def _rewrite_entry_html(
     except ValueError:
         raise SiteExportError("SHARING_EXPORT_INVALID") from None
     document = re.sub(r"(<html\s[^>]*)(>)", r'\1 data-static-export="true"\2', document, count=1)
+    # Vite copies this bootstrap script verbatim, outside its hashed asset graph.
+    if "scene-mode.js" in files:
+        version = hashlib.sha256(files["scene-mode.js"]).hexdigest()
+        document = document.replace('src="./scene-mode.js"', f'src="./scene-mode.js?v={version}"')
     document = document.replace('="/assets/', '="./')
     csp = (
         "default-src 'none'; base-uri 'none'; connect-src 'self'"
@@ -395,7 +437,7 @@ def _static_background_path(snapshot: PublishedProfileSnapshot) -> str | None:
         return None
     extension = "webp" if snapshot.background_content.startswith(b"RIFF") else "png"
     digest = hashlib.sha256(snapshot.background_content).hexdigest()
-    return f"./scene-{digest}.{extension}"
+    return f"./scene.{extension}?v={digest}"
 
 
 def _add_bundle_assets(
@@ -466,8 +508,7 @@ def _add_bundle_assets(
     remaining = MAX_EXPORT_BYTES - sum(map(len, files.values()))
     if remaining <= 0 or len(snapshot.background_content) > remaining:
         raise SiteExportError("SHARING_EXPORT_TOO_LARGE")
-    digest = hashlib.sha256(snapshot.background_content).hexdigest()
-    _put_file(files, f"scene-{digest}.{extension}", snapshot.background_content)
+    _put_file(files, f"scene.{extension}", snapshot.background_content)
 
 
 def _add_cited_owner_assertions(files: dict[str, bytes], index: Any) -> None:

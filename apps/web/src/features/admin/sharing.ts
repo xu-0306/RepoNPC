@@ -148,8 +148,10 @@ export function pagesSite(pagesUrl: string) {
     url.hostname.toLowerCase().slice(0, -".github.io".length),
   );
   const parts = url.pathname.split("/").filter(Boolean);
-  if (!login || parts.length > 1) return null;
-  return { login, repository: parts[0] ?? `${login}.github.io`, url: pagesUrl };
+  if (!login || parts.length > 1 || url.pathname.includes("//")) return null;
+  const repository = parts[0] ?? `${login}.github.io`;
+  const uploadUrl = `https://github.com/${login}/${repository}/upload`;
+  return { login, repository, url: pagesUrl, uploadUrl };
 }
 
 /** The picture guide reads the site from the fragment, which is never sent. */

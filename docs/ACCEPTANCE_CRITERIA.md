@@ -2496,4 +2496,6 @@ OR-032 / ADR-058 / Specification 0.4.10 adopts the [public summary contract](CHA
   1. No ZIP entry holds `/`, and the ZIP has no `.nojekyll`.
   2. The page, fonts, background and owner-statement links work from the flat files.
   3. The check passes only when every manifest file is served with the same SHA-256. One missing or different file fails as `SHARING_VERIFICATION_FAILED`.
-- **Verification:** `test_a5_pages_api_review.py`, `test_site_export.py`, `visitorData.test.ts`.
+  4. For `https://owner.github.io/` and `https://owner.github.io/project/` the Pages upload button opens the GitHub upload form for `owner/owner.github.io` and `owner/project` respectively. Editing or restoring the address updates the target immediately. An unusable address disables the action.
+  5. On a repeat upload, changed JS, CSS, fonts and same-format backgrounds replace the previous files by name. Preloads, imports, styles and background URLs use the new versions. The browser revalidates the manifest and uses the content digests for the scene bootstrap, profile, FAQ and character URLs. Conversation avatars retain the last verified URL during a language change or failure and switch when the new profile loads. Old versioned filenames can remain unreferenced. A colliding output name fails with `SHARING_EXPORT_INVALID`.
+- **Verification:** `test_a5_pages_api_review.py`, `test_site_export.py`, `test_a5_sharing_review.py`, `test_sharing_optional_gateway.py`, `visitorData.test.ts`, `visitorLanguages.test.tsx`, `PagesSharePanel.test.tsx`, `PagesSharePanel.actions.test.tsx`.

@@ -68,7 +68,8 @@ vi.mock("./visitorData", async (importOriginal) => ({
   fetchPublicProfile: data.profile,
   fetchPublicFaq: data.faq,
   fetchPublicStatus: data.status,
-  isStaticExport: () => false,
+  isStaticExport: () =>
+    document.documentElement.dataset.staticExport === "true",
 }));
 
 const stored = new Map<string, string>();
@@ -554,6 +555,62 @@ describe("visitor content languages", () => {
       );
     },
   );
+
+  it("keeps the verified static avatar across a pending or failed language change and updates on retry", async () => {
+    document.documentElement.dataset.staticExport = "true";
+    vi.stubGlobal("navigator", { languages: ["en"] });
+    const profile = (tag: LanguageTag, hash: string) => {
+      const value = languageProfile(tag, ["en", "zh-TW"]);
+      value.character.asset_url = `./character.png?v=${hash.repeat(64)}`;
+      return value;
+    };
+    const original = profile("en", "a");
+    const replacement = profile("zh-TW", "b");
+    let failSwitch!: (error: Error) => void;
+    data.profile
+      .mockResolvedValueOnce(original)
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            failSwitch = reject;
+          }),
+      )
+      .mockResolvedValueOnce(replacement);
+    data.status.mockResolvedValue({ chat_available: false });
+    data.faq.mockResolvedValue({
+      bundle_id: "fixture-bundle",
+      locale: "en",
+      entries: [
+        {
+          question: "Example?",
+          variants: [],
+          answer_markdown: "An answer.",
+          citations: [],
+        },
+      ],
+    });
+    render();
+    await loaded("en");
+    await vi.waitFor(() => expect(render().offlineFaqAvailable).toBe(true));
+    render().onSelectSuggestion("Example?");
+    const checkAvatar = (url: string) => {
+      const html = renderToStaticMarkup(<VisitorPage {...render()} />);
+      expect(html).toContain("An answer.");
+      expect(html).toContain(`src="${url}"`);
+      expect(html).not.toContain('src="./character.png"');
+      expect(html).not.toContain('src="/api/public/character.png');
+    };
+    render().onLocaleChange("zh-TW");
+    render();
+    expect(render().profile).toBeNull();
+    checkAvatar(original.character.asset_url);
+    failSwitch(new Error("unavailable"));
+    await vi.waitFor(() => expect(render().profileError).toBe(true));
+    checkAvatar(original.character.asset_url);
+    render().onRetryProfile();
+    await loaded("zh-TW");
+    checkAvatar(replacement.character.asset_url);
+  });
 
   it("keeps the language switcher mounted and restores focus to the chosen language button after switching", async () => {
     const supported: LanguageTag[] = ["zh-TW", "en"];

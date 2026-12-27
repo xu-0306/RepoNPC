@@ -21,10 +21,11 @@ import {
   sceneThemeStyle,
   type VisitorMode,
 } from "./scene";
-import { isStaticExport } from "./visitorData";
+import { isStaticExport, staticBackgroundAsset } from "./visitorData";
 import type { PublicScene, VisitorPageProps } from "./publicTypes";
 
 interface ExtendedProps extends VisitorPageProps {
+  lastStaticAvatar?: string;
   visitorMode?: VisitorMode;
   visitorScheme?: string;
   onVisitorModeChange?: (mode: VisitorMode) => void;
@@ -78,6 +79,7 @@ export function VisitorPage(props: ExtendedProps) {
     compactPreview = false,
   } = props;
   const copy = messages[locale];
+  const spriteUrl = characterAssetUrl(profile, props.lastStaticAvatar);
   const availableLocales =
     availableLocalesProp ??
     (profileError ? [] : (profile?.available_locales ?? []));
@@ -774,9 +776,9 @@ export function VisitorPage(props: ExtendedProps) {
             <div aria-hidden="true" className="px-scene__ground" />
             <div aria-hidden="true" className="px-scene__sign" />
             <div className="visitor-stage__npc">
-              {!profileError && (
+              {!profileError && spriteUrl && (profile || !isStaticExport()) && (
                 <CharacterRenderer
-                  assetUrl={characterAssetUrl(profile)}
+                  assetUrl={spriteUrl}
                   className="visitor-stage__character"
                   frameDurationMs={profile?.character.frame_duration_ms}
                   movement={profile?.character.movement}
@@ -1042,7 +1044,7 @@ export function VisitorPage(props: ExtendedProps) {
               pending={pending}
               showOriginLanguage={mode !== "preview"}
               turns={visibleTurns}
-              characterAssetUrl={characterAssetUrl(profile)}
+              characterAssetUrl={spriteUrl}
               characterFrameDurationMs={profile?.character.frame_duration_ms}
               characterMovement={profile?.character.movement}
               characterState={characterState}
@@ -1288,8 +1290,7 @@ function publicBackgroundUrl(
   revision?: number,
 ): string | null {
   if (!value || typeof window === "undefined") return null;
-  if (isStaticExport())
-    return /^\.\/scene\/[0-9a-f]{64}\.(?:png|webp)$/.test(value) ? value : null;
+  if (isStaticExport()) return staticBackgroundAsset(value) ? value : null;
   try {
     const url = new URL(value, window.location.origin);
     if (
@@ -1305,8 +1306,14 @@ function publicBackgroundUrl(
   }
 }
 
-function characterAssetUrl(profile: VisitorPageProps["profile"]): string {
-  if (isStaticExport()) return "./character.png";
+function characterAssetUrl(
+  profile: VisitorPageProps["profile"],
+  lastStaticAvatar?: string,
+): string | null {
+  if (isStaticExport()) {
+    const url = profile?.character.asset_url ?? lastStaticAvatar;
+    return url && /^\.\/character\.png\?v=[0-9a-f]{64}$/.test(url) ? url : null;
+  }
   return profile
     ? `/api/public/character.png?rev=${profile.character.revision}`
     : "/api/public/character.png";

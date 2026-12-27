@@ -60,6 +60,8 @@ export function VisitorApp() {
   );
   const [pending, setPending] = useState(false);
   const [profile, setProfile] = useState<PublicProfile | null>(null);
+  // Changing languages clears the profile while earlier replies stay visible.
+  const [lastStaticAvatar, setLastStaticAvatar] = useState<string>();
   const [knownLocales, setKnownLocales] = useState<
     PublicProfile["available_locales"]
   >([]);
@@ -257,6 +259,7 @@ export function VisitorApp() {
         }
         if (!isCurrent()) return;
         setProfile(value);
+        if (isStaticExport()) setLastStaticAvatar(value.character.asset_url);
         setKnownLocales(value.available_locales);
         setResolvedInitialLocale(undefined);
         if (profileRequest.persist) storeLocale(value.locale);
@@ -765,6 +768,7 @@ export function VisitorApp() {
       onCancel={cancelChat}
       pending={pending}
       profile={profile}
+      lastStaticAvatar={lastStaticAvatar}
       profileError={profileError}
       profileErrorRef={profileErrorAlert}
       question={question}

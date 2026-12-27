@@ -21,14 +21,13 @@ from reponpc.sharing.manifest import (
 from reponpc.sharing.pages import PagesSharingService
 from tests.security.test_a5_sharing_review import _visitor_build
 
-# Captured from 37f8766 before changing the manifest or HTML exporter; recaptured for
-# ADR-133 (flat export: no assets/ folder, no .nojekyll). visitor.js and scene-mode.js keep
-# their hashes; index.html only loses "assets/" from its two asset links.
+# ADR-081 fixture from 37f8766, updated for the ADR-133 flat export. The
+# 2026-12-27 amendment adds only ?v=<sha256> to the scene-mode.js URL here.
 GOLDEN_V1_MANIFEST = (
     b'{"base_path":"/project/","bundle_id":"adr081-golden","character_revision":0,'
-    b'"content_sha256":"fcccc0caee86d360d0506f2e4c3588d1a46e6e50f7c4bb0c87d5e83477393324",'
+    b'"content_sha256":"e9e644bc0fe42d3c1eef35c64b602b9368204418e36fd3ed0a748a23fdcd683b",'
     b'"files":[{"path":"index.html","sha256":'
-    b'"e4681354ad15bbc1169dad5605535d3ce01e70d82e65cc79bfbdd3085cda11f2","size":656},'
+    b'"b4fa68a24774c6f23a0c62345dcd3e3a4bb6eb2e7d04b395ef227c29da7e97d6","size":723},'
     b'{"path":"scene-mode.js","sha256":'
     b'"9149322ae41ab42161615e3063997dc150141e5ecf691e1256d1e0ca624cd071","size":25},'
     b'{"path":"visitor.js","sha256":'
@@ -156,7 +155,25 @@ def test_css_font_urls_point_to_the_same_flat_folder(tmp_path, quote, gateway_or
     )
 
 
-def test_gateway_export_matches_pre_adr081_golden_bytes(tmp_path):
+@pytest.mark.parametrize("gateway_origin", [None, "https://fixture.ts.net"])
+def test_scene_script_keeps_one_filename_and_follows_its_content(tmp_path, gateway_origin):
+    web = _visitor_build(tmp_path)
+    for body in (b"/* light */", b"/* dark */"):
+        (web / "scene-mode.js").write_bytes(body)
+        files = _visitor_dependencies(web)
+        _rewrite_entry_html(files, _snapshot(), gateway_origin, "en")
+        version = hashlib.sha256(body).hexdigest()
+        assert files["scene-mode.js"] == body
+        assert set(files) == {"index.html", "visitor.js", "scene-mode.js"}
+        assert (
+            files["index.html"].count(
+                f'<script src="./scene-mode.js?v={version}"></script>'.encode()
+            )
+            == 1
+        )
+
+
+def test_gateway_export_matches_adr133_golden_bytes(tmp_path):
     files = _visitor_dependencies(_visitor_build(tmp_path))
     snapshot = _snapshot()
     _rewrite_entry_html(files, snapshot, "https://fixture.ts.net", "zh-TW")
@@ -176,7 +193,7 @@ def test_gateway_export_matches_pre_adr081_golden_bytes(tmp_path):
         with zipfile.ZipFile(path) as archive:
             assert archive.read("export-manifest.json") == GOLDEN_V1_MANIFEST
         assert hashlib.sha256(path.read_bytes()).hexdigest() == (
-            "5f0721be678f614f0ebe5fc46d868c7a7c2ab52b79a73f9e425508d637c43cff"
+            "b652a226ac2bc17061151502f14f4bd0450cefa6b1122d2ee1fb5da6e5071881"
         )
     finally:
         path.unlink()

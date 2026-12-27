@@ -518,6 +518,11 @@ it("clears stale verification success notices when the URL is edited, cleared, o
     expect(String(alert?.props.children)).toContain("相符");
   });
 
+  const uploadUrl = () =>
+    render().find((node) => node.props["data-testid"] === "pages-site-upload")
+      ?.props.href;
+  expect(uploadUrl()).toBe("https://github.com/fixture/site-a/upload");
+
   // Editing A -> B clears the stale verification success alert.
   const urlField = render().find(
     (node) => node.props.id === "pages-share-url",
@@ -530,11 +535,14 @@ it("clears stale verification success notices when the URL is edited, cleared, o
     "https://fixture.github.io/site-b/",
   );
 
+  expect(uploadUrl()).toBe("https://github.com/fixture/site-b/upload");
+
   // Clearing the field emits empty pending URL and shows cleared status, with no stale alert.
   (urlField.props.onChange as (event: unknown) => void)({
     target: { value: "" },
   });
   const clearedNodes = render();
+  expect(uploadUrl()).toBeUndefined();
   expect(
     clearedNodes.find((node) => node.props.role === "alert"),
   ).toBeUndefined();
@@ -551,6 +559,7 @@ it("clears stale verification success notices when the URL is edited, cleared, o
       node.type === "button" && node.props.children === "還原已儲存網址",
   )!;
   (restoreBtn.props.onClick as () => void)();
+  expect(uploadUrl()).toBe("https://github.com/fixture/site-a/upload");
   expect(render().find((node) => node.props.role === "alert")).toBeUndefined();
   expect(onPendingUrlChange).toHaveBeenLastCalledWith(null);
 });

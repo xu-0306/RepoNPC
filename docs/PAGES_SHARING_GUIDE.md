@@ -40,10 +40,12 @@ instead of overwriting it. Select **Save and prepare NPC** first, then select
    不需要 Funnel、Tailscale 或其他網址；RepoNPC 會自己從這個網址取得網域。
 2. 檢查自動預覽的公開內容與所有語言的問答核准，再按「儲存網址並下載網站 ZIP」（網址已儲存時為「下載網站 ZIP 檔」），
    下載 `reponpc-site.zip`，確認下載完成並解壓縮。
-   把解壓縮後的所有檔案上傳到自己的專用 repository；所有檔案都在同一層，沒有子資料夾。
+   按「開啟 GitHub Pages 上傳頁」，確認是自己的網站專案，再把解壓縮後的所有檔案拖到 GitHub，按 **Commit changes**。所有檔案都在同一層，沒有子資料夾。
+   更新時請解壓縮到空資料夾，再上傳全部檔案。新版程式、樣式與字型使用固定檔名，會替換同名檔。
 3. 網站發布後回到 RepoNPC，按「核對 Pages 網站」。RepoNPC 會讀取
    `export-manifest.json` 列出的每個檔案；全部都與本機重新建立的匯出內容逐位元組
    相符時，才會標示為已核對並提供 Pages 卡片連結。
+   **清理舊檔。** 核對只檢查新版清單內的檔案。舊版本、停用的語言檔和已移除或換格式的背景圖仍可能透過原網址讀取。個人聲明檔 `owner-statement-*.txt` 依引用版本命名，更新或撤回聲明時，請對照新版 `export-manifest.json`，手動移除已確認不再使用的舊檔。保留清單本身和其他專案檔案。
 4. 核對成功後，「GitHub 個人頁」區塊會直接提供兩種做法：
    - **已經有個人頁 README：**按「複製名片」貼入既有 README，保留原文。名片直接引用已核對 Pages 網站上的 `card-light-<語言>.gif`，不必另外上傳圖片。
    - **還沒有個人頁 README：**先按「預覽 README 內容」核對完整檔案，再按「下載 README.md」。下載時會再次核對目前內容與 Pages 公開卡片，將檔案放到「與 GitHub 帳號同名的公開 repository」根目錄。
@@ -59,10 +61,23 @@ Enter one full HTTPS Pages URL. No Funnel, Tailscale or second address is needed
 RepoNPC takes the domain from the URL. Review the automatically previewed
 public content and approved FAQ across all site languages, then select **Save URL and download website ZIP** (or **Download website ZIP file** if the URL is already saved)
 for `reponpc-site.zip`. Confirm the download completed and extract
-it. Upload every extracted file to your dedicated repository. All files sit in one folder with no subfolders. After
-publication, choose **Check Pages site** in RepoNPC. Every file listed in
-`export-manifest.json` must match the locally rebuilt export byte for byte
-before the page is marked verified and its card link is offered. After verification succeeds, the GitHub profile section offers two choices directly:
+it into an empty folder. Select **Open the GitHub Pages upload page**, check the
+repository name, drag every extracted file to GitHub and select **Commit changes**.
+All files sit in one folder with no subfolders. Scripts, styles and fonts keep
+their names across updates. GitHub replaces matching files. After publication,
+choose **Check Pages site** in RepoNPC. Every file listed in `export-manifest.json`
+must match the locally rebuilt export byte for byte before the page is marked
+verified and its card link is offered.
+
+**Clean up older files.** Verification covers only files on the new list.
+Older versions, retired languages and removed or replaced background formats
+may still be readable at their original URLs. Each cited version of an owner
+statement has its own `owner-statement-*.txt` file. When updating or withdrawing
+a statement, compare the files with the new `export-manifest.json` and remove
+only those you have confirmed are unused. Keep the manifest itself and unrelated
+repository files.
+
+After verification succeeds, the GitHub profile section offers two choices directly:
 if you already have a profile README, select Copy card and paste the snippet
 into your existing README (it references the verified Pages site's
 `card-light-<locale>.gif`, so no separate image upload is needed); if you do

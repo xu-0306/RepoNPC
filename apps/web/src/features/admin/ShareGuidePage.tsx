@@ -107,6 +107,14 @@ function steps(locale: LanguageTag, site: Site): Step[] {
           "全選裡面的東西，拖到 GitHub 頁面。再按 Commit changes。",
           "Select everything inside. Drag it to the GitHub page. Then select Commit changes.",
         ),
+        t(
+          "更新時請解壓縮到空資料夾，再上傳全部檔案。舊檔仍可透過原網址讀取。",
+          "For updates, extract into an empty folder and upload all the files. Older files can still be read at their original URLs.",
+        ),
+        t(
+          "核對網站後，請對照新版 export-manifest.json，清理已停用的背景圖、語言檔和舊版檔案。若已撤回個人聲明，請特別檢查不在清單內的 owner-statement-*.txt。",
+          "After checking the site, compare older files with the new export-manifest.json. Remove unused versions, backgrounds and language files. If you withdrew a statement, check for owner-statement-*.txt files missing from the new list.",
+        ),
       ],
       picture: (
         <>
@@ -134,7 +142,7 @@ function steps(locale: LanguageTag, site: Site): Step[] {
           <span className="share-guide__go">Commit changes</span>
         </>
       ),
-      links: [[`${repo}/upload`, t("開啟上傳頁", "Open the upload page")]],
+      links: [[site.uploadUrl, t("開啟上傳頁", "Open the upload page")]],
       note: t(
         "看到 404 時，代表第 1 步的 repository 還沒建立，先回到第 1 步。已經建立還是打不開時，到 repository 首頁按 uploading an existing file。",
         "If you see 404, the repository from step 1 does not exist yet. Go back to step 1. If it exists and still does not open, select uploading an existing file on the repository page.",

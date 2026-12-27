@@ -367,6 +367,10 @@ export function PagesSharePanel({
     copyFor(locale, chinese, english);
   const download = pagesDownloadLabel(locale, needsSave);
   const saveAndDownloadLabel = pagesDownloadLabel(locale, true);
+  const upload = t(
+    "開啟 GitHub Pages 上傳頁",
+    "Open the GitHub Pages upload page",
+  );
   const guide = t("看圖解步驟", "See the picture guide");
   const prepareSection = sectionRef(locale, "prepare");
   const prepareButton = prepareNpcLabel(locale);
@@ -512,24 +516,38 @@ export function PagesSharePanel({
           </button>
         )}
         {site ? (
-          <a
-            className={`px-button px-button--${saved ? "primary" : "secondary"}`}
-            data-testid="pages-share-guide-link"
-            href={shareGuideHref(site.url)}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            {guide} ↗
-          </a>
+          <>
+            <a
+              className={`px-button px-button--${saved ? "primary" : "secondary"}`}
+              data-testid="pages-site-upload"
+              href={site.uploadUrl}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              {upload} ↗
+            </a>
+            <a
+              className="px-button px-button--secondary"
+              data-testid="pages-share-guide-link"
+              href={shareGuideHref(site.url)}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              {guide} ↗
+            </a>
+          </>
         ) : (
-          <button
-            aria-describedby="pages-share-url-help"
-            className="px-button px-button--secondary"
-            disabled
-            type="button"
-          >
-            {guide}
-          </button>
+          [upload, guide].map((label) => (
+            <button
+              key={label}
+              aria-describedby="pages-share-url-help"
+              className="px-button px-button--secondary"
+              disabled
+              type="button"
+            >
+              {label}
+            </button>
+          ))
         )}
         <button
           aria-describedby={blocked ? "pages-share-blocked" : undefined}

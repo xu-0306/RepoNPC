@@ -183,10 +183,17 @@ def test_export_follows_applied_background_without_rebuilding_bundle(tmp_path: P
                     assert f'data-default-scheme="{scene["scheme"]["id"]}"'.encode() in html
                     if color is None:
                         assert scene["background_url"] is None
-                        assert not any(name.startswith("scene/") for name in archive.namelist())
+                        assert "scene.png" not in archive.namelist()
+                        assert "scene.webp" not in archive.namelist()
                     else:
-                        exported = archive.read(scene["background_url"].removeprefix("./"))
-                        assert hashlib.sha256(exported).hexdigest() in scene["background_url"]
+                        exported = archive.read("scene.png")
+                        digest = hashlib.sha256(exported).hexdigest()
+                        assert scene["background_url"] == f"./scene.png?v={digest}"
+                        manifest = json.loads(archive.read("export-manifest.json"))
+                        image = next(
+                            item for item in manifest["files"] if item["path"] == "scene.png"
+                        )
+                        assert image["sha256"] == digest
                         assert (
                             exported
                             == client.get(published["character"]["scene"]["background_url"]).content

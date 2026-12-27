@@ -113,7 +113,7 @@ interface Props {
   canAskSuggestion?: (question: string) => boolean;
   pending: boolean;
   turns: VisitorTurn[];
-  characterAssetUrl?: string;
+  characterAssetUrl?: string | null;
   characterFrameDurationMs?: number;
   characterMovement?: CharacterMovement;
   characterState?: CharacterState;
@@ -188,7 +188,7 @@ export function VisitorConversation({
             key={turn.id}
             tabIndex={turn.role === "assistant" ? -1 : undefined}
           >
-            {turn.role === "assistant" && (
+            {turn.role === "assistant" && characterAssetUrl && (
               <ConversationAvatar
                 assetUrl={characterAssetUrl}
                 frameDurationMs={characterFrameDurationMs}

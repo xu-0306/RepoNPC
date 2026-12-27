@@ -10,6 +10,7 @@ from reponpc.admin.scene import AdminSceneService
 from reponpc.bundles.index_reader import IndexedEvidence
 from reponpc.sharing.export import (
     _add_cited_owner_assertions,
+    _stable_visitor_assets,
     _visitor_dependencies,
     _write_zip_temp,
     build_visitor_site_export,
@@ -64,6 +65,80 @@ def test_visitor_export_copies_only_its_vite_dependency_closure(tmp_path: Path) 
 
     assert set(files) == {"index.html", "visitor.js"}
     assert all(b"admin" not in content for content in files.values())
+
+
+def test_repeat_upload_reuses_names_and_versions_only_asset_references(tmp_path: Path) -> None:
+    expected = {
+        "index.html",
+        "visitor.js",
+        "VisitorApp.js",
+        "VisitorApp.css",
+        "press-start-2p.woff2",
+    }
+    for version in ("A1-b_cd2", "bDD45-6_"):
+        root = tmp_path / version
+        _write_build(root, visitor_imports=["shared"])
+        entry = f"visitor-{version}.js"
+        shared = f"VisitorApp-{version}.js"
+        css = f"VisitorApp-{version}.css"
+        font = f"press-start-2p-{version}.woff2"
+        manifest = root / ".vite" / "manifest.json"
+        build = json.loads(manifest.read_text(encoding="utf-8"))
+        build["visitor.html"]["file"] = f"assets/{entry}"
+        build["shared"] = {
+            "file": f"assets/{shared}",
+            "css": [f"assets/{css}"],
+            "assets": [f"assets/{font}"],
+        }
+        manifest.write_text(json.dumps(build), encoding="utf-8")
+        (root / "visitor.html").write_text(
+            f'<script type="module" src="/assets/{entry}"></script>'
+            f'<link rel="modulepreload" href="/assets/{shared}">'
+            f'<link rel="stylesheet" href="/assets/{css}">',
+            encoding="utf-8",
+        )
+        for name, data in {
+            entry: f'import{{v}}from"./{shared}";',
+            shared: f'export const v="{version}";',
+            css: f"@font-face{{src:url(/assets/{font})}}",
+            font: version,
+        }.items():
+            (root / "assets" / name).write_bytes(data.encode())
+        files = _visitor_dependencies(root)
+        assert set(files) == expected
+        for name in ("visitor.js", "VisitorApp.js", "VisitorApp.css"):
+            assert f'"./{name}?v={version}"'.encode() in files["index.html"]
+        assert files["visitor.js"] == f'import{{v}}from"./VisitorApp.js?v={version}";'.encode()
+        assert f"url(./press-start-2p.woff2?v={version})".encode() in files["VisitorApp.css"]
+        assert files["VisitorApp.js"] == f'export const v="{version}";'.encode()
+        assert files["press-start-2p.woff2"] == version.encode()
+
+
+def test_export_does_not_strip_hash_lookalikes_from_public_files() -> None:
+    files = {
+        "scene-fallback.js": b"public",
+        "assets/entry-1234abcd.js": b'import "./scene-fallback.js"',
+    }
+    assert _stable_visitor_assets(files) == {
+        "scene-fallback.js": b"public",
+        "entry.js": b'import "./scene-fallback.js"',
+    }
+
+
+@pytest.mark.parametrize("name", ["assets/_hidden.js", "assets/.hidden.css"])
+def test_export_rejects_files_pages_would_skip(name: str) -> None:
+    with pytest.raises(SiteExportError) as failure:
+        _stable_visitor_assets({name: b"not public"})
+    assert failure.value.code == "SHARING_EXPORT_INVALID"
+
+
+@pytest.mark.parametrize("other", ["visitor.js", "visitor-12345678.js", "VISITOR.js"])
+def test_export_rejects_colliding_upload_names(other: str) -> None:
+    with pytest.raises(SiteExportError) as failure:
+        _stable_visitor_assets(
+            {"assets/visitor-abcdefgh.js": b"first", "assets/" + other: b"second"}
+        )
+    assert failure.value.code == "SHARING_EXPORT_INVALID"
 
 
 @pytest.mark.parametrize("field", ["file", "css", "assets"])

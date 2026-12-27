@@ -79,13 +79,14 @@ export async function fetchPublicProfile(
       ? document.documentElement.lang
       : undefined;
     if (locale === undefined) throw new Error("profile default locale invalid");
+    manifest = await readStaticManifest(signal, send);
     value = await readStaticJson(
+      manifest,
       `profile-${locale}.json`,
       signal,
       send,
       1024 * 1024,
     );
-    manifest = await readStaticManifest(signal, send);
     if (
       !isRecord(value) ||
       !isRecord(value.index) ||
@@ -106,7 +107,13 @@ export async function fetchPublicProfile(
   if (!validProfile(value, locale, manifest)) {
     throw new Error("profile invalid");
   }
-  return value as unknown as PublicProfile;
+  const profile = value as unknown as PublicProfile;
+  if (manifest) {
+    const sprite = manifest.files.find((file) => file.path === "character.png");
+    if (!sprite) throw new Error("profile invalid");
+    profile.character.asset_url = `./character.png?v=${sprite.sha256}`;
+  }
+  return profile;
 }
 
 export async function fetchPublicFaq(
@@ -192,7 +199,7 @@ async function readStaticFaq(
   try {
     const fallback = parsePublicFaq(
       await withPublicReadDeadline(signal, (readSignal) =>
-        readStaticJson(`faq-${locale}.json`, readSignal, send),
+        readStaticJson(manifest, `faq-${locale}.json`, readSignal, send),
       ),
       locale,
     );
@@ -413,9 +420,7 @@ function validProfile(
     !Number.isFinite(Date.parse(index.built_at)) ||
     !integer(index.repository_count, 10000) ||
     index.repository_count !== value.repositories.length ||
-    (manifest &&
-      (character.revision !== manifest.character_revision ||
-        !manifest.files.some((file) => file.path === "character.png")))
+    (manifest && character.revision !== manifest.character_revision)
   )
     return false;
   if (
@@ -500,19 +505,25 @@ function validProfile(
     )
   )
     return false;
+  const background = scene.background_url;
+  if (background === null) return true;
+  if (typeof background !== "string") return false;
+  if (!manifest)
+    return (
+      background === `/api/public/scene-background?rev=${character.revision}`
+    );
+  const asset = staticBackgroundAsset(background);
   return (
-    scene.background_url === null ||
-    (typeof scene.background_url === "string" &&
-      (manifest
-        ? /^\.\/scene\/[0-9a-f]{64}\.(?:png|webp)$/.test(
-            scene.background_url,
-          ) &&
-          manifest.files.some(
-            (file) => file.path === (scene.background_url as string).slice(2),
-          )
-        : scene.background_url ===
-          `/api/public/scene-background?rev=${character.revision}`))
+    asset !== null &&
+    manifest.files.some(
+      (file) => file.path === asset.path && file.sha256 === asset.sha256,
+    )
   );
+}
+
+export function staticBackgroundAsset(url: string) {
+  const match = /^\.\/(scene\.(?:png|webp))\?v=([0-9a-f]{64})$/.exec(url);
+  return match && { path: match[1], sha256: match[2] };
 }
 
 function isNpcPlate(
@@ -779,6 +790,7 @@ async function readStaticManifest(
 ): Promise<StaticExportManifest> {
   const response = await send("./export-manifest.json", {
     signal,
+    cache: "no-cache",
     credentials: "omit",
   });
   if (!response.ok) throw new Error("static manifest unavailable");
@@ -818,17 +830,20 @@ async function readStaticManifest(
 }
 
 async function readStaticJson(
+  manifest: StaticExportManifest,
   path: string,
   signal: AbortSignal,
   send: Fetcher,
   maximumBytes = MAX_STATIC_JSON_BYTES,
 ): Promise<unknown> {
-  const manifest = await readStaticManifest(signal, send);
   const file = manifest.files.find((candidate) => candidate.path === path);
   if (!file || file.size > maximumBytes) {
     throw new Error("static file unavailable");
   }
-  const response = await send(`./${path}`, { signal, credentials: "omit" });
+  const response = await send(`./${path}?v=${file.sha256}`, {
+    signal,
+    credentials: "omit",
+  });
   if (!response.ok) throw new Error("static file unavailable");
   const bytes = await readResponseBytes(response, maximumBytes, signal);
   if (bytes.byteLength !== file.size || (await sha256(bytes)) !== file.sha256) {
