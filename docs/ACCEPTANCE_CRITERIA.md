@@ -262,6 +262,7 @@ Edge-spill regression: source grids of more than one previously unseen cell size
 
 **Maps to:** FR-016, NFR-001, NFR-009
 
+- **Motion (ADR-077, amended 2026-12-29)** — Built-in and uploaded cards use the same 3.2 s default GIF cycle. The first pose matches the static output. Poses share its baseline when they fit without clipping. The cursor stays visible and moves only for visually identical poses. Custom timing and disabled animation remain supported.
 - **Given** light/dark and both locale variants, including hostile profile text,
 - **When** SVG/GIF/PNG endpoints are fetched,
 - **Then** outputs are valid `600x180` assets, first/static frames convey complete content, user text is safely escaped/truncated, SVG has required headers and no scripts/handlers/foreign objects/remote references, and ETags change with bundle/variant/revision; (0.4.19, ADR-077) PNG and GIF frames contain only the five theme colours, the fixed derived colours and character colours with no anti-aliased text, SVG draws the same first frame as pixel rectangles with no text or font dependency, and the default light and dark themes keep text and call-to-action pairs at least 4.5:1.

@@ -158,6 +158,7 @@ card:
   show_repository_count: true
   animation:
     enabled: true
+    # 240 selects the 3.2 s idle cycle. Other values use uniform frame delays.
     frame_duration_ms: 240
   themes:
     light:

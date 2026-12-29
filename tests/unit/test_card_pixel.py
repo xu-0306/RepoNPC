@@ -112,9 +112,12 @@ def test_scene_pixels_and_all_formats_agree(sprite: CanonicalSprite, theme: str,
         assert gif.n_frames == 4 and gif.info["loop"] == 0
         for t in range(4):
             gif.seek(t)
-            assert gif.info["duration"] == 240 and gif.disposal_method == 2
+            assert gif.info["duration"] == (1480, 120, 1480, 120)[t]
+            assert gif.disposal_method == 2
             frame = gif.convert("RGB")
             assert set(frame.getdata()) <= allowed
+            panel = (192, 0, 600, 180)
+            assert frame.crop(panel).tobytes() == png.crop(panel).tobytes()
             if t == 0:
                 assert frame.tobytes() == png.tobytes()
         for point, role in (
@@ -307,7 +310,7 @@ def test_sprite_edges_use_two_times_nearest_and_alpha_128(sprite):
         for t in range(4):
             gif.seek(t)
             frame = gif.convert("RGB")
-            y = 28 + 2 * (t % 2) + 2
+            y = 30
             assert set(frame.crop((40, y, 42, y + 2)).getdata()) == {
                 tuple(
                     round(a + (b - a) * 0.18)
@@ -320,6 +323,50 @@ def test_sprite_edges_use_two_times_nearest_and_alpha_128(sprite):
             }
             assert set(frame.crop((42, y, 44, y + 2)).getdata()) == {(51, 67, 83)}
         assert png.getpixel((42, 30)) == (51, 67, 83)
+
+
+def _custom_idle(poses: list[tuple[int, int, int]]) -> CanonicalSprite:
+    sheet = Image.new("RGBA", (256, 448))
+    draw = ImageDraw.Draw(sheet)
+    for row in range(7):
+        for column, (top, bottom, red) in enumerate(poses):
+            x, y = column * 64, row * 64
+            sheet.putpixel((x, y), (column, 0, 0, 0))
+            draw.rectangle((x + 16, y + top, x + 47, y + bottom), (red, 33, 99, 255))
+    output = io.BytesIO()
+    sheet.save(output, "PNG")
+    return validate_sprite(output.getvalue())
+
+
+def test_custom_idle_preserves_pose_order_and_anchors_without_clipping():
+    # The final full-height pose cannot move up without losing its top edge.
+    poses = [(10, 59, 10), (12, 61, 20), (7, 56, 30), (0, 63, 40)]
+    assets = render_card_assets(
+        copy=_copy("en"), palette=_palette("dark"), sprite=_custom_idle(poses)
+    )
+    with Image.open(io.BytesIO(assets.gif)) as gif:
+        assert gif.n_frames == 4 and gif.info["loop"] == 0
+        for t, (_, _, red) in enumerate(poses):
+            gif.seek(t)
+            assert gif.info["duration"] == (2840, 120, 120, 120)[t]
+            frame = gif.convert("RGB")
+            rows = [y for y in range(180) if frame.getpixel((100, y)) == (red, 33, 99)]
+            assert rows == list(range(48, 148) if t < 3 else range(28, 156))
+
+
+def test_identical_poses_keep_the_character_still_and_only_move_the_visible_cursor():
+    sprite = _custom_idle([(3, 62, 10), (4, 63, 10), (2, 61, 10), (3, 62, 10)])
+    assets = render_card_assets(copy=_copy("en"), palette=_palette("light"), sprite=sprite)
+    with Image.open(io.BytesIO(assets.gif)) as gif, Image.open(io.BytesIO(assets.png)) as png:
+        assert gif.n_frames == 4
+        for t, offset in enumerate((0, 2, 4, 2)):
+            gif.seek(t)
+            assert gif.info["duration"] == 800
+            frame = gif.convert("RGB")
+            scene = (0, 0, 210, 180)
+            assert frame.crop(scene).tobytes() == png.crop(scene).tobytes()
+            cursor = (220 + offset, 114, 228 + offset, 128)
+            assert frame.crop(cursor).tobytes() == png.crop((220, 114, 228, 128)).tobytes()
 
 
 @pytest.mark.parametrize("duration", [80, 1000])

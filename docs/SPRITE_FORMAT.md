@@ -145,7 +145,9 @@ The card scales a chosen frame/state with integer nearest-neighbor scaling. It m
 
 - Static PNG uses the first `idle` frame.
 - SVG first frame uses the same pose and remains complete if CSS animation is stripped.
-- GIF may use a curated subset of idle frames to avoid distracting motion and size growth.
+- The README GIF uses the four `idle` cells in order. Draw the neutral resting pose in column zero. The GIF holds that pose and plays the others briefly, so a blink can appear in any later column. Keep the original grid for all seven states.
+- The card aligns each visible bottom edge to column zero when the pose fits without clipping. It adds no vertical bounce. The cursor stays visible. If the four aligned poses look identical, only the cursor moves gently.
+- At the default `card.animation.frame_duration_ms: 240`, one loop lasts 3.2 seconds. The four delays are 2840/120/120/120 ms, 1480/120/1480/120 ms for an alternating pair, or 800 ms each for identical poses. Other configured values retain uniform frame timing. Disabled animation emits the first pose only. The visitor stage uses its own timing.
 - (ADR-077) The card places each frame at 128 px by integer nearest-neighbour scaling and thresholds alpha at 128, so no card pixel is a blend of the character and the scene.
 - Character/card revision participates in ETag and README cache-busting URLs.
 

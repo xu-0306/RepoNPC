@@ -13,13 +13,14 @@ from urllib.parse import quote, urlsplit
 
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
-from reponpc.cards.assets import FRAME_SIZE, CanonicalSprite
+from reponpc.cards.assets import FRAME_COLUMNS, FRAME_SIZE, CanonicalSprite
 from reponpc.i18n.languages import Locale
 
 Theme = Literal["light", "dark"]
 Extension = Literal["svg", "gif", "png"]
 CARD_SIZE: Final = (600, 180)
 CARD_CHARACTER_SIZE: Final = 128
+DEFAULT_CARD_FRAME_MS: Final = 240
 _FONT_PATH: Final = Path(__file__).with_name("fonts") / "NotoSansCJKtc-Regular.otf"
 _PIXEL_FONT_PATH: Final = _FONT_PATH.with_name("press-start-2p-latin-400-normal.woff2")
 _RGB = tuple[int, int, int]
@@ -115,7 +116,7 @@ def render_card_assets(
     palette: CardPalette,
     sprite: CanonicalSprite,
     animation_enabled: bool = True,
-    frame_duration_ms: int = 240,
+    frame_duration_ms: int = DEFAULT_CARD_FRAME_MS,
 ) -> CardAssets:
     """Render matching SVG/GIF/PNG assets from one canonical first frame."""
 
@@ -123,13 +124,27 @@ def render_card_assets(
         raise CardRenderError("INVALID_FRAME_DURATION")
     safe_copy = _bounded_copy(copy)
     frames = _idle_frames(sprite)
+    if not animation_enabled:
+        frames = frames[:1]
+    still = animation_enabled and all(frame == frames[0] for frame in frames[1:])
+    durations = [frame_duration_ms] * len(frames)
+    if animation_enabled and frame_duration_ms == DEFAULT_CARD_FRAME_MS:
+        # Rest on the static pose. Spread repeated two-pose loops evenly and
+        # keep other expressions brief, regardless of which one is a blink.
+        if still:
+            durations = [800] * FRAME_COLUMNS
+        elif frames[:2] == frames[2:]:
+            durations = [1480, 120, 1480, 120]
+        else:
+            durations = [2840, 120, 120, 120]
+    cursor_offsets = (0, 2, 4, 2) if still else (0,) * len(frames)
     rendered = [
-        _scene_card(safe_copy, palette, frame, t)
-        for t, frame in enumerate(frames if animation_enabled else frames[:1])
+        _scene_card(safe_copy, palette, frame, offset)
+        for frame, offset in zip(frames, cursor_offsets, strict=True)
     ]
     return CardAssets(
         svg=_svg_bytes(rendered[0], safe_copy),
-        gif=_gif_bytes(rendered, frame_duration_ms),
+        gif=_gif_bytes(rendered, durations),
         png=_png_bytes(rendered[0]),
     )
 
@@ -185,11 +200,22 @@ def _idle_frames(sprite: CanonicalSprite) -> tuple[Image.Image, ...]:
     except OSError as exc:
         raise CardRenderError("INVALID_SPRITE") from exc
     frames = []
-    for column in range(4):
+    baseline = None
+    for column in range(FRAME_COLUMNS):
         frame = rgba.crop((column * FRAME_SIZE, 0, (column + 1) * FRAME_SIZE, FRAME_SIZE))
         frame = frame.resize((CARD_CHARACTER_SIZE, CARD_CHARACTER_SIZE), Image.Resampling.NEAREST)
         frame.putalpha(frame.getchannel("A").point(lambda value: 255 if value >= 128 else 0))
-        frames.append(frame)
+        # Match the first pose's ground line only when the whole pose still fits.
+        bounds = frame.getbbox()
+        shift = 0
+        if column == 0:
+            baseline = bounds[3] if bounds else None
+        elif bounds and baseline is not None and bounds[3] - bounds[1] <= baseline:
+            shift = baseline - bounds[3]
+        # Ignore hidden RGB values and source metadata when comparing poses.
+        aligned = Image.new("RGBA", frame.size)
+        aligned.paste(frame, (0, shift), frame)
+        frames.append(aligned)
     return tuple(frames)
 
 
@@ -288,7 +314,9 @@ class _Card:
             self.rect(x, y + i * 2, width * 2, 2, color)
 
 
-def _scene_card(copy: CardCopy, palette: CardPalette, frame: Image.Image, t: int) -> Image.Image:
+def _scene_card(
+    copy: CardCopy, palette: CardPalette, frame: Image.Image, cursor_offset: int
+) -> Image.Image:
     card = _Card(palette)
     card.notched(8, 6, 584, 168, "border", "panel")
     card.rect(12, 10, 180, 160, "tint")
@@ -303,7 +331,7 @@ def _scene_card(copy: CardCopy, palette: CardPalette, frame: Image.Image, t: int
         card.rect(x, 146 - near, width, near, "hill_near")
     card.rect(12, 146, 180, 24, "hill_near")
     card.rect(12, 146, 180, 4, "border")
-    card.sprite(frame, 38, 28 + (2 if t % 2 else 0))
+    card.sprite(frame, 38, 28)
     card.rect(192, 10, 4, 160, "border")
     card.text(216, 56, copy.display_name, "shade", "display", 350)
     card.text(214, 54, copy.display_name, "text", "display", 350)
@@ -313,8 +341,7 @@ def _scene_card(copy: CardCopy, palette: CardPalette, frame: Image.Image, t: int
     label_max = 570 - repo_width - 20 - 242 - 24
     label_width = card.measure(copy.call_to_action, "body", label_max)
     card.rect(210, 106, label_width + 48, 32, "text")
-    if t % 2 == 0:
-        card.cursor(220, 114, "panel")
+    card.cursor(220 + cursor_offset, 114, "panel")
     card.text(242, 128, copy.call_to_action, "panel", "body", label_max)
     if repos is not None:
         card.text(570, 128, repos, "text", "body", 110, right=True)
@@ -342,7 +369,7 @@ def _png_bytes(image: Image.Image) -> bytes:
     return output.getvalue()
 
 
-def _gif_bytes(frames: list[Image.Image], duration: int) -> bytes:
+def _gif_bytes(frames: list[Image.Image], durations: list[int]) -> bytes:
     rendered = [frame.convert("P", palette=Image.Palette.ADAPTIVE, colors=256) for frame in frames]
     output = io.BytesIO()
     rendered[0].save(
@@ -350,7 +377,7 @@ def _gif_bytes(frames: list[Image.Image], duration: int) -> bytes:
         "GIF",
         save_all=True,
         append_images=rendered[1:],
-        duration=duration,
+        duration=durations,
         loop=0,
         disposal=2,
         optimize=False,

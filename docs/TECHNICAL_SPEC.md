@@ -1615,7 +1615,7 @@ existing README. Under ADR-129, after Pages verification succeeds the README sec
 - first frame includes character, display name, headline, call to action, and visible RepoNPC identity;
 - (0.4.19, ADR-077) the card is the pixel Scene template: PNG and GIF frames are hard-edged, every pixel is one of the five card theme colours, the fixed derived colours or a character colour, and text is drawn without anti-aliasing (Press Start 2P for Latin-only names, Noto Sans CJK TC otherwise); `card.themes` stays five explicit colours;
 - SVG is the lossless static first frame drawn as pixel rectangles, with an accessible title and description, and has no text, font, style, animation, script, handler or remote reference;
-- GIF is generated from the canonical frames at build time and loops at a bounded rate;
+- GIF uses the four canonical idle poses with a stable baseline and visible cursor (ADR-077, amended 2026-12-29, SPRITE_FORMAT §7). The default cycle is 3.2 s. Non-default frame durations retain uniform timing. Disabled animation uses only the first pose;
 - PNG is the exact static first-frame rendering;
 - user text is length-bounded and XML-escaped in the SVG title and description, and is only drawn into the raster; remote fonts/images are forbidden;
 - card links are provided by Markdown around the image, never embedded executable behavior.
