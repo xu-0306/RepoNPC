@@ -4880,6 +4880,39 @@ export function AdminPage({
     dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
   }
 
+  function changeWorkspaceMode(mode: AdminWorkspaceMode) {
+    if (publicationSavePendingRef.current) return;
+    if (mode === "guided" && guidedState.rawYamlHasUnmappedChanges) {
+      setWorkspaceBlocked({
+        kind: "raw_yaml_unmapped",
+        key: ++workspaceBlockedSequence.current,
+      });
+      dispatchAdminError({
+        type: "SET_GUIDED_ERROR",
+        code: "ONBOARDING_RAW_YAML_UNMAPPED",
+      });
+      return;
+    }
+    setWorkspaceBlocked(null);
+    invalidateDraftRequest(true);
+    invalidateAddClaimRequest(true);
+    if (contributionBatchAbort.current) invalidateContributionRequest(true);
+    setMaintenanceOpen(mode === "maintenance");
+    if (mode === "maintenance") {
+      setCharacterWorkspaceOpen(false);
+      setPublicationOpen(false);
+      return;
+    }
+    if (mode === "character") {
+      setCharacterWorkspaceOpen(true);
+      dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
+      return;
+    }
+    setCharacterWorkspaceOpen(false);
+    setPublicationOpen(mode === "publish");
+    if (mode !== "publish") applyGuidedAction({ type: "SET_MODE", mode });
+  }
+
   const blockedNotice: WorkspaceBlockedNotice | null = (() => {
     if (!workspaceBlocked || workspaceMode === "guided") return null;
     if (workspaceBlocked.kind === "raw_yaml_unmapped") {
@@ -5049,6 +5082,11 @@ export function AdminPage({
             request={request}
             onActiveSceneChange={onActiveSceneChange}
             onSavePendingChange={handlePublicationSavePendingChange}
+            onOpenCharacter={
+              busy || publicationSavePending
+                ? undefined
+                : () => changeWorkspaceMode("character")
+            }
             draftUnsaved={
               draft !== storedDraft.current.content ||
               characterSprite !== storedDraft.current.sprite_base64
@@ -5488,39 +5526,7 @@ export function AdminPage({
           });
         }}
         onLogout={() => void logout()}
-        onWorkspaceModeChange={(mode) => {
-          if (publicationSavePendingRef.current) return;
-          if (mode === "guided" && guidedState.rawYamlHasUnmappedChanges) {
-            setWorkspaceBlocked({
-              kind: "raw_yaml_unmapped",
-              key: ++workspaceBlockedSequence.current,
-            });
-            dispatchAdminError({
-              type: "SET_GUIDED_ERROR",
-              code: "ONBOARDING_RAW_YAML_UNMAPPED",
-            });
-            return;
-          }
-          setWorkspaceBlocked(null);
-          invalidateDraftRequest(true);
-          invalidateAddClaimRequest(true);
-          if (contributionBatchAbort.current)
-            invalidateContributionRequest(true);
-          setMaintenanceOpen(mode === "maintenance");
-          if (mode === "maintenance") {
-            setCharacterWorkspaceOpen(false);
-            setPublicationOpen(false);
-            return;
-          }
-          if (mode === "character") {
-            setCharacterWorkspaceOpen(true);
-            dispatchAdminError({ type: "CLEAR_GUIDED_ERROR" });
-            return;
-          }
-          setCharacterWorkspaceOpen(false);
-          setPublicationOpen(mode === "publish");
-          if (mode !== "publish") applyGuidedAction({ type: "SET_MODE", mode });
-        }}
+        onWorkspaceModeChange={changeWorkspaceMode}
         onDownloadDraft={downloadGuidedDraft}
         onPreview={() => void showPreview()}
         onValidate={() => void validate()}

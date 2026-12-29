@@ -648,6 +648,7 @@ export function AdminWorkspace({
                 ))}
               </ol>
               <a
+                className="px-button px-button--secondary"
                 href="/admin/share-guide"
                 rel="noopener noreferrer"
                 target="_blank"

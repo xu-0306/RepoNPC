@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type CharacterState } from "../features/character/CharacterRenderer";
+import {
+  CHARACTER_FRAME_COUNT,
+  normalizeFrameDurationMs,
+  type CharacterState,
+} from "../features/character/CharacterRenderer";
 import { resolveLocaleIn, storeLocale } from "../i18n/initialLocale";
 import { isLanguageTag, type LanguageTag } from "../i18n/languages";
 import { messages } from "../i18n/messages";
@@ -77,6 +81,12 @@ export function VisitorApp() {
   useOwnerTitle(profile?.profile.display_name);
   const [faq, setFaq] = useState<PublicFaq | null>(null);
   const [characterState, setCharacterState] = useState<CharacterState>("idle");
+  const [characterReady, setCharacterReady] = useState(false);
+  const entrancePlayed = useRef(false);
+  const frameMs = normalizeFrameDurationMs(
+    profile?.character.frame_duration_ms,
+  );
+  const cycleMs = frameMs * CHARACTER_FRAME_COUNT;
   const [visitorMode, setCurrentVisitorMode] = useState<VisitorMode>(() =>
     readVisitorMode(),
   );
@@ -131,19 +141,53 @@ export function VisitorApp() {
 
   function showCharacterSuccess() {
     transitionCharacter("success");
-    characterTimer.current = window.setTimeout(() => {
-      characterTimer.current = null;
-      if (!requestController.current) setCharacterState("idle");
-    }, 1200);
+    characterTimer.current = window.setTimeout(
+      () => {
+        characterTimer.current = null;
+        if (!requestController.current)
+          setCharacterState(chatAvailable ? "idle" : "offline");
+      },
+      Math.max(1200, cycleMs),
+    );
   }
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReducedMotion(media.matches);
+    const update = () => {
+      setReducedMotion(media.matches);
+      if (media.matches)
+        setCharacterState((state) => (state === "walk" ? "idle" : state));
+    };
     update();
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
+
+  useEffect(() => {
+    if (!characterReady || chatStatusValue === null || entrancePlayed.current)
+      return;
+    entrancePlayed.current = true;
+    if (
+      !chatStatusValue ||
+      reducedMotion ||
+      characterState !== "idle" ||
+      turns.length
+    )
+      return;
+    transitionCharacter("walk");
+    characterTimer.current = window.setTimeout(() => {
+      characterTimer.current = null;
+      setCharacterState("idle");
+    }, cycleMs);
+  }, [
+    characterReady,
+    chatStatusValue,
+    reducedMotion,
+    characterState,
+    turns.length,
+    cycleMs,
+    transitionCharacter,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -166,21 +210,6 @@ export function VisitorApp() {
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
-
-  useEffect(() => {
-    if (reducedMotion) return;
-    transitionCharacter("walk");
-    characterTimer.current = window.setTimeout(() => {
-      characterTimer.current = null;
-      if (!requestController.current) setCharacterState("idle");
-    }, 900);
-    return () => {
-      if (characterTimer.current !== null) {
-        window.clearTimeout(characterTimer.current);
-        characterTimer.current = null;
-      }
-    };
-  }, [reducedMotion, transitionCharacter]);
 
   const refreshStatus = useCallback(() => {
     focusChatStatus.current = false;
@@ -367,6 +396,7 @@ export function VisitorApp() {
     setQuestion("");
     setPending(true);
     transitionCharacter("think");
+    let firstTokenAt: number | undefined;
     try {
       const gateway = isStaticExport()
         ? await staticChatGateway(controller.signal)
@@ -418,7 +448,10 @@ export function VisitorApp() {
           );
         } else if (event.name === "token") {
           const delta = String(event.data.delta ?? "");
-          if (delta) transitionCharacter("talk");
+          if (delta && firstTokenAt === undefined) {
+            firstTokenAt = performance.now();
+            transitionCharacter("talk");
+          }
           setTurns((current) =>
             current.map((turn) =>
               turn.id === assistantId
@@ -551,8 +584,19 @@ export function VisitorApp() {
             : turn,
         ),
       );
+      // A single network chunk can contain both the first token and completion.
+      // Leave the first talking frame visible without delaying the answer or input.
+      const remaining =
+        firstTokenAt === undefined
+          ? 0
+          : frameMs - (performance.now() - firstTokenAt);
       if (insufficientEvidence) transitionCharacter("idle");
-      else showCharacterSuccess();
+      else if (remaining > 0 && !reducedMotion) {
+        characterTimer.current = window.setTimeout(
+          showCharacterSuccess,
+          remaining,
+        );
+      } else showCharacterSuccess();
       focusQuestionWhenIdle.current = true;
     } catch (error) {
       if (controller.signal.aborted || requestController.current !== controller)
@@ -577,7 +621,7 @@ export function VisitorApp() {
             : turn,
         ),
       );
-      transitionCharacter("idle");
+      transitionCharacter("offline");
       refreshStatus();
       focusQuestionWhenIdle.current = true;
     } finally {
@@ -633,6 +677,7 @@ export function VisitorApp() {
         : undefined;
     if (!approved) {
       setQuestion(suggestion);
+      if (chatAvailable && !pending) transitionCharacter("listen");
       questionInput.current?.focus();
       return;
     }
@@ -721,12 +766,25 @@ export function VisitorApp() {
       chatStatusLoading={chatStatusValue === null}
       offlineFaqAvailable={offlineFaqAvailable && liveChatConfigured}
       chatStatusRef={chatStatus}
-      characterState={
-        // Nothing is broken on a site that never had live chat.
-        askMode !== "live" && characterState === "offline"
-          ? "idle"
-          : characterState
-      }
+      characterState={characterState}
+      onCharacterReady={() => setCharacterReady(true)}
+      onQuestionFocusChange={(focused) => {
+        if (
+          !chatAvailable ||
+          pending ||
+          requestController.current ||
+          focusQuestionWhenIdle.current
+        )
+          return;
+        if (
+          focused &&
+          (characterState === "idle" || characterState === "walk")
+        ) {
+          transitionCharacter("listen");
+        } else if (!focused && !question && characterState === "listen") {
+          transitionCharacter("idle");
+        }
+      }}
       locale={locale}
       onLocaleChange={(next) => {
         const current = currentLocaleState.current;

@@ -1248,7 +1248,7 @@ export function ModelSetupWorkspace({
                         : copy.ollamaListModels}
                     </button>
                     <button
-                      className="model-checklist__link"
+                      className="px-button px-button--secondary"
                       disabled={row1Busy}
                       onClick={() => {
                         setOllamaNewUrlMode(true);
@@ -1349,7 +1349,7 @@ export function ModelSetupWorkspace({
                       {row1Working ? copy.testing : copy.ollamaUseAndTest}
                     </button>
                     <button
-                      className="model-checklist__link"
+                      className="px-button px-button--secondary"
                       disabled={row1Busy}
                       onClick={() => {
                         if (
@@ -1446,7 +1446,7 @@ export function ModelSetupWorkspace({
                     </button>
                     {!showExistingOllamaPicker && (
                       <button
-                        className="model-checklist__link"
+                        className="px-button px-button--secondary"
                         disabled={row1Busy}
                         onClick={() => setOllamaUrlOpen(true)}
                         type="button"
@@ -1577,7 +1577,7 @@ export function ModelSetupWorkspace({
                   {copy.noneStartManual}
                 </button>
                 <a
-                  className="model-checklist__link"
+                  className="px-button px-button--secondary"
                   href={OLLAMA_DOWNLOAD_URL}
                   rel="noopener noreferrer"
                   target="_blank"

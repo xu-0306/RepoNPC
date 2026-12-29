@@ -112,7 +112,7 @@ describe("MaintenancePanel", () => {
         notice: "Backup created.",
       });
       expect(markup).toContain(
-        '<a href="/api/admin/maintenance/backup/20261003T100102-0123456789abcdef" download="reponpc-backup.reponpc-backup">',
+        '<a class="px-button px-button--secondary" href="/api/admin/maintenance/backup/20261003T100102-0123456789abcdef" download="reponpc-backup.reponpc-backup">',
       );
       expect(markup).toContain(
         locale === "en"

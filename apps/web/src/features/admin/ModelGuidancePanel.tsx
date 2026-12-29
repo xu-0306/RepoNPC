@@ -282,7 +282,12 @@ export function ModelGuidancePanel({
         <summary>{copy.estimateFormulaSummary}</summary>
         <p>{copy.estimateFormula}</p>
       </details>
-      <a href="https://canirun.ai/" target="_blank" rel="noopener noreferrer">
+      <a
+        className="px-button px-button--secondary"
+        href="https://canirun.ai/"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
         {copy.compare}
       </a>
       {models.length > 0 ? (

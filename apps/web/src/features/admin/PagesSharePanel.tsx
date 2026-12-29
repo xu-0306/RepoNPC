@@ -439,48 +439,36 @@ export function PagesSharePanel({
         )}
       </p>
       {npcPrepared && approvedQuestionsCount != null && (
-        <p data-testid="pages-questions-summary">
-          {approvedQuestionsCount > 0 ? (
-            <>
-              {zh
-                ? adminTemplate(
-                    locale,
-                  )`目前已核准 ${approvedQuestionsCount} 題訪客問答，下載的網站會包含這些問答。`
-                : `${approvedQuestionsCount} approved visitor ${approvedQuestionsCount === 1 ? "answer" : "answers"} will be included in the downloaded site.`}{" "}
-              <a href="#visitor-questions-heading">
-                {t(
-                  "查看訪客問答（選填）",
-                  "Review visitor questions (optional)",
+        <p
+          className="publication-actions"
+          data-testid="pages-questions-summary"
+        >
+          {approvedQuestionsCount > 0
+            ? zh
+              ? adminTemplate(
+                  locale,
+                )`目前已核准 ${approvedQuestionsCount} 題訪客問答，下載的網站會包含這些問答。`
+              : `${approvedQuestionsCount} approved visitor ${approvedQuestionsCount === 1 ? "answer" : "answers"} will be included in the downloaded site.`
+            : liveChatActive
+              ? t(
+                  "目前尚未核准訪客問答（共 0 題），即時聊天已開啟。訪客問答為選填：",
+                  "0 approved visitor answers so far (live chat is on). Visitor questions are optional:",
+                )
+              : t(
+                  "目前尚未核准訪客問答（共 0 題）。下載的網站將以作品展示模式顯示，訪客可直接瀏覽專案。訪客問答為選填：",
+                  "0 approved visitor answers so far. With live chat off, the downloaded site will run in portfolio showcase mode so visitors browse your projects directly. Visitor questions are optional:",
                 )}
-              </a>
-            </>
-          ) : liveChatActive ? (
-            <>
-              {t(
-                "目前尚未核准訪客問答（共 0 題），即時聊天已開啟。訪客問答為選填：",
-                "0 approved visitor answers so far (live chat is on). Visitor questions are optional:",
-              )}{" "}
-              <a href="#visitor-questions-heading">
-                {t(
+          <a
+            className="px-button px-button--secondary"
+            href="#visitor-questions-heading"
+          >
+            {approvedQuestionsCount > 0
+              ? t("查看訪客問答（選填）", "Review visitor questions (optional)")
+              : t(
                   "前往設定訪客問答（選填）",
                   "Go to visitor questions (optional)",
                 )}
-              </a>
-            </>
-          ) : (
-            <>
-              {t(
-                "目前尚未核准訪客問答（共 0 題）。下載的網站將以作品展示模式顯示，訪客可直接瀏覽專案。訪客問答為選填：",
-                "0 approved visitor answers so far. With live chat off, the downloaded site will run in portfolio showcase mode so visitors browse your projects directly. Visitor questions are optional:",
-              )}{" "}
-              <a href="#visitor-questions-heading">
-                {t(
-                  "前往設定訪客問答（選填）",
-                  "Go to visitor questions (optional)",
-                )}
-              </a>
-            </>
-          )}
+          </a>
         </p>
       )}
       <div className="publication-actions">
@@ -560,10 +548,13 @@ export function PagesSharePanel({
         </button>
       </div>
       {blocked && (
-        <p id="pages-share-blocked">
+        <p id="pages-share-blocked" className="publication-actions">
           {blocked}{" "}
           {!npcPrepared && (
-            <a href="#local-publication-heading">
+            <a
+              className="px-button px-button--secondary"
+              href="#local-publication-heading"
+            >
               {t(`前往${prepareSection}`, `Go to ${prepareSection}`)}
             </a>
           )}
@@ -613,7 +604,11 @@ export function PagesSharePanel({
       <details className="publication-info px-info">
         <summary>ⓘ {t("上傳說明", "Upload help")}</summary>
         <div className="publication-link">
-          <a href={sharingGuideUrl} download="PAGES_SHARING_GUIDE.md">
+          <a
+            className="px-button px-button--secondary"
+            href={sharingGuideUrl}
+            download="PAGES_SHARING_GUIDE.md"
+          >
             {t(
               "下載完整雙語分享指南",
               "Download the full bilingual sharing guide",

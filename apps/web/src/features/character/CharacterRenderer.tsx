@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 
 import "./CharacterRenderer.css";
 
@@ -23,16 +23,6 @@ export const DEFAULT_CHARACTER_FRAME_DURATION_MS = 160;
 export const MIN_CHARACTER_FRAME_DURATION_MS = 80;
 export const MAX_CHARACTER_FRAME_DURATION_MS = 1000;
 
-const CHARACTER_STATE_ROWS: Record<CharacterState, number> = {
-  idle: 0,
-  walk: 1,
-  listen: 2,
-  think: 3,
-  talk: 4,
-  success: 5,
-  offline: 6,
-};
-
 export interface CharacterRendererProps {
   assetUrl: string;
   state: CharacterState;
@@ -42,6 +32,7 @@ export interface CharacterRendererProps {
   frameDurationMs?: number;
   movement?: CharacterMovement;
   className?: string;
+  onSheetLoad?: (image: HTMLImageElement) => void;
 }
 
 /** Returns a valid sheet column for any runtime frame value. */
@@ -76,7 +67,7 @@ export function normalizeCharacterMovement(
 }
 
 export function getCharacterStateRow(state: CharacterState): number {
-  return CHARACTER_STATE_ROWS[state];
+  return CHARACTER_STATES.indexOf(state);
 }
 
 export function CharacterRenderer({
@@ -88,23 +79,40 @@ export function CharacterRenderer({
   frameDurationMs,
   movement = "subtle",
   className,
+  onSheetLoad,
 }: CharacterRendererProps) {
+  const sheet = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    // Restart the row before paint without replacing or reloading the images.
+    for (const animation of sheet.current?.getAnimations() ?? []) {
+      animation.currentTime = 0;
+    }
+  }, [assetUrl, state]);
   const initialFrame = reducedMotion ? 0 : normalizeCharacterFrame(frame);
   const row = getCharacterStateRow(state);
-  const frameDuration = normalizeFrameDurationMs(frameDurationMs);
+  const cycle = `${normalizeFrameDurationMs(frameDurationMs) * CHARACTER_FRAME_COUNT}ms`;
   const configuredMovement = normalizeCharacterMovement(movement);
   const rendererClassName = ["character-renderer", className]
     .filter(Boolean)
     .join(" ");
+  // Clip before scaling and outlining. At fractional screen positions, viewport
+  // overflow alone can leave a hairline of the neighbouring cell in the outline.
+  const top = row * CHARACTER_FRAME_SIZE;
+  function crop(column: number) {
+    const left = column * CHARACTER_FRAME_SIZE;
+    const right = 2 * CHARACTER_SHEET_WIDTH - left - CHARACTER_FRAME_SIZE;
+    const bottom = CHARACTER_SHEET_HEIGHT - top - CHARACTER_FRAME_SIZE;
+    return `inset(${top}px ${right}px ${bottom}px ${left}px)`;
+  }
   const spriteStyle = {
-    "--character-animation-duration": `${
-      frameDuration * CHARACTER_FRAME_COUNT
-    }ms`,
+    "--character-animation-duration": cycle,
+    "--character-crop-start": crop(initialFrame),
+    "--character-crop-end": crop(initialFrame + CHARACTER_FRAME_COUNT),
     "--character-frame-end-x": `${
       -(initialFrame + CHARACTER_FRAME_COUNT) * CHARACTER_FRAME_SIZE
     }px`,
     "--character-frame-start-x": `${-initialFrame * CHARACTER_FRAME_SIZE}px`,
-    "--character-row-offset-y": `${-row * CHARACTER_FRAME_SIZE}px`,
+    "--character-row-offset-y": `${-top}px`,
   } as CSSProperties;
 
   return (
@@ -115,14 +123,26 @@ export function CharacterRenderer({
       data-character-movement={state === "walk" ? configuredMovement : "none"}
       data-reduced-motion={reducedMotion ? "true" : "false"}
       role="img"
+      style={
+        state === "walk"
+          ? ({ "--character-walk-duration": cycle } as CSSProperties)
+          : undefined
+      }
     >
       <span aria-hidden="true" className="character-renderer__viewport">
-        <span className="character-renderer__sheet" style={spriteStyle}>
+        <span
+          className="character-renderer__sheet"
+          ref={sheet}
+          style={spriteStyle}
+        >
           <img
             alt=""
             className="character-renderer__sheet-image"
             draggable={false}
             height={CHARACTER_SHEET_HEIGHT}
+            onLoad={
+              onSheetLoad && ((event) => onSheetLoad(event.currentTarget))
+            }
             src={assetUrl}
             width={CHARACTER_SHEET_WIDTH}
           />

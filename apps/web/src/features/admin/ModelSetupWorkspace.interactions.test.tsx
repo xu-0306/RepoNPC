@@ -469,7 +469,9 @@ describe("ModelSetupWorkspace interactions", () => {
     expect(listCalls).toEqual(["environment-chat"]);
 
     // Switch to another URL after failure -> creates a new service, never overwrites host-managed
-    (findButton(nodes, "改用其他網址").props.onClick as () => void)();
+    const useOtherUrl = findButton(nodes, "改用其他網址");
+    expect(useOtherUrl.props.className).toBe("px-button px-button--secondary");
+    (useOtherUrl.props.onClick as () => void)();
     nodes = view();
     const urlInput = findInputByLabel(nodes, "Ollama 網址");
     (urlInput.props.onChange as (e: { target: { value: string } }) => void)({
@@ -734,6 +736,7 @@ describe("ModelSetupWorkspace interactions", () => {
     expect(textOf(nodes)).toContain("You can write a draft manually first.");
     const ollamaLink = nodes.find((n) => n.type === "a");
     expect(ollamaLink?.props.href).toBe("https://ollama.com/download");
+    expect(ollamaLink?.props.className).toBe("px-button px-button--secondary");
     expect(ollamaLink?.props.target).toBe("_blank");
     (
       findButton(nodes, "Write a draft manually first").props

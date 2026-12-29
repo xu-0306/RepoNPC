@@ -322,7 +322,7 @@ it.each(["zh-TW", "en"] as const)(
         : ["https://github.com/new"];
       for (const href of destinations) {
         expect(markup).toContain(
-          `href="${href}" rel="noopener noreferrer" target="_blank"`,
+          `class="px-button px-button--secondary" href="${href}" rel="noopener noreferrer" target="_blank"`,
         );
       }
       expect(markup).not.toMatch(/試用|trial|正式模式|production mode/i);
@@ -346,6 +346,7 @@ describe("Stage B card snippet and direct README choices", () => {
           {...props(locale, url)}
           account=""
           contentLocale={contentLocale}
+          createUrl="https://github.com/new?name=fixture&visibility=public"
         />,
       );
       const beforeAlternative = markup.split(
@@ -378,12 +379,15 @@ describe("Stage B card snippet and direct README choices", () => {
       expect(beforeAlternative).toContain(
         locale === "zh-TW" ? "下載 README.md" : "Download README.md",
       );
-      expect(beforeAlternative).toContain(
-        'href="https://github.com/fixture/fixture"',
-      );
-      expect(beforeAlternative).toContain(
-        'href="https://github.com/fixture/fixture/upload"',
-      );
+      for (const path of [
+        "fixture/fixture",
+        "new?name=fixture&amp;visibility=public",
+        "fixture/fixture/upload",
+      ]) {
+        expect(beforeAlternative).toContain(
+          `class="px-button px-button--secondary" href="https://github.com/${path}" rel="noopener noreferrer" target="_blank"`,
+        );
+      }
       // Someone without a profile README usually has no repository yet either.
       expect(beforeAlternative).toContain(
         locale === "zh-TW"

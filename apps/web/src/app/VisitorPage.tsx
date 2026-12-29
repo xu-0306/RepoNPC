@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties, RefObject } from "react";
 
 import { CharacterRenderer } from "../features/character/CharacterRenderer";
+import { inspectStageSprite } from "../features/character/stageSprite";
 import { chromeLocale, type LanguageTag } from "../i18n/languages";
 import { messageLocale, messages } from "../i18n/messages";
 import { VisitorConversation } from "./VisitorConversation";
@@ -25,6 +26,8 @@ import { isStaticExport, staticBackgroundAsset } from "./visitorData";
 import type { PublicScene, VisitorPageProps } from "./publicTypes";
 
 interface ExtendedProps extends VisitorPageProps {
+  onCharacterReady?: () => void;
+  onQuestionFocusChange?: (focused: boolean) => void;
   lastStaticAvatar?: string;
   visitorMode?: VisitorMode;
   visitorScheme?: string;
@@ -80,6 +83,11 @@ export function VisitorPage(props: ExtendedProps) {
   } = props;
   const copy = messages[locale];
   const spriteUrl = characterAssetUrl(profile, props.lastStaticAvatar);
+  const [sheet, setSheet] = useState<{
+    url: string;
+    metrics: ReturnType<typeof inspectStageSprite>;
+  }>();
+  const metrics = sheet?.url === spriteUrl ? sheet.metrics : undefined;
   const availableLocales =
     availableLocalesProp ??
     (profileError ? [] : (profile?.available_locales ?? []));
@@ -775,19 +783,38 @@ export function VisitorPage(props: ExtendedProps) {
             <div aria-hidden="true" className="px-scene__grass" />
             <div aria-hidden="true" className="px-scene__ground" />
             <div aria-hidden="true" className="px-scene__sign" />
-            <div className="visitor-stage__npc">
+            <div
+              className="visitor-stage__npc"
+              data-still={metrics?.still.includes(characterState) || undefined}
+              style={
+                {
+                  "--resting-offset": `${metrics?.offset ?? 0}px`,
+                } as CSSProperties
+              }
+            >
               {!profileError && spriteUrl && (profile || !isStaticExport()) && (
                 <CharacterRenderer
                   assetUrl={spriteUrl}
                   className="visitor-stage__character"
                   frameDurationMs={profile?.character.frame_duration_ms}
+                  onSheetLoad={(image) => {
+                    if (sheet?.url !== spriteUrl) {
+                      setSheet({
+                        url: spriteUrl,
+                        metrics: inspectStageSprite(image),
+                      });
+                    }
+                    if (profile) props.onCharacterReady?.();
+                  }}
                   movement={profile?.character.movement}
                   reducedMotion={reducedMotion}
                   state={characterState}
                   stateLabel={
-                    copy[
-                      `character${capitalize(characterState)}` as keyof typeof copy
-                    ] as string
+                    characterState === "offline"
+                      ? copy.npcResting
+                      : (copy[
+                          `character${capitalize(characterState)}` as keyof typeof copy
+                        ] as string)
                   }
                 />
               )}
@@ -1093,6 +1120,8 @@ export function VisitorPage(props: ExtendedProps) {
                   lang={locale}
                   maxLength={4000}
                   onChange={(event) => onQuestionChange(event.target.value)}
+                  onFocus={() => props.onQuestionFocusChange?.(true)}
+                  onBlur={() => props.onQuestionFocusChange?.(false)}
                   onKeyDown={(event) => {
                     if (
                       event.key !== "Enter" ||

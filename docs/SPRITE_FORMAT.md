@@ -40,11 +40,15 @@ Each coordinate is the top-left pixel of a `64 x 64` frame. Pixel coordinates ar
 | 3 | `think` | Retrieval/provider/answer validation | visible thinking loop |
 | 4 | `talk` | Validated SSE answer chunks rendering | mouth/gesture loop |
 | 5 | `success` | Answer completed normally | short positive reaction |
-| 6 | `offline` | Setup/model/service error | calm unavailable pose, not alarming |
+| 6 | `offline` | Live chat disabled, unavailable or in error | relaxed sleeping pose with slow breathing |
 
 All four frames must be present and every one of the 28 cells must contain at least one non-transparent pixel. Frames may intentionally repeat for a quiet state.
 
 ## 3. Pixel-art authoring rules
+
+In **Character & animation**, open **Create a character with a prompt**. Choose a tabby, sheepdog, rabbit, courier or hover bot. Edit the description or the full instructions and copy the prompt to your image generator. Each example keeps its own edits while the workspace stays open. RepoNPC does not send the prompt to a model or include it in the public site.
+
+Generate one sheet per character. Check all seven rows in the preview, including the transition from the fourth frame back to the first. Keep the camera, scale and ground line steady. Use small movements for the two intermediate poses and keep long ears, tails and accessories inside each cell. A structurally valid sheet can still contain the wrong action or an abrupt pose change.
 
 - Prefer drawing at native `64 x 64`. Larger or smaller source material should use the converter and must be reviewed at canonical size.
 - Use hard pixel edges and no fractional coordinates.
@@ -100,6 +104,8 @@ After conversion and any original/cleaned choice, the workspace automatically ex
 - `character.animation.frame_duration_ms` accepts 80–1000 ms; the example uses 160 ms.
 - Each state loops columns 0 → 1 → 2 → 3 unless the state controller uses a short one-shot `success` sequence followed by idle.
 - State changes begin at column 0 to avoid nondeterministic visual jumps.
+- The visitor stage compares the bottom occupied scanline of the full resting row with the idle row. It lowers a shorter resting pose as a unit, preserving the spacing between frames. The stage shows a sleep cue and uses small animated cues for identical listening, thinking, speaking or success frames. The original pixels and exported sprite stay unchanged.
+- An approved answer briefly plays `success`, then returns to `offline` when live chat is unavailable or disabled. A completed live answer without a match returns to `idle`.
 - `walk` may translate the rendered character a small bounded distance; other states should remain anchored.
 - `prefers-reduced-motion: reduce` disables frame cycling, entrance movement, bobbing, and automatic transitions; it shows column 0 of the current semantic state.
 - Animation stopping must not hide state text/status available to assistive technology.

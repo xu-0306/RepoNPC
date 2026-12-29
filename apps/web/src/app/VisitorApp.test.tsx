@@ -130,6 +130,12 @@ it("retains cited projects after six follow-ups without changing the displayed a
   );
 });
 
+function advanceCharacterTimer() {
+  const [advance] = vi.mocked(window.setTimeout).mock.lastCall!;
+  if (typeof advance !== "function") throw new Error("Missing character timer");
+  advance();
+}
+
 async function app(
   locale: LanguageTag,
   suggestions: string[],
@@ -350,8 +356,10 @@ describe("visitor no-match UX", () => {
         locale,
         history: [],
       });
-      expect(view.render().characterState).toBe("success");
       expect(view.render().turns.at(-1)?.process?.status).toBe("complete");
+      expect(view.render().characterState).toBe("talk");
+      advanceCharacterTimer();
+      expect(view.render().characterState).toBe("success");
       expect(view.markup()).toContain(
         `<p class="chat-process__status" role="status" aria-live="polite">${messages[locale].processingStatus.complete}</p>`,
       );
@@ -418,6 +426,8 @@ describe("visitor no-match UX", () => {
       );
       await view.submit("Supported topic");
       expect(JSON.parse(send.mock.calls[1][1].body).history).toEqual([]);
+      expect(view.render().characterState).toBe("talk");
+      advanceCharacterTimer();
       expect(view.render().characterState).toBe("success");
       expect(view.render().suggestions).toEqual([other, next]);
       expect(view.render().turns[1].suggestedQuestions).toEqual([next, next]);
@@ -480,6 +490,8 @@ describe("visitor no-match UX", () => {
       expect(offline.render().characterState).toBe("idle");
       await offline.submit("Approved?");
       expect(offline.render().characterState).toBe("success");
+      advanceCharacterTimer();
+      expect(offline.render().characterState).toBe("offline");
       hooks.values = [];
       const online = await app(locale, [], ["Approved?"]);
       online.render().onSelectSuggestion("Approved?");
@@ -517,7 +529,11 @@ describe("a published site without live chat", () => {
       expect(view.markup()).toContain(copy.statusNoLiveChat);
       expect(view.markup()).toContain(copy.clickOnlyNote);
       expect(view.markup()).not.toContain(copy.dialogueResting);
-      expect(view.markup()).not.toContain(copy.restingBadge);
+      expect(view.markup()).not.toContain(
+        `<span class="px-badge">${copy.restingBadge}</span>`,
+      );
+      expect(view.render().characterState).toBe("offline");
+      expect(view.markup()).toContain(`aria-label="${copy.npcResting}"`);
       expect(view.markup()).not.toContain(copy.recheckStatus);
       expect(view.markup()).not.toContain("<textarea");
       expect(view.markup()).not.toContain(unapproved);
@@ -527,6 +543,9 @@ describe("a published site without live chat", () => {
       view.render().onSelectSuggestion(approved);
       expect(view.markup()).toContain("Approved answer");
       expect(view.render().turns).toHaveLength(2);
+      expect(view.render().characterState).toBe("success");
+      advanceCharacterTimer();
+      expect(view.render().characterState).toBe("offline");
       expect(send).not.toHaveBeenCalled();
     },
   );
@@ -558,8 +577,13 @@ describe("a published site without live chat", () => {
       expect(view.markup()).not.toContain(copy.chatTitle);
       expect(view.markup()).not.toContain("Anything?");
       expect(view.markup()).not.toContain("<textarea");
-      expect(view.markup()).not.toContain(copy.restingBadge);
-      expect(view.render().characterState).toBe("idle");
+      expect(view.markup()).not.toContain(
+        `<span class="px-badge">${copy.restingBadge}</span>`,
+      );
+      expect(view.render().characterState).toBe("offline");
+      expect(view.markup()).toContain(`aria-label="${copy.npcResting}"`);
+      expect(view.markup()).toContain("--character-row-offset-y:-384px");
+      expect(view.markup()).toContain("--character-animation-duration:640ms");
     },
   );
 
@@ -919,6 +943,7 @@ describe("visitor UI gap regressions", () => {
       view.render().onSelectSuggestion("Draft prompt?");
       expect(send).not.toHaveBeenCalled();
       expect(view.render().question).toBe("Draft prompt?");
+      expect(view.render().characterState).toBe("listen");
 
       // Submitting and clicking an in-turn follow-up sends a second chat request.
       await view.submit("Ask live?");

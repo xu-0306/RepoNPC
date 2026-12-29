@@ -421,7 +421,11 @@ function MaintenanceContent({
       )}
       {backupDownloadUrl && (
         <p>
-          <a href={backupDownloadUrl} download="reponpc-backup.reponpc-backup">
+          <a
+            className="px-button px-button--secondary"
+            href={backupDownloadUrl}
+            download="reponpc-backup.reponpc-backup"
+          >
             {copy.download}
           </a>
         </p>

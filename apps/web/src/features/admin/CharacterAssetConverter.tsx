@@ -12,6 +12,7 @@ import {
 } from "../character/CharacterRenderer";
 import type { AdminLocale } from "./AdminWorkspace";
 import { Base64PngCanvas } from "./Base64PngCanvas";
+import { CharacterPrompt } from "./CharacterPrompt";
 import { suggestedCharacterFilename } from "./characterAssetFilename";
 import {
   automaticFrameAlignment,
@@ -107,7 +108,7 @@ const COPY = {
   "zh-TW": {
     heading: "製作角色動畫",
     eyebrow: "角色工作區",
-    subtitle: "上傳素材，預覽七種動作後套用到作品集。",
+    subtitle: "用提示詞製作角色圖，或直接上傳現有素材，再預覽七種動作。",
     howTo: "製作步驟",
     empty: "上傳素材後即可預覽角色。",
     apply: "套用到作品集",
@@ -197,14 +198,14 @@ const COPY = {
       think: "思考",
       talk: "說話",
       success: "完成",
-      offline: "離線",
+      offline: "休息",
     },
   },
   en: {
     heading: "Create character animation",
     eyebrow: "Character workshop",
     subtitle:
-      "Upload art, preview seven actions and apply it to your portfolio.",
+      "Start with a prompt or upload your own character art, then preview all seven actions.",
     howTo: "Creation steps",
     empty: "Upload art to preview your character.",
     apply: "Apply to portfolio",
@@ -311,7 +312,7 @@ const COPY = {
       think: "Think",
       talk: "Talk",
       success: "Success",
-      offline: "Offline",
+      offline: "Resting",
     },
   },
 } as const;
@@ -800,16 +801,7 @@ export function CharacterAssetConverter({
           </div>
           <div className="character-converter__source-result">
             {status && <p role="status">{copy[status]}</p>}
-            <details className="character-converter__instructions px-info">
-              <summary>ⓘ {copy.howTo}</summary>
-              <p>{copy.introduction}</p>
-              <ol>
-                {copy.steps.map((step) => (
-                  <li key={step}>{step}</li>
-                ))}
-              </ol>
-              <p>{copy.reducedMotionNote}</p>
-            </details>
+            <CharacterPrompt locale={locale} />
             <form onSubmit={convert}>
               <div
                 className="character-converter__dropzone"
@@ -856,6 +848,16 @@ export function CharacterAssetConverter({
                     : ""}
                 </p>
               )}
+              <details className="character-converter__instructions px-info">
+                <summary>ⓘ {copy.howTo}</summary>
+                <p>{copy.introduction}</p>
+                <ol>
+                  {copy.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+                <p>{copy.reducedMotionNote}</p>
+              </details>
               <details className="character-converter__advanced">
                 <summary>{copy.advancedSettings}</summary>
                 <label htmlFor="admin-character-strategy">

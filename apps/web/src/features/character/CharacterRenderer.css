@@ -14,6 +14,7 @@
 }
 
 .character-renderer__sheet {
+  clip-path: var(--character-crop-start);
   display: flex;
   height: 448px;
   transform: translate(
@@ -29,7 +30,8 @@
 }
 
 .character-renderer[data-reduced-motion="false"][data-character-movement="subtle"] {
-  animation: character-renderer-walk 900ms ease-in-out 1;
+  animation: character-renderer-walk var(--character-walk-duration) ease-in-out
+    1;
 }
 
 .character-renderer__sheet-image {
@@ -44,6 +46,7 @@
 
 @keyframes character-renderer-frames {
   from {
+    clip-path: var(--character-crop-start);
     transform: translate(
       var(--character-frame-start-x),
       var(--character-row-offset-y)
@@ -51,6 +54,7 @@
   }
 
   to {
+    clip-path: var(--character-crop-end);
     transform: translate(
       var(--character-frame-end-x),
       var(--character-row-offset-y)
@@ -61,11 +65,11 @@
 @keyframes character-renderer-walk {
   0%,
   100% {
-    transform: translateX(0);
+    translate: 0;
   }
 
   50% {
-    transform: translateX(6px);
+    translate: 6px;
   }
 }
 

@@ -114,7 +114,9 @@ describe("PagesSharePanel", () => {
           new RegExp(`<button[^>]*disabled=""[^>]*>${label}<`),
         );
       expect(html).toContain("First select Save and prepare NPC in section 1.");
-      expect(html).toContain('href="#local-publication-heading"');
+      expect(html).toContain(
+        'class="px-button px-button--secondary" href="#local-publication-heading"',
+      );
     },
   );
 
@@ -261,7 +263,9 @@ describe("PagesSharePanel", () => {
       expect(markup).toContain('aria-describedby="pages-share-url-help"');
       expect(markup).toContain('id="pages-share-url-help"');
       expect(markup).not.toContain("A1");
-      expect(markup).toContain('download="PAGES_SHARING_GUIDE.md"');
+      expect(markup).toMatch(
+        /class="px-button px-button--secondary" href="[^"]+" download="PAGES_SHARING_GUIDE.md"/,
+      );
       expect(markup).toContain('data-testid="pages-site-download"');
       expect(markup).toContain(`value="${configuredState.pages_url}"`);
       expect(request).not.toHaveBeenCalled();
@@ -325,7 +329,9 @@ describe("PagesSharePanel", () => {
         ),
       );
       expect(zeroHtml).toContain('data-testid="pages-questions-summary"');
-      expect(zeroHtml).toContain('href="#visitor-questions-heading"');
+      expect(zeroHtml).toContain(
+        'class="px-button px-button--secondary" href="#visitor-questions-heading"',
+      );
       expect(zeroHtml).toContain(
         zh ? "作品展示模式" : "portfolio showcase mode",
       );
@@ -364,7 +370,9 @@ describe("PagesSharePanel", () => {
       expect(twoHtml).toContain(
         zh ? "目前已核准 2 題訪客問答" : "2 approved visitor answers",
       );
-      expect(twoHtml).toContain('href="#visitor-questions-heading"');
+      expect(twoHtml).toContain(
+        'class="px-button px-button--secondary" href="#visitor-questions-heading"',
+      );
     },
   );
 });

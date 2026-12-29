@@ -538,6 +538,29 @@
   height: auto;
   max-width: 100%;
 }
+.publication-character {
+  align-items: center;
+  background: var(--px-surface-alt);
+  border-left: 4px solid var(--px-accent);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block: 12px;
+  padding: 12px;
+}
+.publication-character > div {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+.publication-character p {
+  color: var(--px-muted);
+  font-size: var(--px-text-body);
+  margin: 0;
+}
+.publication-character .px-button {
+  background: var(--px-surface);
+  font-family: var(--px-font-body);
+}
 .scene-appearance.scene-appearance {
   color: var(--px-ink);
   font-family: var(--px-font-body);
@@ -784,6 +807,12 @@
 @media (max-width: 760px) {
   .local-publication {
     gap: 20px;
+  }
+  .publication-character > div {
+    flex-basis: 0;
+  }
+  .publication-character .px-button {
+    width: 100%;
   }
   :is(
     .publication-local,

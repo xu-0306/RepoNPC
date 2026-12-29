@@ -433,7 +433,9 @@ it.each(["guided", "advanced", "character", "publish", "maintenance"] as const)(
       />,
     );
     expect(markup).toContain('<details class="admin-workspace__help">');
-    expect(markup).toContain('href="/admin/share-guide"');
+    expect(markup).toContain(
+      'class="px-button px-button--secondary" href="/admin/share-guide"',
+    );
     for (const step of [
       "Prepare AI",
       "Discover and select",

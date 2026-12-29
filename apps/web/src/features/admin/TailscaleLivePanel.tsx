@@ -171,21 +171,7 @@ export function TailscaleLivePanel({
             status.funnel_url &&
             ` ${status.funnel_url}`}
         </p>
-        <p id="tailscale-live-instruction">
-          {instruction}
-          {guide.link && (
-            <>
-              {" "}
-              <a
-                href={guide.link.href}
-                target="_blank"
-                rel="noreferrer noopener"
-              >
-                {guide.link.label}
-              </a>
-            </>
-          )}
-        </p>
+        <p id="tailscale-live-instruction">{instruction}</p>
         {!pagesOrigin && canStart && !running && (
           <p id="tailscale-live-pages">{needsPages}</p>
         )}
@@ -198,6 +184,16 @@ export function TailscaleLivePanel({
           <p role="alert">{tailscaleErrorMessage(errorCode, locale)}</p>
         )}
         <div className="publication-actions">
+          {guide.link && (
+            <a
+              className="px-button px-button--secondary"
+              href={guide.link.href}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              {guide.link.label}
+            </a>
+          )}
           {canStart && !running && (
             <button
               className="px-button px-button--primary"

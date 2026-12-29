@@ -393,12 +393,14 @@ html[data-visitor-mode="dark"] .visitor-page[data-link-accent-dark="true"],
 }
 
 .visitor-stage {
+  container-type: size;
   flex: 1 1 auto;
   min-height: 260px;
   position: relative;
 }
 
 .visitor-stage__npc {
+  --npc-plate: transparent;
   bottom: 18%;
   display: grid;
   isolation: isolate;
@@ -416,51 +418,136 @@ html[data-visitor-mode="dark"] .visitor-page[data-link-accent-dark="true"],
   transform-origin: center bottom;
 }
 
-.visitor-stage__npc::before {
-  background: var(--px-stage);
-  box-shadow:
-    4px 0 0 var(--px-stage),
-    -4px 0 0 var(--px-stage),
-    0 4px 0 var(--px-stage),
-    0 -4px 0 var(--px-stage);
-  content: "";
-  display: none;
-  inset: -7px;
-  position: absolute;
-  z-index: -1;
+@container (min-height: 200px) and (max-height: 325px) {
+  .visitor-stage__npc .visitor-stage__character {
+    transform: scale(3);
+  }
 }
 
-[data-npc-plate-light="true"] .visitor-stage__npc::before {
-  display: block;
+.visitor-stage__character[data-character-state="offline"]
+  .character-renderer__viewport {
+  transform: translateY(var(--resting-offset, 0px));
+}
+
+/* A repeated pose can still show the action without modifying the artwork. */
+.visitor-stage__character::after {
+  color: var(--px-ink);
+  font: 8px/1 var(--px-font-display);
+  right: calc(100% + 3px);
+  position: absolute;
+  text-shadow: 1px 1px var(--px-stage);
+  top: 22%;
+  white-space: nowrap;
+}
+
+.visitor-stage__character[data-character-state="offline"]::after {
+  content: "Z";
+}
+
+.visitor-stage__npc[data-still] [data-character-state="listen"]::after {
+  content: "))";
+  letter-spacing: -4px;
+}
+
+.visitor-stage__npc[data-still] [data-character-state="think"]::after {
+  content: "...";
+  font-size: 5px;
+  letter-spacing: -1px;
+}
+
+.visitor-stage__npc[data-still] [data-character-state="talk"]::after {
+  content: "";
+  background: currentColor;
+  width: 2px;
+  height: 8px;
+  right: calc(100% + 6px);
+  box-shadow:
+    -4px 0 0 -0.5px currentColor,
+    4px 0 0 -0.5px currentColor;
+}
+
+.visitor-stage__npc[data-still] [data-character-state="success"]::after {
+  content: "✦";
+}
+
+.visitor-stage__npc[data-still]
+  [data-reduced-motion="false"]:not([data-character-state="offline"])::after {
+  animation: visitor-emote 1.2s ease-in-out infinite;
+}
+
+.visitor-stage__npc[data-still]
+  [data-reduced-motion="false"][data-character-state="talk"]::after {
+  animation: visitor-voice 480ms ease-in-out infinite;
+}
+
+@keyframes visitor-emote {
+  50% {
+    transform: translateY(-2px);
+    opacity: 0.65;
+  }
+}
+
+@keyframes visitor-voice {
+  50% {
+    transform: scaleY(0.45);
+  }
+}
+
+.visitor-stage__character[data-character-state="offline"][data-reduced-motion="false"]::after {
+  animation: visitor-sleep 3s ease-in-out infinite;
+}
+
+@keyframes visitor-sleep {
+  from {
+    opacity: 0;
+    transform: translate(3px, 5px);
+  }
+  25%,
+  65% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate(-4px, -8px);
+  }
+}
+
+/* Keep the contrast plate attached to the silhouette across pose changes. */
+.visitor-stage__character .character-renderer__viewport {
+  filter: drop-shadow(1px 0 var(--npc-plate))
+    drop-shadow(-1px 0 var(--npc-plate)) drop-shadow(0 1px var(--npc-plate))
+    drop-shadow(0 -1px var(--npc-plate));
+}
+
+[data-npc-plate-light="true"] .visitor-stage__npc {
+  --npc-plate: var(--px-stage);
 }
 
 html[data-visitor-mode="dark"]
   [data-npc-plate-light="true"]
-  .visitor-stage__npc::before,
+  .visitor-stage__npc,
 .visitor-page[data-preview-mode="dark"][data-npc-plate-light="true"]
-  .visitor-stage__npc::before {
-  display: none;
+  .visitor-stage__npc {
+  --npc-plate: transparent;
 }
 
-html[data-visitor-mode="dark"]
-  [data-npc-plate-dark="true"]
-  .visitor-stage__npc::before,
+html[data-visitor-mode="dark"] [data-npc-plate-dark="true"] .visitor-stage__npc,
 .visitor-page[data-preview-mode="dark"][data-npc-plate-dark="true"]
-  .visitor-stage__npc::before {
-  display: block;
+  .visitor-stage__npc {
+  --npc-plate: var(--px-stage);
 }
 
 @media (prefers-color-scheme: dark) {
   html:not([data-visitor-mode])
     [data-npc-plate-light="true"]
-    .visitor-stage__npc::before {
-    display: none;
+    .visitor-stage__npc {
+    --npc-plate: transparent;
   }
 
   html:not([data-visitor-mode])
     [data-npc-plate-dark="true"]
-    .visitor-stage__npc::before {
-    display: block;
+    .visitor-stage__npc {
+    --npc-plate: var(--px-stage);
   }
 }
 

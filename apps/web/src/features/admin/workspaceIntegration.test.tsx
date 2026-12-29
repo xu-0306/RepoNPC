@@ -355,11 +355,15 @@ describe("AdminPage workspace integration regressions", () => {
       React.ComponentProps<typeof LocalPublishingWorkspace>
     >;
     expect(publish.props.onSavePendingChange).toBeTypeOf("function");
+    const openCharacter = publish.props.onOpenCharacter;
+    expect(openCharacter).toBeTypeOf("function");
 
     // Start save-to-prepare handoff: tabs and logout must be locked.
     publish.props.onSavePendingChange?.(true);
     expect(app.workspace().navigationLocked).toBe(true);
 
+    openCharacter?.();
+    expect(app.workspace().workspaceMode).toBe("publish");
     app.workspace().onWorkspaceModeChange?.("character");
     expect(app.workspace().workspaceMode).toBe("publish");
 
@@ -377,6 +381,9 @@ describe("AdminPage workspace integration regressions", () => {
     publish.props.onSavePendingChange?.(false);
     expect(app.workspace().navigationLocked).toBe(false);
 
+    openCharacter?.();
+    expect(app.workspace().workspaceMode).toBe("character");
+    app.workspace().onWorkspaceModeChange?.("publish");
     app.workspace().onWorkspaceModeChange?.("character");
     expect(app.workspace().workspaceMode).toBe("character");
   });

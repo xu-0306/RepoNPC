@@ -516,6 +516,7 @@ export function GitHubShareGuide({
                 </p>
                 <p>
                   <a
+                    className="px-button px-button--secondary"
                     href="#pages-share-panel-heading"
                     onClick={focusPagesHeading}
                   >
@@ -664,7 +665,11 @@ export function GitHubShareGuide({
               </button>
             </div>
             <div className="publication-link">
-              <a href="#pages-share-panel-heading" onClick={focusPagesHeading}>
+              <a
+                className="px-button px-button--secondary"
+                href="#pages-share-panel-heading"
+                onClick={focusPagesHeading}
+              >
                 {copy.verifyPages}
               </a>
             </div>
@@ -1101,7 +1106,12 @@ export function GitHubShareGuide({
 
 function ExternalLink({ href, label }: { href: string; label: string }) {
   return (
-    <a href={href} rel="noopener noreferrer" target="_blank">
+    <a
+      className="px-button px-button--secondary"
+      href={href}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
       {label}
     </a>
   );

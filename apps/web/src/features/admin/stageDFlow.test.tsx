@@ -285,6 +285,37 @@ function makeFaqEntry(
 }
 
 describe("Stage D Part 1: profile straight to preview and share", () => {
+  it.each([
+    ["zh-TW", "自訂名片角色（選填）", "5 組提示詞", "製作或更換角色"],
+    ["zh-CN", "自订名片角色（选填）", "5 组提示词", "制作或更换角色"],
+    [
+      "en",
+      "Customize your card character (optional)",
+      "5 example prompts",
+      "Create or change character",
+    ],
+  ] as const)(
+    "offers prompt examples before profile confirmation in %s",
+    (locale, title, examples, upload) => {
+      resetHooks("ssr");
+      const html = renderToStaticMarkup(
+        <GuidedOnboardingView {...baseGuidedProps({ locale })} />,
+      );
+      const panel = html.match(
+        /<details class="character-prompt">([\s\S]*?)<\/details>/,
+      )?.[1];
+      const trigger = panel?.match(/<summary[^>]*>([\s\S]*?)<\/summary>/)?.[1];
+      expect(trigger).toContain(title);
+      expect(trigger).toContain(examples);
+      expect(html.indexOf(title)).toBeLessThan(
+        html.indexOf('id="guided-profile-display-name"'),
+      );
+      expect(panel).toContain(upload);
+      expect(panel).not.toContain("下方上傳");
+      expect(panel?.match(/<option /g)).toHaveLength(5);
+    },
+  );
+
   it("restores a stored legacy review step as profile with unconfirmed profile", () => {
     const profileState: GuidedOnboardingState = {
       ...initialGuidedOnboardingState(false, "zh-TW"),
@@ -670,6 +701,7 @@ describe("Stage D Part 2: auto preview, single primary button, and single-source
       request,
       onStored: vi.fn(),
       onCreateDraft: vi.fn(),
+      onOpenCharacter: vi.fn(),
       repositories: ["adalin/alpha"],
       onAddClaim: vi.fn(),
     };
@@ -724,6 +756,11 @@ describe("Stage D Part 2: auto preview, single primary button, and single-source
         },
       ],
       cards: { "light-zh-TW": { png_base64: "fresh-card" } },
+      character: {
+        mode: "builtin",
+        revision: 1,
+        png_base64: "draft-character",
+      },
     });
     await Promise.resolve();
     const afterSuccess = render();
@@ -739,6 +776,18 @@ describe("Stage D Part 2: auto preview, single primary button, and single-source
     );
     expect(cardIdx).toBeGreaterThan(-1);
     expect(textIdx).toBeGreaterThan(cardIdx);
+    const changeIdx = sectionNodes.findIndex(
+      (n) => n.type === "button" && n.props.children === "製作或更換角色",
+    );
+    expect(changeIdx).toBeGreaterThan(cardIdx);
+    expect(changeIdx).toBeLessThan(textIdx);
+    expect(sectionNodes.some((n) => n.props.children === "內建角色")).toBe(
+      true,
+    );
+    const change = sectionNodes[changeIdx];
+    expect(change.props.disabled).toBe(false);
+    (change.props.onClick as () => void)();
+    expect(input.onOpenCharacter).toHaveBeenCalledOnce();
     expect(
       sectionNodes.some(
         (n) => n.type === "h3" && n.props.children === "Stale Name",

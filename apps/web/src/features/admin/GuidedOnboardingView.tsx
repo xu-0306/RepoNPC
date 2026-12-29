@@ -57,6 +57,7 @@ import type { ClaimKind } from "./ClaimEditor";
 import { DraftValidation } from "./AdminWorkspace";
 import { SiteLanguages } from "./SiteLanguages";
 import { Base64PngCanvas } from "./Base64PngCanvas";
+import { CharacterPrompt } from "./CharacterPrompt";
 import { localPreviewLabel } from "./localPreview";
 import { guidedFieldTarget } from "./guidedValidation";
 import {
@@ -3443,6 +3444,7 @@ function ProfileStep({
       className="guided-onboarding__step p4-w2 p4-w2--profile px-panel px-panel--raised"
     >
       <h2 id="guided-profile-heading">{copy.profileHeading}</h2>
+      <CharacterPrompt locale={locale} placement="profile" />
       <SiteLanguagesLine
         className="p4-w2__info"
         locale={locale}

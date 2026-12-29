@@ -205,6 +205,9 @@ describe("Tailscale live panel states", () => {
           const links = tree.filter((node) => node.type === "a");
           expect(links).toHaveLength(guide.link ? 1 : 0);
           if (guide.link) {
+            expect(links[0].props.className).toBe(
+              "px-button px-button--secondary",
+            );
             expect(links[0].props.href).toBe(guide.link.href);
             expect(links[0].props.children).toBe(guide.link.label);
             expect(links[0].props.target).toBe("_blank");

@@ -43,10 +43,9 @@ export function focusQuestionAfterPendingClears(
     : document,
 ) {
   if (pending || !requested.current || input === null) return;
+  // Keep the flag set during focus so restoring it doesn't start a new question.
+  if (!input.disabled && (!doc || isFocusLost(doc))) input.focus();
   requested.current = false;
-  if (input.disabled) return;
-  if (doc && !isFocusLost(doc)) return;
-  input.focus();
 }
 
 /** Focus a newly surfaced error or status announcement only when keyboard focus was lost. */

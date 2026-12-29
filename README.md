@@ -40,7 +40,7 @@ Linux／自行管理 HTTPS 的部署與備份操作，請讀 [操作手冊](docs
 ## 從草稿到分享
 
 1. **建立內容：**選 AI 或手動路線，挑選公開專案，填寫並確認自己的貢獻與個人介紹；網站語言可選一種以上（繁體中文、简体中文、English），繁簡之間可一鍵自動轉換，其他語言由你選用的聊天模型協助翻譯，內容都由你確認。不會從程式碼推定你的職位或成果。
-2. **自動預覽：**確認基本資料後會直接進入「預覽與分享」，自動預覽名片與作品內容，也可按「只儲存草稿」。角色可使用內建素材；自訂角色與外觀都是選填。
+2. **自動預覽：**可沿用內建角色，或在「基本資料」展開「自訂名片角色（選填）」，編輯範例提示詞並複製到生圖工具。按「確認資料，看名片」會直接進入「預覽與分享」，自動預覽名片與作品內容。要上傳角色圖，按名片下方的「製作或更換角色」。也可按「只儲存草稿」。
 3. **準備並試聊：**兩種模型都已測試且選用後，按「儲存並準備 NPC」（已有版本時為「儲存並更新 NPC」）。缺少模型時按「前往設定模型」，草稿會保留；完成後返回準備。成功後開啟目前版本試聊，並按「產生所有語言的問答」一次準備各語言訪客問答。
 4. **上傳網站：**填 Pages 完整網址（例如 `https://account.github.io/portfolio/`），按「儲存網址並下載網站 ZIP」（網址已儲存時為「下載網站 ZIP 檔」）、解壓縮到空資料夾，按「開啟 GitHub Pages 上傳頁」，依[雙語分享指南](docs/PAGES_SHARING_GUIDE.md)手動上傳所有檔案。更新時同名檔會被替換。發布後返回按「核對 Pages 網站」。不需要 Funnel：沒有即時聊天時，訪客看到的是核准過的問答與作品。
 5. **放到 GitHub 個人頁：**核對 Pages 後，直接選擇「已經有個人頁 README」（按「複製名片」貼入既有 README，保留原文，名片直接使用已核對 Pages 的公開圖片，不必另上傳）或「還沒有個人頁 README」（先預覽再「下載 README.md」，檔案只顯示一張可點擊的 NPC 名片。上傳到「與 GitHub 帳號同名的公開 repository」根目錄）。再從 GitHub 點名片確認網站能正常開啟。外觀、涵蓋檢查及 FAQ 可在選填區調整。
@@ -74,6 +74,8 @@ Open RepoNPC and choose **Draft without AI first** to write, preview, save and b
 
 In **Preview & share**, prepare and try locally, enter one Pages URL, download and manually upload the Pages site, verify it, then either **Copy card** into an existing profile README (using the verified site's hosted card image with no separate image upload) or preview and **Download README.md** with just the clickable NPC card to upload to the root of a public repository with the same name as your GitHub account. Live chat is the last, optional step. Preserve existing README text when updating your profile; the manual image-upload path remains available under the optional disclosure. Enter the full Pages URL, including any project path; RepoNPC takes the domain from it. Follow the [bilingual sharing guide](docs/PAGES_SHARING_GUIDE.md). This is an evaluation candidate, not an accepted v1 release; no public connection or GitHub upload happens automatically.
 
+You can keep the built-in character or open **Customize your card character (optional)** in the profile step. Edit a prompt and copy it into your image generator. After **Confirm and see my card**, select **Create or change character** under the card preview to upload the PNG and preview the animations.
+
 To move public content to production, download `reponpc.yml`, keep custom character PNGs, paste and validate the YAML in the production admin's advanced editor, then upload/apply the PNGs in Character & animation. Set up model connections and keys again on the new host. Maintenance restore is for the same version and original data directory only; see [backup instructions](docs/OPERATIONS.md#11-backup-and-recovery) for full-data moves.
 
 Upgrade note (ADR-071): If an existing `.env` still contains `REPONPC_CONFIG_REPOSITORY` or `REPONPC_INDEX_MANIFEST_URL`, delete those lines.
@@ -100,6 +102,8 @@ cp reponpc.example.yml reponpc.yml
 - `repositories`：只加入你明確選擇的公開 repository。
 - `role`、`summary`、`claims`：寫下你願意公開並親自確認的貢獻。
 - `character` 與 `card`：以 `pack_id`／`pack_version` 選擇內建角色包，或提供標準 `256x448` 自訂 sprite sheet；自訂角色不必宣告物種。管理工作區提供獨立的「角色與動畫」入口，無須進入 raw YAML：可直接拖放 PNG／ZIP 或選擇整個素材資料夾，系統依 4×7 結構找出可轉換圖片，單一候選自動預覽，多個候選讓使用者看圖選擇，並可切換七種動畫狀態後再下載或寫入。一般 ZIP 不必改檔名、宣告物種或手寫 manifest；若提供嚴格 manifest，仍會依其明確映射處理。
+
+還沒有角色圖時，可在「角色與動畫」展開「用提示詞製作新角色」，選橘貓、牧羊犬、白兔、森林信使或浮空機器人。可直接改成自己的角色，再複製到生圖工具，每個角色各生成一張透明 PNG。提示詞只保留在目前頁面。匯入後請確認七個動作的順序，特別檢查第四格接回第一格時是否跳動。未開啟即時聊天時，名片連到的網站會播放第七列休息動作，點選已核准問答後會短暫回應再休息。
 
 「角色與動畫」會在轉換時檢查影格站位；多個動作呈現一致欄位偏移且不會裁切時，會自動校正並驗證。其他情況可預覽建議，再用每格的 X、Y 像素輸入框或方向按鈕微調；手動修改需按「套用校正並驗證」。隨時可還原，原始素材不會改動。
 

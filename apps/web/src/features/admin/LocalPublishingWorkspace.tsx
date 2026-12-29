@@ -350,6 +350,7 @@ export function LocalPublishingWorkspace({
   request,
   onStored,
   onCreateDraft,
+  onOpenCharacter,
   onConfigureModels,
   repositories,
   onAddClaim,
@@ -367,6 +368,7 @@ export function LocalPublishingWorkspace({
   request: Request;
   onStored: (body: LocalDraftBody) => void;
   onCreateDraft: () => void;
+  onOpenCharacter?: () => void;
   onConfigureModels?: () => void;
   repositories: string[];
   onAddClaim: (repository: string, kind: ClaimKind) => void;
@@ -1499,24 +1501,52 @@ export function LocalPublishingWorkspace({
             failureText={copyFor(locale, "卡片預覽失敗", "Card preview failed")}
           />
         )}
-        {preview?.character?.png_base64 && (
-          <Base64PngCanvas
-            width={64}
-            height={64}
-            state="idle"
-            pngBase64={preview.character.png_base64}
-            pngUrl={preview.character.png_url}
-            label={copyFor(
-              locale,
-              "目前草稿角色動畫",
-              "Current draft character animation",
+        {content && (
+          <div className="publication-character">
+            {preview?.character?.png_base64 && (
+              <Base64PngCanvas
+                width={64}
+                height={64}
+                state="idle"
+                pngBase64={preview.character.png_base64}
+                pngUrl={preview.character.png_url}
+                label={copyFor(
+                  locale,
+                  "目前草稿角色動畫",
+                  "Current draft character animation",
+                )}
+                failureText={copyFor(
+                  locale,
+                  "角色預覽失敗",
+                  "Character preview failed",
+                )}
+              />
             )}
-            failureText={copyFor(
-              locale,
-              "角色預覽失敗",
-              "Character preview failed",
-            )}
-          />
+            <div>
+              <strong>
+                {preview?.character?.mode === "builtin"
+                  ? copyFor(locale, "內建角色", "Built-in character")
+                  : preview?.character?.mode === "custom"
+                    ? copyFor(locale, "自訂角色", "Custom character")
+                    : copyFor(locale, "名片角色", "Card character")}
+              </strong>
+              <p>
+                {copyFor(
+                  locale,
+                  "可用範例提示詞生圖，或上傳自己的角色圖。",
+                  "Try a prompt in your image generator or upload your own art.",
+                )}
+              </p>
+            </div>
+            <button
+              className="px-button px-button--secondary"
+              type="button"
+              disabled={pending || !onOpenCharacter}
+              onClick={onOpenCharacter}
+            >
+              {copyFor(locale, "製作或更換角色", "Create or change character")}
+            </button>
+          </div>
         )}
         {profile && (
           <article>

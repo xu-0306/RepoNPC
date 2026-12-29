@@ -1878,8 +1878,7 @@ form button:not(.px-button):not(:disabled):not([aria-disabled="true"]) {
   text-decoration: underline;
 }
 button.model-checklist__toggle:hover:not(:disabled):not([aria-disabled="true"]),
-button.model-checklist__link:hover:not(:disabled):not([aria-disabled="true"]),
-a.model-checklist__link:hover {
+button.model-checklist__link:hover:not(:disabled):not([aria-disabled="true"]) {
   box-shadow: none;
   color: var(--px-ink);
   transform: none;
@@ -2224,8 +2223,69 @@ button.model-checklist__link[aria-disabled="true"] {
 }
 .character-converter__source-result {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 12px;
+}
+.character-prompt .character-prompt__trigger.px-button {
+  background: var(--px-ink);
+  color: var(--px-surface);
+  display: grid;
+  font-family: var(--px-font-body);
+  gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  line-height: 1.5;
+  list-style: none;
+  padding: 12px;
+  text-align: start;
+  text-wrap: balance;
+  width: 100%;
+}
+.character-prompt__trigger::-webkit-details-marker {
+  display: none;
+}
+.character-prompt__trigger > span {
+  font-weight: 400;
+}
+.character-prompt__trigger strong {
+  display: block;
+  font-size: max(17px, 1.125rem);
+  word-break: keep-all;
+}
+@media (max-width: 375px) {
+  .character-prompt .character-prompt__trigger.px-button {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .character-prompt__trigger svg:first-child {
+    height: 24px;
+    width: 24px;
+  }
+  .character-prompt__trigger strong {
+    font-size: max(17px, 1rem);
+  }
+}
+.character-prompt[open] .character-prompt__trigger svg:last-child {
+  transform: rotate(180deg);
+}
+.character-prompt__trigger + p {
+  padding-top: 16px;
+}
+.character-prompt label {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-block: 12px;
+}
+.character-prompt textarea {
+  line-height: 1.6;
+  resize: vertical;
+  scroll-margin-bottom: 144px;
+}
+.character-prompt__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .character-converter__source-result p {
   margin-block: 0;

@@ -194,7 +194,7 @@ describe("ModelGuidancePanel", () => {
     );
     expect(markup).toContain("privacy, and data processing terms before use");
     expect(markup).toContain(
-      'href="https://canirun.ai/" target="_blank" rel="noopener noreferrer"',
+      'class="px-button px-button--secondary" href="https://canirun.ai/" target="_blank" rel="noopener noreferrer"',
     );
     expect(markup).not.toContain("<iframe");
   });

@@ -3,9 +3,52 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { CharacterAssetConverter } from "./CharacterAssetConverter";
+import { CHARACTER_STATES } from "../character/CharacterRenderer";
 import { suggestedCharacterFilename } from "./characterAssetFilename";
 
 describe("CharacterAssetConverter", () => {
+  it.each([
+    ["zh-TW", "用提示詞製作新角色", "5 組範例可編輯、複製"],
+    ["zh-CN", "用提示词制作新角色", "5 组范例可编辑、拷贝"],
+    [
+      "en",
+      "Create a character with a prompt",
+      "Edit and copy 5 example prompts",
+    ],
+  ] as const)(
+    "advertises editable character examples before upload and uses canonical animation order in %s",
+    (locale, title, hint) => {
+      const markup = renderToStaticMarkup(
+        <CharacterAssetConverter
+          locale={locale}
+          onConvert={vi.fn()}
+          onValidate={vi.fn()}
+        />,
+      );
+      const panel =
+        markup.match(
+          /<details class="character-prompt[^>]*>([\s\S]*?)<\/details>/,
+        )?.[1] ?? "";
+      const trigger = panel.match(/<summary\b[^>]*>([\s\S]*?)<\/summary>/)?.[1];
+      expect(trigger).toContain(title);
+      expect(trigger).toContain(hint);
+      expect(markup.indexOf(title)).toBeLessThan(
+        markup.indexOf('id="admin-character-source"'),
+      );
+      expect(panel.match(/<option /g)).toHaveLength(5);
+      expect(panel).toContain(locale === "en" ? "Sheepdog" : "牧羊犬");
+      expect(panel).toContain(locale === "en" ? "Rabbit" : "白兔");
+      const prompt =
+        panel.match(/<textarea[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? "";
+      expect(prompt).toContain("256×448");
+      expect(prompt).toContain("64×64");
+      expect(
+        Array.from(prompt.matchAll(/^\d+\. (\w+)/gm), (m) => m[1]),
+      ).toEqual(CHARACTER_STATES);
+      expect(panel).not.toContain("readOnly");
+    },
+  );
+
   it("derives a safe output name without depending on source language or vendor naming", () => {
     expect(suggestedCharacterFilename("My Cat Concept.PNG")).toBe(
       "my-cat-concept.png",

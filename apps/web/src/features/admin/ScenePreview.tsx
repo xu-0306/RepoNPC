@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 
 import {
+  CHARACTER_STATES,
   CharacterRenderer,
   type CharacterState,
 } from "../character/CharacterRenderer";
@@ -35,15 +36,6 @@ export interface ScenePreviewSettings {
   scaling: "smooth" | "pixelated";
 }
 
-const CHARACTER_STATES: readonly CharacterState[] = [
-  "idle",
-  "walk",
-  "listen",
-  "think",
-  "talk",
-  "success",
-  "offline",
-];
 const DESKTOP_REFERENCE_WIDTH = 1440;
 const PHONE_REFERENCE_WIDTH = 375;
 
@@ -85,7 +77,7 @@ export function ScenePreview({
   const [conversationMode, setConversationMode] = useState<
     "empty" | "conversation"
   >("conversation");
-  const [chatAvailable, setChatAvailable] = useState(true);
+  const chatAvailable = characterState !== "offline";
   const [showProposal, setShowProposal] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
   const [showFocusFrame, setShowFocusFrame] = useState(true);
@@ -312,7 +304,7 @@ export function ScenePreview({
                         <VisitorPage
                           canAskSuggestion={() => false}
                           chatAvailable={chatAvailable}
-                          characterState="idle"
+                          characterState={characterState}
                           locale={
                             locale === "zh-CN" ? locale : chromeLocale(locale)
                           }
@@ -450,7 +442,7 @@ export function ScenePreview({
                 className="px-field"
                 checked={chatAvailable}
                 name="scene-preview-availability"
-                onChange={() => setChatAvailable(true)}
+                onChange={() => setCharacterState("idle")}
                 type="radio"
               />
               {copyFor(locale, "可使用", "Available")}
@@ -460,7 +452,7 @@ export function ScenePreview({
                 className="px-field"
                 checked={!chatAvailable}
                 name="scene-preview-availability"
-                onChange={() => setChatAvailable(false)}
+                onChange={() => setCharacterState("offline")}
                 type="radio"
               />
               {copyFor(locale, "休息中", "Resting")}
