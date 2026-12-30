@@ -22,13 +22,6 @@ it("preserves line breaks and wraps long URLs in the answer body", () => {
 });
 
 it("keeps line breaks and indentation in quoted citation excerpts", () => {
-  const shared = readFileSync(
-    new URL("../styles.css", import.meta.url),
-    "utf8",
-  );
-  expect(shared).toMatch(
-    /\.citations \.citation-excerpt\s*\{[^}]*white-space: pre-wrap;/,
-  );
   // The public visitor page loads only visitor.css, not styles.css.
   expect(css).toMatch(
     /\.visitor-page \.citations \.citation-excerpt\s*\{[^}]*white-space: pre-wrap;/,

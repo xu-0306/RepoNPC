@@ -108,7 +108,6 @@ type GuideCopy = {
   filenameLabel: string;
   filenameMissing: string;
   cardReady: string;
-  cardNotReady: string;
   downloadCard: string;
   downloadDisabled: string;
   checkImage: string;
@@ -131,7 +130,6 @@ type GuideCopy = {
   testInstruction: string;
   testChecks: string[];
   busy: string;
-  linkUnavailable: string;
   notCheckedAction: string;
 };
 
@@ -206,8 +204,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
     filenameLabel: "建議上傳檔名（專案最外層）",
     filenameMissing: "尚未提供檔名",
     cardReady: "卡片已準備好，可以下載。",
-    cardNotReady:
-      "頁面上方的卡片預覽產生後即可下載。若預覽失敗，請按「重新預覽」。",
     downloadCard: "下載卡片",
     downloadDisabled:
       "頁面上方的卡片預覽產生後即可下載。若預覽失敗，請按「重新預覽」。",
@@ -255,7 +251,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
       "點擊名片後，確認作品集網站能正常開啟。只有在你另外開啟即時聊天且電腦保持運作時，訪客才能打字聊天。",
     ],
     busy: "正在處理中…",
-    linkUnavailable: "填入有效 GitHub 帳號後才會顯示連結。",
     notCheckedAction: "在 GitHub 完成後，回來按「檢查同名 GitHub 專案」。",
   },
   en: {
@@ -328,8 +323,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
     filenameLabel: "Suggested filename (outside all folders)",
     filenameMissing: "No filename supplied",
     cardReady: "The card is ready to download.",
-    cardNotReady:
-      "Download the image after the card preview appears above. If preview failed, select Retry preview.",
     downloadCard: "Download card",
     downloadDisabled:
       "Download the image after the card preview appears above. If preview failed, select Retry preview.",
@@ -381,7 +374,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, GuideCopy> = {
       "Check that your website opens after selecting the card. Visitors can type live questions only if you turn on live chat separately and keep your computer running.",
     ],
     busy: "Working…",
-    linkUnavailable: "Enter a valid GitHub account to show the link.",
     notCheckedAction:
       "After finishing on GitHub, return here. Select Check matching repository.",
   },

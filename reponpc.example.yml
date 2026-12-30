@@ -134,6 +134,7 @@ character:
   # custom:
   #   sprite_path: assets/character/hero.png
   animation:
+    # 160 selects 3.2 s idle and sleep cycles. Other values apply to every frame.
     frame_duration_ms: 160
     movement: subtle
   # Visitor colours come only from the packaged registry, independently of the NPC.

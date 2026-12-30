@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   CHARACTER_FRAME_COUNT,
-  normalizeFrameDurationMs,
   type CharacterState,
 } from "../features/character/CharacterRenderer";
+import { normalizeFrameDurationMs } from "../features/character/characterTiming";
 import { resolveLocaleIn, storeLocale } from "../i18n/initialLocale";
 import { isLanguageTag, type LanguageTag } from "../i18n/languages";
 import { messages } from "../i18n/messages";

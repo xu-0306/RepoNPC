@@ -1,6 +1,5 @@
 .scene-appearance {
   display: grid;
-  gap: 1.25rem;
 }
 
 .scene-appearance__header,
@@ -20,7 +19,6 @@
 }
 
 .scene-appearance__revision,
-.scene-appearance__no-model,
 .scene-appearance__unknown {
   color: var(--px-muted);
 }
@@ -59,7 +57,6 @@
   padding-inline: 0.3rem;
 }
 
-.scene-appearance__schemes,
 .scene-appearance__controls-grid,
 .scene-appearance__radio-row,
 .scene-preview__controls,
@@ -343,14 +340,6 @@
   padding: 1.55rem;
 }
 
-.scene-preview__reference-layout--desktop .visitor-turn--user {
-  margin-left: 7rem;
-}
-
-.scene-preview__reference-layout--desktop .visitor-turn--assistant {
-  margin-right: 7rem;
-}
-
 .scene-preview__geometry-probe--phone {
   left: 1500px;
 }
@@ -375,14 +364,6 @@
 .scene-preview__reference-layout--phone
   :is(.visitor-profile-card, .visitor-projects, .visitor-dialog) {
   padding: 1rem;
-}
-
-.scene-preview__reference-layout--phone .visitor-turn--user {
-  margin-left: 2.35rem;
-}
-
-.scene-preview__reference-layout--phone .visitor-turn--assistant {
-  margin-right: 2.35rem;
 }
 
 .scene-preview__states {

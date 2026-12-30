@@ -12,7 +12,6 @@
 
 .guided-analysis__repository {
   min-width: 0;
-  padding-block: 1rem;
 }
 
 .guided-analysis__repository + .guided-analysis__repository {
@@ -51,7 +50,6 @@
 
 .guided-analysis__note {
   align-items: center;
-  display: flex;
   font-size: 0.9rem;
   gap: 0.1rem;
 }
@@ -145,7 +143,6 @@
 
 .guided-analysis__source-chip a {
   align-content: center;
-  min-height: 44px;
   overflow-wrap: anywhere;
 }
 
@@ -221,14 +218,6 @@
   outline-offset: 4px;
 }
 
-.guided-analysis__actions {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.25rem;
-  margin-top: 1rem;
-}
-
 .guided-analysis__actions button {
   border-radius: 0;
 }
@@ -255,6 +244,16 @@
 }
 
 @media (max-width: 40rem) {
+  /* The idle line wraps to two lines here and the working line does not:
+     keep the height, so the buttons below stay where they are. */
+  .guided-analysis [data-analysis-status] {
+    min-height: 2lh;
+  }
+  /* The same for the two notes above the buttons, which stack here. */
+  .guided-analysis .guided-analysis__notes {
+    min-height: 3rem;
+  }
+
   .guided-analysis__row {
     align-items: stretch;
     flex-direction: column;

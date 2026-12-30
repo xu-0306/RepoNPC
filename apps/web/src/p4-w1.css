@@ -230,8 +230,7 @@
   position: sticky;
   z-index: 2;
 }
-.p4-w1-confirm > p,
-.guided-analysis__actions > p {
+.p4-w1-confirm > p {
   flex-basis: 100%;
   font-size: var(--px-text-meta);
   margin: 0;
@@ -243,8 +242,20 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
 }
-.guided-analysis__actions > p {
+/* Above the buttons, with one line reserved: a note that appears or goes
+   away does not move them. */
+.guided-analysis__notes {
+  column-gap: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--px-text-meta);
   grid-column: 1 / -1;
+  min-height: 1.5rem;
+}
+.guided-analysis__notes > p {
+  line-height: 1.5;
+  margin: 0;
+  padding-block: 0;
 }
 .guided-analysis__actions > .px-button,
 .guided-analysis__actions > .guided-onboarding__analysis-action > .px-button {
@@ -370,26 +381,13 @@
     box-shadow: none;
     margin: 8px -12px -12px;
     padding: 10px 12px;
-    position: static;
   }
-  .p4-w1-confirm[data-has-selection="true"] {
-    border: 2px solid var(--px-line);
-    bottom: 0;
-    box-shadow: 0 -4px 0 var(--px-shadow);
-    left: 16px;
-    margin: 0;
-    padding: 10px 12px;
-    position: fixed;
-    right: 16px;
+  .guided-analysis__actions {
+    position: static;
   }
   .p4-w1-confirm > button,
   .guided-analysis__actions > button {
     width: 100%;
-  }
-  .p4-w1-repositories:has(.p4-w1-confirm[data-has-selection="true"])
-    > section
-    > ul {
-    padding-bottom: 200px;
   }
   .p4-w1-model-status dl {
     grid-template-columns: minmax(0, 1fr);
@@ -479,10 +477,6 @@
 }
 .guided-analysis__actions > .guided-onboarding__analysis-action {
   gap: 4px;
-}
-.guided-analysis__actions > .guided-onboarding__analysis-action > p {
-  font-size: var(--px-text-meta);
-  margin: 0;
 }
 @media (max-width: 760px) {
   .guided-analysis__actions > .guided-onboarding__analysis-action,

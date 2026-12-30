@@ -7,9 +7,52 @@ import {
   getCharacterStateRow,
   normalizeCharacterFrame,
   normalizeCharacterMovement,
-  normalizeFrameDurationMs,
 } from "./CharacterRenderer";
+import {
+  characterFrameDelays,
+  normalizeFrameDurationMs,
+} from "./characterTiming";
 import { analyzeStageSprite } from "./stageSprite";
+
+describe("character timing across the visitor stage and upload preview", () => {
+  it.each(CHARACTER_STATES)("paces the default %s row", (state) => {
+    const expected =
+      state === "idle"
+        ? [2840, 120, 120, 120]
+        : state === "offline"
+          ? [800, 800, 800, 800]
+          : [160, 160, 160, 160];
+    expect(characterFrameDelays(state)).toEqual(expected);
+    expect(characterFrameDelays(state, 160)).toEqual(expected);
+    const markup = renderToStaticMarkup(
+      <CharacterRenderer
+        assetUrl="/cat.png"
+        state={state}
+        stateLabel={state}
+        reducedMotion={false}
+        frameDurationMs={160}
+      />,
+    );
+    const duration = expected.reduce((sum, ms) => sum + ms, 0);
+    expect(markup).toContain(`--character-animation-duration:${duration}ms`);
+    if (state === "idle") {
+      expect(markup).toContain(
+        "animation-timing-function:linear(0 0% 88.75%, 0.25 88.75% 92.5%, 0.5 92.5% 96.25%, 0.75 96.25% 100%)",
+      );
+    } else {
+      expect(markup).not.toContain("animation-timing-function:");
+    }
+  });
+
+  it.each([80, 159, 161, 240, 1000])(
+    "keeps custom %i ms delays uniform",
+    (ms) => {
+      for (const state of CHARACTER_STATES) {
+        expect(characterFrameDelays(state, ms)).toEqual([ms, ms, ms, ms]);
+      }
+    },
+  );
+});
 
 describe("stage sprite geometry", () => {
   it.each([
@@ -79,6 +122,7 @@ describe("CharacterRenderer", () => {
           `--character-row-offset-y:${-64 * CHARACTER_STATES.indexOf(state)}px`,
         );
         expect(markup).toContain("--character-animation-duration:960ms");
+        expect(markup).not.toContain("animation-timing-function:");
         const still = renderToStaticMarkup(
           <CharacterRenderer {...props} reducedMotion frame={3} />,
         );

@@ -7,7 +7,6 @@ import {
   endonym,
   type LanguageTag,
 } from "../../i18n/languages";
-import { ClaimEditor } from "./ClaimEditor";
 import { GuidedOnboardingView } from "./GuidedOnboardingView";
 import { contributionSuggestionBody } from "./AdminPage";
 import {
@@ -145,24 +144,24 @@ describe.each(ADMIN_CHROMES)("site authoring with %s chrome", (locale) => {
             ),
           ].map((match) => match[1]),
         ).toEqual(supported);
-      const claim = renderToStaticMarkup(
-        <ClaimEditor
-          locale={locale}
-          id="set-claim"
-          kind="context"
-          statement={state.repositories[0].proposal!.claims[0].statement}
-          supported={supported}
-          onChange={vi.fn()}
-        />,
-      );
-      expect(
-        [...claim.matchAll(/<textarea[^>]*id="set-claim-([^"]+)"/g)].map(
-          (match) => match[1],
+      const claimIds = [
+        ...contributions.matchAll(
+          /<textarea[^>]*id="guided-claim-public-owner-another-project-0-([^"]+)"/g,
         ),
-      ).toEqual(supported);
+      ].map((match) => match[1]);
+      expect(claimIds).toEqual(supported);
+      // The server refuses a longer text only when the draft is saved.
+      for (const field of ["role", "summary", "claim"])
+        for (const tag of contributions.matchAll(
+          new RegExp(
+            `<(?:input|textarea)[^>]*id="guided-${field}-public-owner-[^>]*>`,
+            "g",
+          ),
+        ))
+          expect(tag[0]).toContain('maxLength="2000"');
       for (const tag of supported) {
-        expect(claim).toContain(`(${endonym(tag)})`);
-        expect(claim).toContain(`lang="${tag}"`);
+        expect(contributions).toContain(`(${endonym(tag)})`);
+        expect(contributions).toContain(`lang="${tag}"`);
       }
       const incomplete = structuredClone(state);
       incomplete.repositories[0].confirmedContribution = null;

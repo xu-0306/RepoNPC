@@ -32,6 +32,8 @@ import {
   contributionIsComplete,
   contributionSuggestionTargets,
   selectionAlreadyAnalyzed,
+  LOCALIZED_TEXT_MAX_LENGTH,
+  OWNER_STATEMENT_MAX_LENGTH,
   type ContributionProposal,
   type GuidedOnboardingState,
   type GuidedProfile,
@@ -40,6 +42,7 @@ import {
   type LocalizedText,
   type ModelInference,
   type RepositoryFact,
+  type ClaimKind,
 } from "./guidedOnboarding";
 import type { GuidedOnboardingViewProps } from "./guidedOnboarding";
 import {
@@ -53,7 +56,6 @@ import {
 } from "./AdminStatusCards";
 import { ConfirmButton } from "./ConfirmDialog";
 import { CheckboxField } from "./CheckboxField";
-import type { ClaimKind } from "./ClaimEditor";
 import { DraftValidation } from "./AdminWorkspace";
 import { SiteLanguages } from "./SiteLanguages";
 import { Base64PngCanvas } from "./Base64PngCanvas";
@@ -151,7 +153,6 @@ type Copy = {
   analyzeSelected: (count: number) => string;
   analyzeSelectedNote: string;
   continueUnchanged: string;
-  selectionRequired: string;
   selectionLocked: string;
   analysisHeading: string;
   analysisResultsHeading: string;
@@ -170,12 +171,10 @@ type Copy = {
   unavailable: string;
   analysisRequired: string;
   analysisRunning: string;
-  analysisComplete: string;
   retryAnalysis: string;
   createBatch: string;
   createBatchAgain: string;
   detailsHeading: string;
-  batchPreflightRequired: string;
   batchPreflightLoading: string;
   batchPreflightFailed: string;
   batchPreflightBlocked: string;
@@ -208,7 +207,6 @@ type Copy = {
   suggesting: string;
   manualEntry: string;
   manualEntryHelp: string;
-  statementRequired: string;
   defaultStatementLabel: string;
   defaultStatementHelp: string;
   defaultStatementApply: string;
@@ -237,13 +235,11 @@ type Copy = {
   claimsHeading: string;
   claimLabel: (kind: string) => string;
   accept: string;
-  saveEditsAndAccept: string;
   editConfirmed: string;
   restorePrevious: string;
   reject: string;
   proposalRequired: string;
   assertionConfirmed: string;
-  confirmationRequired: string;
   profileHeading: string;
   profileDescription: string;
   displayNameLabel: string;
@@ -286,14 +282,12 @@ type Copy = {
   advancedMode: string;
   guidedMode: string;
   rawYamlWarning: string;
-  busy: string;
   errorHeading: string;
   disabledBusy: string;
   disabledNeedsAccount: string;
   disabledSelectionConfirmed: string;
   disabledNoSelection: string;
   disabledAnalysisRunning: string;
-  disabledNeedsAnalysis: string;
   disabledNeedsStatement: string;
   disabledNeedsProposal: string;
   disabledNeedsBilingualContribution: string;
@@ -372,7 +366,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     analyzeSelectedNote:
       "會從 GitHub 讀取這些公開專案，交給你選的 AI 整理。雲端 AI 可能收費。",
     continueUnchanged: "繼續",
-    selectionRequired: "至少勾選一個專案後才能繼續。",
     selectionLocked: "選取已確認；你可以在後續步驟返回編輯。",
     analysisHeading: "分析已選專案",
     analysisResultsHeading: "先看專案內容，再描述你的貢獻",
@@ -400,12 +393,10 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     unavailable: "分析不可用",
     analysisRequired: "請先確認專案選取。",
     analysisRunning: "此專案正在分析；完成後才可再次操作。",
-    analysisComplete: "已取得分析結果；如需更新可明確重新分析。",
     retryAnalysis: "重新分析",
     createBatch: "開始分析",
     createBatchAgain: "檢查更新並再分析",
     detailsHeading: "詳細資訊",
-    batchPreflightRequired: "開始分析前，請先完成檢查。",
     batchPreflightLoading: "正在檢查分析條件，請稍候。",
     batchPreflightFailed: "分析前檢查未完成，請重新檢查。",
     batchPreflightBlocked: "請先處理分析前檢查列出的問題。",
@@ -442,7 +433,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     manualEntry: "手動輸入貢獻",
     manualEntryHelp:
       "不用 AI 也可以：先在上面寫下你做了哪一部分，再按「手動輸入貢獻」，自己填寫每種網站語言的內容。",
-    statementRequired: "先填寫你的貢獻說明才能請求建議。",
     defaultStatementLabel: "共用的貢獻說明",
     defaultStatementHelp:
       "寫一次，套用到下方還沒填寫的專案。已填寫的專案不會被改動，每個專案仍可單獨修改。",
@@ -483,14 +473,11 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         context: "背景",
       })[kind] ?? kind,
     accept: "確認這份貢獻",
-    saveEditsAndAccept: "儲存編輯並接受",
     editConfirmed: "編輯已確認內容",
     restorePrevious: "還原上一個已確認版本",
     reject: "拒絕並重新填寫",
     proposalRequired: "請按「產生可編輯建議」，或按「手動輸入貢獻」自己填寫。",
     assertionConfirmed: "此專案的貢獻已由你確認。",
-    confirmationRequired:
-      "每個已選專案都需要確認貢獻後才能繼續。拒絕建議後，請重新填寫並確認。",
     profileHeading: "填寫基本資料",
     profileDescription:
       "這些公開文字會成為完整設定草稿的一部分。可以先填寫任一語言，再翻譯或轉換並檢視其他欄位；請勿讓模型猜測個人資料。確認前仍需填妥必填欄位。",
@@ -543,14 +530,12 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     guidedMode: "返回引導模式",
     rawYamlWarning:
       "設定檔有手動修改，這裡的表單無法顯示。請到「進階：編輯設定檔」處理。",
-    busy: "正在處理；目前操作可能暫時停用。",
     errorHeading: "引導設定錯誤",
     disabledBusy: "目前操作進行中，請稍候。",
     disabledNeedsAccount: "輸入 GitHub 使用者名稱或 URL 後才能探索。",
     disabledSelectionConfirmed: "選取已確認；不能在此步驟再修改。",
     disabledNoSelection: "至少選取一個專案後才能繼續。",
     disabledAnalysisRunning: "等待目前分析完成。",
-    disabledNeedsAnalysis: "完成所有已選專案的分析後才能繼續。",
     disabledNeedsStatement: "填寫原始貢獻說明後才能產生建議。",
     disabledNeedsProposal: "先產生一份模型建議，或完成可確認的貢獻文字。",
     disabledNeedsBilingualContribution:
@@ -638,7 +623,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     analyzeSelectedNote:
       "RepoNPC will read these public projects from GitHub and send them to your chosen AI. Cloud AI providers may charge fees.",
     continueUnchanged: "Continue",
-    selectionRequired: "Select at least one project before continuing.",
     selectionLocked:
       "You confirmed the selection. You can return and edit it from later steps.",
     analysisHeading: "Analyze selected projects",
@@ -669,13 +653,10 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     unavailable: "Analysis unavailable",
     analysisRequired: "Confirm your project selection first.",
     analysisRunning: "This project is being analyzed; wait for it to finish.",
-    analysisComplete:
-      "Analysis is complete; explicitly retry if you want a fresh result.",
     retryAnalysis: "Analyze again",
     createBatch: "Start analysis",
     createBatchAgain: "Check for updates and analyze again",
     detailsHeading: "Details",
-    batchPreflightRequired: "Finish the checks before starting analysis.",
     batchPreflightLoading: "Checking analysis conditions; please wait.",
     batchPreflightFailed:
       "The checks before analysis didn’t finish. Run them again.",
@@ -717,8 +698,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     manualEntry: "Enter contribution manually",
     manualEntryHelp:
       "You can also do this without AI: describe your part above, then select Enter contribution manually and fill in each site language yourself.",
-    statementRequired:
-      "Enter your contribution description before requesting a suggestion.",
     defaultStatementLabel: "Shared contribution description",
     defaultStatementHelp:
       "Write it once and apply it to the projects below that are still empty. Projects you already filled in are not changed, and you can still edit each one.",
@@ -763,15 +742,12 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
         context: "Context",
       })[kind] ?? kind,
     accept: "Confirm contribution",
-    saveEditsAndAccept: "Save edits and accept",
     editConfirmed: "Edit confirmed content",
     restorePrevious: "Restore previous confirmed version",
     reject: "Reject and rewrite",
     proposalRequired:
       "Select Generate editable suggestion, or Enter contribution manually to write it yourself.",
     assertionConfirmed: "You confirmed this project's contribution.",
-    confirmationRequired:
-      "Confirm a contribution for every selected project. After rejecting a suggestion, rewrite and confirm it before continuing.",
     profileHeading: "Add your basic profile",
     profileDescription:
       "These public fields become part of the complete YAML draft. Start in any site language, then translate or convert and review the other columns. Do not ask the model to guess personal details. Complete every required field before confirming.",
@@ -827,7 +803,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
     guidedMode: "Return to guided mode",
     rawYamlWarning:
       "The settings file has manual edits that this form cannot display. Open “Advanced: edit the settings file” to manage them.",
-    busy: "Working. Some actions may be temporarily disabled.",
     errorHeading: "Guided setup error",
     disabledBusy: "An operation is in progress; wait a moment.",
     disabledNeedsAccount:
@@ -836,8 +811,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       "You confirmed the selection and cannot edit it at this step.",
     disabledNoSelection: "Select at least one project before continuing.",
     disabledAnalysisRunning: "Wait for the current analysis to finish.",
-    disabledNeedsAnalysis:
-      "Complete analysis for every selected project before continuing.",
     disabledNeedsStatement:
       "Enter your contribution description before generating a suggestion.",
     disabledNeedsProposal:
@@ -941,9 +914,24 @@ function englishFields(count: number): string {
   return `${count} ${count === 1 ? "field" : "fields"}`;
 }
 
-function disabledReason(reason: string | null, id: string): ReactNode {
+// The one busy message of guided setup; busy-disabled controls point here.
+const BUSY_ID = "guided-onboarding-busy";
+
+// A busy reason stays readable by assistive technology only: the fixed busy
+// message is the visible one, so controls never move when work starts.
+function disabledReason(
+  reason: string | null,
+  id: string,
+  busyReason = false,
+): ReactNode {
   return reason ? (
-    <p className="guided-onboarding__disabled-reason" id={id} role="status">
+    <p
+      className={
+        busyReason ? "visually-hidden" : "guided-onboarding__disabled-reason"
+      }
+      id={id}
+      role={busyReason ? undefined : "status"}
+    >
       {reason}
     </p>
   ) : null;
@@ -1703,6 +1691,7 @@ function ContributionEditor({
           aria-describedby={`guided-owner-statement-help-${slugId}`}
           disabled={busy}
           id={`guided-owner-statement-${slugId}`}
+          maxLength={OWNER_STATEMENT_MAX_LENGTH}
           onChange={ownerStatementChange}
           placeholder={copy.statementPrompt}
           rows={2}
@@ -1737,7 +1726,11 @@ function ContributionEditor({
                   )
                 : copy.suggest}
           </button>
-          {disabledReason(suggestReason, `guided-suggest-reason-${slugId}`)}
+          {disabledReason(
+            suggestReason,
+            `guided-suggest-reason-${slugId}`,
+            busy || Boolean(contributionPendingSlug),
+          )}
         </header>
 
         {failure && (
@@ -1831,6 +1824,7 @@ function ContributionEditor({
                       className="px-field"
                       disabled={busy || proposalLocked}
                       id={`guided-role-${slugId}-${proposalLocale}`}
+                      maxLength={LOCALIZED_TEXT_MAX_LENGTH}
                       onChange={(event) =>
                         editField(
                           proposal,
@@ -1855,6 +1849,7 @@ function ContributionEditor({
                       className="px-field"
                       disabled={busy || proposalLocked}
                       id={`guided-summary-${slugId}-${proposalLocale}`}
+                      maxLength={LOCALIZED_TEXT_MAX_LENGTH}
                       onChange={(event) =>
                         editField(
                           proposal,
@@ -1994,6 +1989,7 @@ function ContributionEditor({
                           <textarea
                             className="px-field"
                             id={`guided-claim-${slugId}-${index}-${proposalLocale}`}
+                            maxLength={LOCALIZED_TEXT_MAX_LENGTH}
                             onChange={(event) =>
                               proposalChange(
                                 updateClaim(
@@ -2020,6 +2016,11 @@ function ContributionEditor({
       {proposal && !proposalLocked && (
         <>
           <footer className="p4-w2__confirm">
+            {disabledReason(
+              proposalDisabledReason,
+              `guided-proposal-reason-${slugId}`,
+              proposalDisabledReason === copy.disabledBusy,
+            )}
             <div className="guided-onboarding__proposal-actions">
               <button
                 aria-describedby={
@@ -2071,10 +2072,6 @@ function ContributionEditor({
                 </button>
               </details>
             </div>
-            {disabledReason(
-              proposalDisabledReason,
-              `guided-proposal-reason-${slugId}`,
-            )}
           </footer>
         </>
       )}
@@ -2127,7 +2124,11 @@ function IntroStep({
         </button>
         <p id="guided-start-manual-help">{copy.startManualHelp}</p>
       </div>
-      {disabledReason(busy ? copy.disabledBusy : null, "guided-start-reason")}
+      {disabledReason(
+        busy ? copy.disabledBusy : null,
+        "guided-start-reason",
+        true,
+      )}
       <details>
         <summary>{copy.outcome}</summary>
         <ul>
@@ -2354,7 +2355,7 @@ function RepositoriesStep({
             >
               {state.discoveryPage > 0 ? copy.discoverAgain : copy.discover}
             </button>
-            {disabledReason(discoverReason, "guided-discover-reason")}
+            {disabledReason(discoverReason, "guided-discover-reason", busy)}
           </form>
         </div>
         <details className="p4-w1-manual">
@@ -2430,10 +2431,7 @@ function RepositoriesStep({
           <p>{copy.noRepositories}</p>
         )}
       </section>
-      <footer
-        className="p4-w1-confirm"
-        data-has-selection={selectedCount > 0 ? "true" : undefined}
-      >
+      <footer className="p4-w1-confirm">
         <button
           className="px-button px-button--primary"
           aria-describedby={selectionDescribedBy}
@@ -2452,7 +2450,7 @@ function RepositoriesStep({
             {copy.analyzeSelectedNote}
           </p>
         )}
-        {disabledReason(selectionReason, "guided-selection-reason")}
+        {disabledReason(selectionReason, "guided-selection-reason", busy)}
       </footer>
     </section>
   );
@@ -2612,11 +2610,9 @@ function AnalysisStep({
         repository.analysisStatus === "complete" ||
         repository.analysisStatus === "unavailable",
     );
-  const busyReasonId = "guided-analysis-busy";
+  // Notes in the bottom bar stay while busy, so its buttons do not move.
   const continueReason =
-    !busy && (hasActiveBatch || hasRunning)
-      ? copy.disabledAnalysisRunning
-      : null;
+    hasActiveBatch || hasRunning ? copy.disabledAnalysisRunning : null;
   const batchActionsBlocked =
     Boolean(batchActions?.pending) ||
     batchActions?.error?.code === "ANALYSIS_RESULT_UNKNOWN";
@@ -2644,7 +2640,7 @@ function AnalysisStep({
         <button
           aria-describedby={
             busy
-              ? busyReasonId
+              ? BUSY_ID
               : disabledMessage
                 ? `guided-analysis-reason-${slugId}`
                 : undefined
@@ -2671,32 +2667,28 @@ function AnalysisStep({
       ),
     };
   };
-  const batchStartReason = busy
-    ? null
-    : hasActiveBatch
-      ? copy.disabledAnalysisRunning
-      : batchActions?.pending
-        ? copy.batchActionPending
-        : batchActions?.error?.code === "ANALYSIS_RESULT_UNKNOWN"
-          ? copy.batchStatusUnknown
-          : batchCreatePending
-            ? batchPreflight?.status === "loading"
-              ? copy.batchPreflightLoading
-              : copy.batchCreationPending
-            : batchPreflight?.status === "loading"
-              ? copy.batchPreflightLoading
-              : null;
+  const batchStartReason = hasActiveBatch
+    ? copy.disabledAnalysisRunning
+    : batchActions?.pending
+      ? copy.batchActionPending
+      : batchActions?.error?.code === "ANALYSIS_RESULT_UNKNOWN"
+        ? copy.batchStatusUnknown
+        : batchCreatePending
+          ? batchPreflight?.status === "loading"
+            ? copy.batchPreflightLoading
+            : copy.batchCreationPending
+          : batchPreflight?.status === "loading"
+            ? copy.batchPreflightLoading
+            : null;
   const batchStartNotice =
     batchStartReason ??
-    (busy
-      ? null
-      : preflightExpired
-        ? copy.batchPreflightExpired
-        : batchPreflight?.status === "failed"
-          ? copy.batchPreflightFailed
-          : batchPreflight?.status === "blocked"
-            ? copy.batchPreflightBlocked
-            : null);
+    (preflightExpired
+      ? copy.batchPreflightExpired
+      : batchPreflight?.status === "failed"
+        ? copy.batchPreflightFailed
+        : batchPreflight?.status === "blocked"
+          ? copy.batchPreflightBlocked
+          : null);
   const startBatchAction = onCreateBatch && !hasActiveBatch && (
     <div className="guided-onboarding__analysis-action">
       <button
@@ -2708,7 +2700,7 @@ function AnalysisStep({
         aria-busy={batchCreatePending || undefined}
         aria-describedby={
           busy
-            ? busyReasonId
+            ? BUSY_ID
             : batchStartNotice
               ? "guided-batch-create-reason"
               : undefined
@@ -2723,16 +2715,6 @@ function AnalysisStep({
             ? copy.createBatchAgain
             : copy.createBatch}
       </button>
-      {batchStartNotice && (
-        <p
-          className="guided-onboarding__disabled-reason"
-          id="guided-batch-create-reason"
-          role="status"
-          aria-live="polite"
-        >
-          {batchStartNotice}
-        </p>
-      )}
     </div>
   );
   const modelStatusPanel = (
@@ -2873,20 +2855,24 @@ function AnalysisStep({
       )}
       {!hasActiveBatch && (
         <footer className="guided-analysis__actions">
-          <p
-            className={
-              busy ? "guided-onboarding__disabled-reason" : "visually-hidden"
-            }
-            id={busyReasonId}
-            role="status"
-          >
-            {busy && copy.disabledBusy}
-          </p>
+          <div className="guided-analysis__notes">
+            {hasBatchAnalysis && startBatchAction && batchStartNotice && (
+              <p
+                className="guided-onboarding__disabled-reason"
+                id="guided-batch-create-reason"
+                role="status"
+                aria-live="polite"
+              >
+                {batchStartNotice}
+              </p>
+            )}
+            {disabledReason(continueReason, "guided-analysis-continue-reason")}
+          </div>
           {hasBatchAnalysis && startBatchAction}
           {!hasBatchAnalysis && onCreateBatch && repositories.length > 0 && (
             <button
               aria-busy={batchCreatePending || undefined}
-              aria-describedby={busy ? busyReasonId : undefined}
+              aria-describedby={busy ? BUSY_ID : undefined}
               className={
                 allTerminal
                   ? "px-button px-button--secondary"
@@ -2906,7 +2892,7 @@ function AnalysisStep({
           <button
             aria-describedby={
               busy
-                ? busyReasonId
+                ? BUSY_ID
                 : continueReason
                   ? "guided-analysis-continue-reason"
                   : undefined
@@ -2924,7 +2910,6 @@ function AnalysisStep({
               ? copy.continueContributions
               : copy.continueManually}
           </button>
-          {disabledReason(continueReason, "guided-analysis-continue-reason")}
         </footer>
       )}
     </section>
@@ -2979,6 +2964,7 @@ function SharedContributionTools({
         aria-describedby="guided-default-statement-prompt guided-default-statement-help"
         disabled={busy}
         id="guided-default-statement"
+        maxLength={OWNER_STATEMENT_MAX_LENGTH}
         placeholder={copy.statementPrompt}
         onChange={(event) =>
           onAction({
@@ -3003,7 +2989,7 @@ function SharedContributionTools({
       >
         {copy.defaultStatementApply}
       </button>
-      {disabledReason(reason, "guided-default-statement-reason")}
+      {disabledReason(reason, "guided-default-statement-reason", busy)}
       {onSuggestAll && (
         <>
           <div className="p4-w2__fields">
@@ -3015,6 +3001,7 @@ function SharedContributionTools({
                   className="px-field"
                   disabled={busy}
                   id={`guided-shared-role-${tag}`}
+                  maxLength={LOCALIZED_TEXT_MAX_LENGTH}
                   onChange={(event) =>
                     onAction({
                       type: "SET_SHARED_ROLE",
@@ -3045,7 +3032,7 @@ function SharedContributionTools({
                 (batch.retry ? copy.generateAllRetry(batch.retry) : "")
               : copy.generateAll}
           </button>
-          {disabledReason(suggestReason, "guided-generate-all-reason")}
+          {disabledReason(suggestReason, "guided-generate-all-reason", busy)}
         </>
       )}
     </section>
@@ -3317,9 +3304,12 @@ function ContributionsStep({
           </details>
         );
       })}
-      <footer
-        className={confirmationsComplete ? "p4-w2__confirm" : "p4-w2__next"}
-      >
+      <footer className="p4-w2__confirm">
+        {disabledReason(
+          continueReason,
+          "guided-contributions-continue-reason",
+          busy,
+        )}
         <button
           aria-describedby={
             continueReason ? "guided-contributions-continue-reason" : undefined
@@ -3332,7 +3322,6 @@ function ContributionsStep({
         >
           {copy.profileHeading}
         </button>
-        {disabledReason(continueReason, "guided-contributions-continue-reason")}
       </footer>
     </section>
   );
@@ -3498,7 +3487,7 @@ function ProfileStep({
         >
           {copy.translateEmpty}
         </button>
-        {disabledReason(translateHint, "guided-profile-translate-reason")}
+        {disabledReason(translateHint, "guided-profile-translate-reason", busy)}
         <p
           className="px-meta"
           role="status"
@@ -3653,6 +3642,7 @@ function ProfileStep({
         </div>
       )}
       <footer className="p4-w2__confirm">
+        {disabledReason(footerReason, "guided-profile-confirm-reason", busy)}
         <button
           aria-describedby={confirmationDescribedBy}
           disabled={confirmationDisabled}
@@ -3662,7 +3652,6 @@ function ProfileStep({
         >
           {copy.confirmProfile}
         </button>
-        {disabledReason(footerReason, "guided-profile-confirm-reason")}
       </footer>
     </section>
   );
@@ -4067,6 +4056,7 @@ export function GuidedOnboardingView({
         state.step === "profile",
       )
     : "";
+  const working = busy || Boolean(contributionPendingSlug);
   const navigationBatchActive =
     batchAnalysisActive ??
     (batchAnalysisView !== undefined && !batchAnalysisTerminal);
@@ -4151,11 +4141,13 @@ export function GuidedOnboardingView({
         (state.mode === "advanced" || state.step !== "analysis") &&
         batchAnalysisView}
 
-      {busy && (
-        <p className="guided-onboarding__busy" role="status">
-          {copy.busy}
-        </p>
-      )}
+      <p
+        className={working ? "guided-onboarding__working" : "visually-hidden"}
+        id={BUSY_ID}
+        role="status"
+      >
+        {working && copy.disabledBusy}
+      </p>
       {error && (
         <p
           className="guided-onboarding__error"

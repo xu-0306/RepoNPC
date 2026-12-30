@@ -279,9 +279,11 @@ describe("pixel character creation interactions", () => {
         .filter((node) => node.props.frame === 0)
         .map((node) => node.props.state),
     ).toEqual([...CHARACTER_STATES]);
-    const poses = view().filter(
-      (node) => node.type === "button" && "aria-pressed" in node.props,
-    );
+    const poses = elements(
+      view().find(
+        (node) => node.props.className === "character-converter__state-picker",
+      )!,
+    ).filter((node) => node.type === "button" && "aria-pressed" in node.props);
     click(poses[4]);
     expect(
       view().find(
@@ -624,12 +626,17 @@ describe("visitor scheme permission round trip", () => {
 });
 
 it.each([
-  [false, 0, false],
-  [true, undefined, false],
-  [false, undefined, true],
+  [false, 0, "think", undefined, []],
+  [false, 2, "idle", undefined, []],
+  [true, undefined, "think", undefined, []],
+  [true, undefined, "offline", undefined, []],
+  [false, undefined, "think", undefined, [160, 160, 160, 160]],
+  [false, undefined, "idle", 160, [2840, 120, 120, 120]],
+  [false, undefined, "offline", undefined, [800, 800, 800, 800]],
+  [false, undefined, "idle", 220, [220, 220, 220, 220]],
 ] as const)(
-  "keeps canvas reduced=%s frame=%s animation=%s",
-  async (reduced, frame, animated) => {
+  "keeps canvas reduced=%s frame=%s state=%s duration=%s",
+  async (reduced, frame, state, frameDurationMs, delays) => {
     const context = {
       save: vi.fn(),
       beginPath: vi.fn(),
@@ -645,13 +652,13 @@ it.each([
       addEventListener: vi.fn<(name: string, callback: () => void) => void>(),
       removeEventListener: vi.fn(),
     };
-    const interval = vi.fn(() => 1);
-    const clearInterval = vi.fn();
+    const timeout = vi.fn<(next: () => void, ms: number) => number>(() => 1);
+    const clearTimeout = vi.fn();
     vi.stubGlobal("window", {
       atob,
       matchMedia: () => media,
-      setInterval: interval,
-      clearInterval,
+      setTimeout: timeout,
+      clearTimeout,
     });
     vi.stubGlobal(
       "createImageBitmap",
@@ -662,9 +669,10 @@ it.each([
         pngBase64: "AA==",
         width: 64,
         height: 64,
-        state: "think",
+        state,
+        frameDurationMs,
         frame,
-        label: "Think",
+        label: state,
         failureText: "Unavailable",
       }),
     );
@@ -674,13 +682,28 @@ it.each([
     };
     const dispose = hooks.effects[0]() as () => void;
     await vi.waitFor(() => expect(context.drawImage).toHaveBeenCalled());
-    expect(context.drawImage.mock.calls[0].slice(1, 3)).toEqual([0, 192]);
-    expect(interval).toHaveBeenCalledTimes(animated ? 1 : 0);
-    if (animated) {
+    const top = CHARACTER_STATES.indexOf(state) * 64;
+    expect(context.drawImage.mock.calls[0].slice(1, 3)).toEqual([
+      (frame ?? 0) * 64,
+      top,
+    ]);
+    expect(timeout).toHaveBeenCalledTimes(delays.length ? 1 : 0);
+    if (delays.length) {
+      for (const [i, ms] of delays.entries()) {
+        const [advance, delay] = timeout.mock.calls[i];
+        expect(delay).toBe(ms);
+        advance();
+        expect(context.drawImage.mock.lastCall?.slice(1, 3)).toEqual([
+          ((i + 1) % 4) * 64,
+          top,
+        ]);
+      }
+      expect(timeout.mock.lastCall?.[1]).toBe(delays[0]);
       media.matches = true;
       media.addEventListener.mock.calls[0][1]();
-      expect(clearInterval).toHaveBeenCalledWith(1);
-      expect(interval).toHaveBeenCalledTimes(1);
+      expect(clearTimeout).toHaveBeenCalledWith(1);
+      expect(timeout).toHaveBeenCalledTimes(5);
+      expect(context.drawImage.mock.lastCall?.slice(1, 3)).toEqual([0, top]);
     }
     dispose();
     expect(bitmap.close).toHaveBeenCalledOnce();

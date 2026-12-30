@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 
+import { characterAnimationTiming } from "./characterTiming";
 import "./CharacterRenderer.css";
 
 export const CHARACTER_STATES = [
@@ -19,9 +20,6 @@ export const CHARACTER_FRAME_SIZE = 64;
 export const CHARACTER_SHEET_WIDTH = 256;
 export const CHARACTER_SHEET_HEIGHT = 448;
 export const CHARACTER_FRAME_COUNT = 4;
-export const DEFAULT_CHARACTER_FRAME_DURATION_MS = 160;
-export const MIN_CHARACTER_FRAME_DURATION_MS = 80;
-export const MAX_CHARACTER_FRAME_DURATION_MS = 1000;
 
 export interface CharacterRendererProps {
   assetUrl: string;
@@ -42,21 +40,6 @@ export function normalizeCharacterFrame(frame?: number): number {
   }
 
   return Math.min(CHARACTER_FRAME_COUNT - 1, Math.max(0, Math.trunc(frame)));
-}
-
-/** Returns a configuration-bounded animation duration in whole milliseconds. */
-export function normalizeFrameDurationMs(frameDurationMs?: number): number {
-  if (
-    typeof frameDurationMs !== "number" ||
-    !Number.isFinite(frameDurationMs)
-  ) {
-    return DEFAULT_CHARACTER_FRAME_DURATION_MS;
-  }
-
-  return Math.min(
-    MAX_CHARACTER_FRAME_DURATION_MS,
-    Math.max(MIN_CHARACTER_FRAME_DURATION_MS, Math.round(frameDurationMs)),
-  );
 }
 
 /** Keeps public bundle animation metadata within the supported movement contract. */
@@ -90,7 +73,8 @@ export function CharacterRenderer({
   }, [assetUrl, state]);
   const initialFrame = reducedMotion ? 0 : normalizeCharacterFrame(frame);
   const row = getCharacterStateRow(state);
-  const cycle = `${normalizeFrameDurationMs(frameDurationMs) * CHARACTER_FRAME_COUNT}ms`;
+  const timing = characterAnimationTiming(state, frameDurationMs);
+  const cycle = `${timing.duration}ms`;
   const configuredMovement = normalizeCharacterMovement(movement);
   const rendererClassName = ["character-renderer", className]
     .filter(Boolean)
@@ -105,6 +89,7 @@ export function CharacterRenderer({
     return `inset(${top}px ${right}px ${bottom}px ${left}px)`;
   }
   const spriteStyle = {
+    animationTimingFunction: timing.easing,
     "--character-animation-duration": cycle,
     "--character-crop-start": crop(initialFrame),
     "--character-crop-end": crop(initialFrame + CHARACTER_FRAME_COUNT),

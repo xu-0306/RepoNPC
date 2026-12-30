@@ -2,6 +2,7 @@ import { expectAdminChrome } from "./__fixtures__/adminChromeSweep";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoverageFaqPanel } from "./CoverageFaqPanel";
+import source from "./CoverageFaqPanel.tsx?raw";
 import { LANGUAGES } from "../../i18n/languages";
 import { ADMIN_CHROMES } from "./__fixtures__/siteLanguages";
 
@@ -136,6 +137,17 @@ function render(locale: "zh-TW" | "en", reason: string | null) {
     />,
   );
 }
+
+it("opens the alternate-question editor below every row button", () => {
+  expect(source).toContain(
+    "aria-expanded={variantsEntryId === entry.entry_id}",
+  );
+  const editor = source.indexOf("{variantsEntryId === entry.entry_id && (");
+  expect(editor).toBeGreaterThan(
+    source.indexOf('"Add a note to fill this gap"'),
+  );
+  expect(editor).toBeGreaterThan(source.indexOf('"Rewrite as my note"'));
+});
 
 describe.each(["zh-TW", "en"] as const)("owner FAQ reasons in %s", (locale) => {
   it.each(cases)("renders one short label for %s", (reason, zh, en) => {

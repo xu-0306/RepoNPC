@@ -334,7 +334,10 @@ describe("BatchAnalysisPanel", () => {
           `<button[^>]*aria-busy="true"[^>]*disabled[^>]*>${cancel}</button>`,
         ),
       );
-      expect(markup).toMatch(new RegExp(`<p[^>]*role="status">${pending}</p>`));
+      // Read out only: a visible line would push the buttons below it down.
+      expect(markup).toMatch(
+        new RegExp(`<p class="visually-hidden" role="status">${pending}</p>`),
+      );
     },
   );
 

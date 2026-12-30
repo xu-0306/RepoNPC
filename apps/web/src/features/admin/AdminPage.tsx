@@ -5316,6 +5316,7 @@ export function AdminPage({
         characterAssetView={
           <CharacterAssetConverter
             disabled={busy}
+            frameDurationMs={activeCharacter?.frame_duration_ms}
             locale={locale}
             onConvert={convertCharacterAsset}
             onValidate={validateAlignedCharacterAsset}

@@ -5,10 +5,10 @@ import {
   CHARACTER_FRAME_SIZE,
   CHARACTER_SHEET_HEIGHT,
   CHARACTER_SHEET_WIDTH,
-  DEFAULT_CHARACTER_FRAME_DURATION_MS,
   getCharacterStateRow,
   type CharacterState,
 } from "../character/CharacterRenderer";
+import { characterFrameDelays } from "../character/characterTiming";
 import { drawAlignedFrame, type FrameOffset } from "./characterFrameAlignment";
 
 interface Base64PngCanvasProps {
@@ -22,6 +22,7 @@ interface Base64PngCanvasProps {
   retryLabel?: string;
   className?: string;
   state?: CharacterState;
+  frameDurationMs?: number;
   frame?: number | null;
   frameOffsets?: FrameOffset[];
 }
@@ -37,6 +38,7 @@ export function Base64PngCanvas({
   retryLabel,
   className,
   state,
+  frameDurationMs,
   frame,
   frameOffsets,
 }: Base64PngCanvasProps) {
@@ -102,14 +104,18 @@ export function Base64PngCanvas({
     };
 
     const updateMotion = () => {
-      if (timer !== undefined) window.clearInterval(timer);
+      window.clearTimeout(timer);
       activeFrame = frame ?? 0;
+      if (!bitmap) return;
       draw();
       if (state && frame == null && !motion.matches) {
-        timer = window.setInterval(() => {
+        const delays = characterFrameDelays(state, frameDurationMs);
+        const advance = () => {
           activeFrame = (activeFrame + 1) % CHARACTER_FRAME_COUNT;
           draw();
-        }, DEFAULT_CHARACTER_FRAME_DURATION_MS);
+          timer = window.setTimeout(advance, delays[activeFrame]);
+        };
+        timer = window.setTimeout(advance, delays[activeFrame]);
       }
     };
 
@@ -156,7 +162,7 @@ export function Base64PngCanvas({
 
     return () => {
       cancelled = true;
-      if (timer !== undefined) window.clearInterval(timer);
+      window.clearTimeout(timer);
       motion.removeEventListener("change", updateMotion);
       bitmap?.close();
     };
@@ -167,6 +173,7 @@ export function Base64PngCanvas({
     width,
     height,
     state,
+    frameDurationMs,
     frame,
     frameOffsets,
     attempt,

@@ -246,7 +246,6 @@ type Copy = {
   rateStatus: (status: BatchRateBudgetStatus) => string;
   providerReady: string;
   providerUnavailable: string;
-  batchHeading: string;
   noBatch: string;
   recoveryHeading: string;
   recoveryDescription: string;
@@ -346,7 +345,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       ],
     providerReady: "已就緒",
     providerUnavailable: "尚未就緒",
-    batchHeading: "分析進度",
     noBatch: "還沒開始分析。開始後，就能在這裡查看進度。",
     recoveryHeading: "可恢復的最近分析",
     recoveryDescription:
@@ -497,7 +495,6 @@ const COPY: Record<ReturnType<typeof chromeLocale>, Copy> = {
       })[status],
     providerReady: "Ready",
     providerUnavailable: "Not ready",
-    batchHeading: "Analysis progress",
     noBatch:
       "Analysis hasn’t started yet. Once it starts, you can see its progress here.",
     recoveryHeading: "Recent recoverable analysis",
@@ -847,7 +844,7 @@ export function BatchAnalysisPanel({
               {copy.dismissRecovery}
             </button>
             {actions.pending === "dismiss" && (
-              <p className="guided-onboarding__busy" role="status">
+              <p className="visually-hidden" role="status">
                 {copy.actionPending("dismiss")}
               </p>
             )}
@@ -1416,7 +1413,7 @@ function BatchControls({
               {control.label}
             </button>
             {pending && (
-              <p className="guided-onboarding__busy" role="status">
+              <p className="visually-hidden" role="status">
                 {copy.actionPending(control.action)}
               </p>
             )}

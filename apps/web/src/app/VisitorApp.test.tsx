@@ -583,7 +583,7 @@ describe("a published site without live chat", () => {
       expect(view.render().characterState).toBe("offline");
       expect(view.markup()).toContain(`aria-label="${copy.npcResting}"`);
       expect(view.markup()).toContain("--character-row-offset-y:-384px");
-      expect(view.markup()).toContain("--character-animation-duration:640ms");
+      expect(view.markup()).toContain("--character-animation-duration:3200ms");
     },
   );
 

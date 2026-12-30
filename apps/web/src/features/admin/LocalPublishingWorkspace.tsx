@@ -13,7 +13,11 @@ import {
 import { publicationMessages } from "../../i18n/publicationMessages";
 import "../../p4-w3.css";
 import { useEffect, useRef, useState } from "react";
-import { guidedErrorMessage, type SiteLocales } from "./guidedOnboarding";
+import {
+  guidedErrorMessage,
+  type SiteLocales,
+  type ClaimKind,
+} from "./guidedOnboarding";
 import { githubRateLimitMessage } from "./githubRetry";
 import { ChatAnswerPanel } from "./ChatAnswerPanel";
 import { ChatUsagePanel } from "./ChatUsagePanel";
@@ -24,7 +28,6 @@ import {
 } from "./PublishActivityFeed";
 import { CoverageFaqPanel } from "./CoverageFaqPanel";
 import { VisitorQuestionsStep } from "./VisitorQuestionsStep";
-import type { ClaimKind } from "./ClaimEditor";
 import type {
   AdminLocale,
   AdminPreview,

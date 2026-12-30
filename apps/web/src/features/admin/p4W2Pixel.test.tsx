@@ -3,7 +3,6 @@ import type { LanguageTag } from "../../i18n/languages";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { GuidedOnboardingView } from "./GuidedOnboardingView";
-import { ClaimEditor } from "./ClaimEditor";
 import {
   initialGuidedOnboardingState,
   type GuidedOnboardingViewProps,
@@ -87,32 +86,9 @@ it.each(["zh-TW", "en"] as const)(
       expect(input).not.toContain("required");
     }
     expect(html).toMatch(
-      /<footer class="p4-w2__confirm"><button aria-describedby="guided-profile-confirm-reason" disabled="" class="ux-primary px-button px-button--primary"/,
+      /<footer class="p4-w2__confirm"><p class="guided-onboarding__disabled-reason" id="guided-profile-confirm-reason"[^>]*>[^<]*<\/p><button aria-describedby="guided-profile-confirm-reason" disabled="" class="ux-primary px-button px-button--primary"/,
     );
     expect(html).toContain('id="guided-profile-confirm-reason"');
     expect(html).toContain('id="guided-profile-github-help"');
-  },
-);
-
-it.each(["zh-TW", "en"] as const)(
-  "retains independent statement editor labels, limits and disabled state in %s",
-  (locale) => {
-    const html = renderToStaticMarkup(
-      <ClaimEditor
-        locale={locale}
-        id="claim-test"
-        kind="responsibility"
-        statement={{ "zh-TW": "原文", en: "Original" } as LocalizedText}
-        disabled
-        onChange={vi.fn()}
-      />,
-    );
-    expect(html).toContain('class="p4-w2-claim p4-w2__fields" disabled=""');
-    for (const field of ["kind", "zh-TW", "en"]) {
-      expect(html).toContain(`for="claim-test-${field}"`);
-      expect(html).toContain(`id="claim-test-${field}"`);
-    }
-    expect(html.match(/maxLength="4000"/g)).toHaveLength(2);
-    expect(html.match(/class="px-field"/g)).toHaveLength(3);
   },
 );

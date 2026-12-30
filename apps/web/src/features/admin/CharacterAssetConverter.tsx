@@ -94,6 +94,7 @@ export type CharacterMaterialSource =
 
 export interface CharacterAssetConverterProps {
   locale: AdminLocale;
+  frameDurationMs?: number;
   disabled?: boolean;
   onConvert: (
     source: CharacterMaterialSource,
@@ -348,6 +349,7 @@ function folderSource(files: File[]): CharacterMaterialSource | null {
 
 export function CharacterAssetConverter({
   locale,
+  frameDurationMs,
   disabled = false,
   onConvert,
   onValidate,
@@ -732,10 +734,135 @@ export function CharacterAssetConverter({
         <p>{copy.subtitle}</p>
       </header>
       <div className="character-converter__workbench px-panel px-panel--raised">
-        <div
-          className="character-converter__editor"
-          data-has-result={result ? "true" : "false"}
-        >
+        <div className="character-converter__editor">
+          <div className="character-converter__source-result">
+            <CharacterPrompt locale={locale} />
+            <form onSubmit={convert}>
+              <div
+                className="character-converter__dropzone"
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={dropMaterial}
+              >
+                <strong>{copy.drop}</strong>
+                <FileTrigger
+                  acceptedFileTypes={[
+                    ".png",
+                    ".zip",
+                    "image/png",
+                    "application/zip",
+                  ]}
+                  onSelect={chooseFile}
+                >
+                  <Button
+                    id="admin-character-source"
+                    isDisabled={disabled || pending}
+                    className={`px-button ${!source && !result ? "px-button--primary" : "px-button--secondary"}`}
+                  >
+                    {copy.chooseFile}
+                  </Button>
+                </FileTrigger>
+                <FileTrigger
+                  acceptDirectory
+                  allowsMultiple
+                  onSelect={chooseFolder}
+                >
+                  <Button
+                    id="admin-character-folder"
+                    isDisabled={disabled || pending}
+                    className="px-button px-button--secondary"
+                  >
+                    {copy.chooseFolder}
+                  </Button>
+                </FileTrigger>
+              </div>
+              <details className="character-converter__instructions px-info">
+                <summary>ⓘ {copy.howTo}</summary>
+                <p>{copy.introduction}</p>
+                <ol>
+                  {copy.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+                <p>{copy.reducedMotionNote}</p>
+              </details>
+              <details className="character-converter__advanced">
+                <summary>{copy.advancedSettings}</summary>
+                <label htmlFor="admin-character-strategy">
+                  {copy.strategy}
+                </label>
+                <select
+                  disabled={disabled || pending}
+                  id="admin-character-strategy"
+                  onChange={(event) => {
+                    setStrategy(
+                      event.target.value as CharacterConversionStrategy,
+                    );
+                    setSelection(null);
+                    setResult(null);
+                    resetAlignment();
+                    setStatus(null);
+                  }}
+                  value={strategy}
+                >
+                  <option value="pixelize">{copy.pixelize}</option>
+                  <option value="pixel_exact">{copy.pixelExact}</option>
+                </select>
+              </details>
+              <button
+                className={`px-button ${source && !result ? "px-button--primary" : "px-button--secondary"}`}
+                disabled={disabled || pending || !source}
+                type="submit"
+              >
+                {pending ? copy.converting : copy.convert}
+              </button>
+              {source && (
+                <p className="character-converter__source" role="status">
+                  {copy.selected}: <strong>{source.displayName}</strong>
+                  {source.kind === "folder"
+                    ? ` · ${source.entries.length} ${copy.folderFiles}`
+                    : ""}
+                </p>
+              )}
+            </form>{" "}
+            {error && (
+              <p role="alert">
+                {copy[error.kind]} ({error.detail})
+              </p>
+            )}
+            {selection && (
+              <section aria-labelledby="character-candidate-heading">
+                <h2 id="character-candidate-heading">{copy.candidates}</h2>
+                <p>
+                  {selection.discovery.candidates.length} · {copy.ignored}:{" "}
+                  {selection.discovery.ignored_count}
+                </p>
+                <ul className="character-converter__candidates">
+                  {selection.discovery.candidates.map((candidate, index) => (
+                    <li key={candidate.candidate_id}>
+                      <Base64PngCanvas
+                        failureText={copy.previewFailed}
+                        height={candidate.asset.height}
+                        label={`${copy.candidates} ${index + 1}: ${candidate.source_path}`}
+                        pngBase64={candidate.asset.png_base64}
+                        pngUrl={candidate.asset.png_url}
+                        width={candidate.asset.width}
+                      />
+                      <code>{candidate.source_path}</code>
+                      <button
+                        aria-label={`${copy.useCandidate}: ${candidate.source_path}`}
+                        className="px-button px-button--secondary"
+                        disabled={pending || disabled}
+                        onClick={() => void prepare(candidate.candidate_id)}
+                        type="button"
+                      >
+                        {copy.useCandidate}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
           <div className="character-converter__animation-preview">
             <h2>{copy.animationPreview}</h2>
             <div className="character-converter__pedestal px-panel px-panel--inset">
@@ -748,6 +875,7 @@ export function CharacterAssetConverter({
                     className="character-converter__animated-canvas"
                     failureText={copy.previewFailed}
                     frame={selectedFrame}
+                    frameDurationMs={frameDurationMs}
                     frameOffsets={previewOffsets}
                     height={64}
                     label={copy.stateLabels[previewState]}
@@ -798,451 +926,318 @@ export function CharacterAssetConverter({
                 </button>
               ))}
             </div>
-          </div>
-          <div className="character-converter__source-result">
             {status && <p role="status">{copy[status]}</p>}
-            <CharacterPrompt locale={locale} />
-            <form onSubmit={convert}>
-              <div
-                className="character-converter__dropzone"
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={dropMaterial}
-              >
-                <strong>{copy.drop}</strong>
-                <FileTrigger
-                  acceptedFileTypes={[
-                    ".png",
-                    ".zip",
-                    "image/png",
-                    "application/zip",
-                  ]}
-                  onSelect={chooseFile}
+          </div>
+          {result && (
+            <div className="character-converter__source-result">
+              {result.edge_cleanup && (
+                <section
+                  aria-labelledby="character-edge-cleanup-heading"
+                  className="character-converter__cleanup"
                 >
-                  <Button
-                    id="admin-character-source"
-                    isDisabled={disabled || pending}
-                    className={`px-button ${!source && !result ? "px-button--primary" : "px-button--secondary"}`}
+                  <h3 id="character-edge-cleanup-heading">
+                    {copy.cleanupHeading}
+                  </h3>
+                  <p>{copy.cleanupHelp}</p>
+                  <p>
+                    {result.edge_cleanup.affected_frames.length}{" "}
+                    {copy.cleanupFrames}
+                  </p>
+                  <div className="character-converter__cleanup-comparison">
+                    {(
+                      [
+                        [copy.cleanupBefore, result.asset],
+                        [copy.cleanupAfter, result.edge_cleanup.asset],
+                      ] as const
+                    ).map(([label, asset]) => (
+                      <figure key={label}>
+                        <figcaption>{label}</figcaption>
+                        <div className="character-converter__animation-stage">
+                          <Base64PngCanvas
+                            className="character-converter__animated-canvas"
+                            failureText={copy.previewFailed}
+                            frame={comparisonFrame}
+                            height={64}
+                            label={`${label} · ${copy.stateLabels[previewState]} · ${copy.alignmentFrame} ${comparisonFrame + 1}`}
+                            pngBase64={asset.png_base64}
+                            pngUrl={asset.png_url}
+                            state={previewState}
+                            width={64}
+                          />
+                        </div>
+                      </figure>
+                    ))}
+                  </div>
+                  <div
+                    aria-label={copy.cleanupHeading}
+                    className="character-converter__cleanup-actions"
+                    role="group"
                   >
-                    {copy.chooseFile}
-                  </Button>
-                </FileTrigger>
-                <FileTrigger
-                  acceptDirectory
-                  allowsMultiple
-                  onSelect={chooseFolder}
-                >
-                  <Button
-                    id="admin-character-folder"
-                    isDisabled={disabled || pending}
-                    className="px-button px-button--secondary"
-                  >
-                    {copy.chooseFolder}
-                  </Button>
-                </FileTrigger>
-              </div>
-              {source && (
-                <p className="character-converter__source" role="status">
-                  {copy.selected}: <strong>{source.displayName}</strong>
-                  {source.kind === "folder"
-                    ? ` · ${source.entries.length} ${copy.folderFiles}`
-                    : ""}
-                </p>
-              )}
-              <details className="character-converter__instructions px-info">
-                <summary>ⓘ {copy.howTo}</summary>
-                <p>{copy.introduction}</p>
-                <ol>
-                  {copy.steps.map((step) => (
-                    <li key={step}>{step}</li>
-                  ))}
-                </ol>
-                <p>{copy.reducedMotionNote}</p>
-              </details>
-              <details className="character-converter__advanced">
-                <summary>{copy.advancedSettings}</summary>
-                <label htmlFor="admin-character-strategy">
-                  {copy.strategy}
-                </label>
-                <select
-                  disabled={disabled || pending}
-                  id="admin-character-strategy"
-                  onChange={(event) => {
-                    setStrategy(
-                      event.target.value as CharacterConversionStrategy,
-                    );
-                    setSelection(null);
-                    setResult(null);
-                    resetAlignment();
-                    setStatus(null);
-                  }}
-                  value={strategy}
-                >
-                  <option value="pixelize">{copy.pixelize}</option>
-                  <option value="pixel_exact">{copy.pixelExact}</option>
-                </select>
-              </details>
-              <button
-                className={`px-button ${source && !result ? "px-button--primary" : "px-button--secondary"}`}
-                disabled={disabled || pending || !source}
-                type="submit"
-              >
-                {pending ? copy.converting : copy.convert}
-              </button>
-            </form>{" "}
-            {error && (
-              <p role="alert">
-                {copy[error.kind]} ({error.detail})
-              </p>
-            )}
-            {selection && (
-              <section aria-labelledby="character-candidate-heading">
-                <h2 id="character-candidate-heading">{copy.candidates}</h2>
-                <p>
-                  {selection.discovery.candidates.length} · {copy.ignored}:{" "}
-                  {selection.discovery.ignored_count}
-                </p>
-                <ul className="character-converter__candidates">
-                  {selection.discovery.candidates.map((candidate, index) => (
-                    <li key={candidate.candidate_id}>
-                      <Base64PngCanvas
-                        failureText={copy.previewFailed}
-                        height={candidate.asset.height}
-                        label={`${copy.candidates} ${index + 1}: ${candidate.source_path}`}
-                        pngBase64={candidate.asset.png_base64}
-                        pngUrl={candidate.asset.png_url}
-                        width={candidate.asset.width}
-                      />
-                      <code>{candidate.source_path}</code>
-                      <button
-                        aria-label={`${copy.useCandidate}: ${candidate.source_path}`}
-                        className="px-button px-button--secondary"
-                        disabled={pending || disabled}
-                        onClick={() => void prepare(candidate.candidate_id)}
-                        type="button"
-                      >
-                        {copy.useCandidate}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-            {result && (
-              <>
-                {result.edge_cleanup && (
-                  <section
-                    aria-labelledby="character-edge-cleanup-heading"
-                    className="character-converter__cleanup"
-                  >
-                    <h3 id="character-edge-cleanup-heading">
-                      {copy.cleanupHeading}
-                    </h3>
-                    <p>{copy.cleanupHelp}</p>
-                    <p>
-                      {result.edge_cleanup.affected_frames.length}{" "}
-                      {copy.cleanupFrames}
-                    </p>
-                    <div className="character-converter__cleanup-comparison">
-                      {(
-                        [
-                          [copy.cleanupBefore, result.asset],
-                          [copy.cleanupAfter, result.edge_cleanup.asset],
-                        ] as const
-                      ).map(([label, asset]) => (
-                        <figure key={label}>
-                          <figcaption>{label}</figcaption>
-                          <div className="character-converter__animation-stage">
-                            <Base64PngCanvas
-                              className="character-converter__animated-canvas"
-                              failureText={copy.previewFailed}
-                              frame={comparisonFrame}
-                              height={64}
-                              label={`${label} · ${copy.stateLabels[previewState]} · ${copy.alignmentFrame} ${comparisonFrame + 1}`}
-                              pngBase64={asset.png_base64}
-                              pngUrl={asset.png_url}
-                              state={previewState}
-                              width={64}
-                            />
-                          </div>
-                        </figure>
-                      ))}
-                    </div>
-                    <div
-                      aria-label={copy.cleanupHeading}
-                      className="character-converter__cleanup-actions"
-                      role="group"
-                    >
-                      <button
-                        aria-pressed={cleanupChoice === "cleaned"}
-                        className="px-button px-button--secondary"
-                        disabled={pending || disabled}
-                        onClick={() => void chooseCleanup("cleaned")}
-                        type="button"
-                      >
-                        {copy.cleanupUse}
-                      </button>
-                      <button
-                        aria-pressed={cleanupChoice === "original"}
-                        className="px-button px-button--secondary"
-                        disabled={pending || disabled}
-                        onClick={() => void chooseCleanup("original")}
-                        type="button"
-                      >
-                        {copy.cleanupKeep}
-                      </button>
-                    </div>
-                  </section>
-                )}
-                {!cleanupReviewPending && (
-                  <section
-                    aria-labelledby="character-alignment-heading"
-                    className="character-converter__alignment"
-                  >
-                    <h3 id="character-alignment-heading">
-                      {copy.alignmentHeading}
-                    </h3>
-                    <p>{copy.alignmentHelp}</p>
                     <button
+                      aria-pressed={cleanupChoice === "cleaned"}
                       className="px-button px-button--secondary"
                       disabled={pending || disabled}
-                      onClick={() => void suggestAlignment()}
+                      onClick={() => void chooseCleanup("cleaned")}
                       type="button"
                     >
-                      {alignmentOperation === "inspect"
-                        ? copy.alignmentInspecting
-                        : copy.alignmentSuggest}
+                      {copy.cleanupUse}
                     </button>
-                    {alignmentAnalysis && (
-                      <>
-                        <p className="character-converter__alignment-note">
-                          {copy.alignmentNote}
+                    <button
+                      aria-pressed={cleanupChoice === "original"}
+                      className="px-button px-button--secondary"
+                      disabled={pending || disabled}
+                      onClick={() => void chooseCleanup("original")}
+                      type="button"
+                    >
+                      {copy.cleanupKeep}
+                    </button>
+                  </div>
+                </section>
+              )}
+              {!cleanupReviewPending && (
+                <section
+                  aria-labelledby="character-alignment-heading"
+                  className="character-converter__alignment"
+                >
+                  <h3 id="character-alignment-heading">
+                    {copy.alignmentHeading}
+                  </h3>
+                  <p>{copy.alignmentHelp}</p>
+                  <button
+                    className="px-button px-button--secondary"
+                    disabled={pending || disabled}
+                    onClick={() => void suggestAlignment()}
+                    type="button"
+                  >
+                    {alignmentOperation === "inspect"
+                      ? copy.alignmentInspecting
+                      : copy.alignmentSuggest}
+                  </button>
+                  {alignmentAnalysis && (
+                    <>
+                      <p className="character-converter__alignment-note">
+                        {copy.alignmentNote}
+                      </p>
+                      {(alignedAsset ||
+                        (!automaticPatternAvailable && !hasAlignmentEdits)) && (
+                        <p role="status">
+                          {alignedAsset
+                            ? copy.alignmentReady
+                            : copy.alignmentManualReview}
                         </p>
-                        {(alignedAsset ||
-                          (!automaticPatternAvailable &&
-                            !hasAlignmentEdits)) && (
-                          <p role="status">
-                            {alignedAsset
-                              ? copy.alignmentReady
-                              : copy.alignmentManualReview}
-                          </p>
-                        )}
-                        <details
-                          className="character-converter__alignment-details"
-                          open
-                          onToggle={(event) => {
-                            if (!event.currentTarget.open)
-                              setSelectedFrame(null);
-                          }}
+                      )}
+                      <details
+                        className="character-converter__alignment-details"
+                        open
+                        onToggle={(event) => {
+                          if (!event.currentTarget.open) setSelectedFrame(null);
+                        }}
+                      >
+                        <summary>{copy.alignmentEdit}</summary>
+                        <div
+                          aria-label={`${copy.stateLabels[previewState]} · ${copy.alignmentFrame}`}
+                          className="character-converter__frame-picker"
+                          role="group"
                         >
-                          <summary>{copy.alignmentEdit}</summary>
-                          <div
-                            aria-label={`${copy.stateLabels[previewState]} · ${copy.alignmentFrame}`}
-                            className="character-converter__frame-picker"
-                            role="group"
-                          >
-                            {Array.from(
-                              { length: CHARACTER_FRAME_COUNT },
-                              (_, frame) => (
-                                <button
-                                  aria-pressed={selectedFrame === frame}
-                                  className="px-button px-button--secondary"
-                                  disabled={pending}
-                                  key={frame}
-                                  onClick={() => selectFrame(frame)}
-                                  type="button"
-                                >
-                                  {copy.alignmentFrame} {frame + 1}
-                                </button>
-                              ),
-                            )}
-                          </div>
-                          {selectedFrame !== null && selectedOffset && (
-                            <>
-                              <p role="status">
-                                {copy.alignmentPosition}: X {selectedOffset.x},
-                                Y {selectedOffset.y}
-                              </p>
-                              <div className="character-converter__offset-fields">
-                                {(["x", "y"] as const).map((axis) => {
-                                  const minimum =
-                                    axis === "x"
-                                      ? -(selectedBounds?.left ?? 0)
-                                      : -(selectedBounds?.top ?? 0);
-                                  const maximum =
-                                    axis === "x"
-                                      ? CHARACTER_FRAME_SIZE -
-                                        (selectedBounds?.right ??
-                                          CHARACTER_FRAME_SIZE)
-                                      : CHARACTER_FRAME_SIZE -
-                                        (selectedBounds?.bottom ??
-                                          CHARACTER_FRAME_SIZE);
-                                  return (
-                                    <label key={axis}>
-                                      <span>
-                                        {copy.stateLabels[previewState]} ·{" "}
-                                        {copy.alignmentFrame}{" "}
-                                        {selectedFrame + 1} ·{" "}
-                                        {axis.toUpperCase()}{" "}
-                                        {copy.alignmentPixels}
-                                      </span>
-                                      <input
-                                        aria-invalid={!offsetDraftValid}
-                                        className="px-field px-field--compact"
-                                        disabled={pending || disabled}
-                                        max={maximum}
-                                        min={minimum}
-                                        onBlur={() => {
-                                          if (!offsetDraftValid) {
-                                            setOffsetDraft({
-                                              x: String(selectedOffset.x),
-                                              y: String(selectedOffset.y),
-                                            });
-                                          }
-                                        }}
-                                        onChange={(event) =>
-                                          updateOffsetDraft(
-                                            axis,
-                                            event.target.value,
-                                          )
-                                        }
-                                        step={1}
-                                        type="number"
-                                        value={offsetDraft[axis]}
-                                      />
-                                    </label>
-                                  );
-                                })}
-                              </div>
-                              {!offsetDraftValid && (
-                                <p role="alert">{copy.alignmentInvalid}</p>
-                              )}
-                              <div className="character-converter__nudge-controls">
-                                {(
-                                  [
-                                    [copy.alignmentLeft, -1, 0],
-                                    [copy.alignmentRight, 1, 0],
-                                    [copy.alignmentUp, 0, -1],
-                                    [copy.alignmentDown, 0, 1],
-                                  ] as const
-                                ).map(([label, dx, dy]) => (
-                                  <button
-                                    className="px-button px-button--secondary"
-                                    disabled={pending || !canNudge(dx, dy)}
-                                    key={label}
-                                    onClick={() => nudgeFrame(dx, dy)}
-                                    type="button"
-                                  >
-                                    {label}
-                                  </button>
-                                ))}
-                              </div>
+                          {Array.from(
+                            { length: CHARACTER_FRAME_COUNT },
+                            (_, frame) => (
                               <button
+                                aria-pressed={selectedFrame === frame}
                                 className="px-button px-button--secondary"
-                                onClick={() => setSelectedFrame(null)}
+                                disabled={pending}
+                                key={frame}
+                                onClick={() => selectFrame(frame)}
                                 type="button"
                               >
-                                {copy.alignmentPlay}
+                                {copy.alignmentFrame} {frame + 1}
                               </button>
-                            </>
+                            ),
                           )}
-                        </details>
-                        <div className="character-converter__alignment-actions">
-                          <button
-                            className="px-button px-button--primary"
-                            disabled={
-                              pending ||
-                              disabled ||
-                              !alignmentNeedsApply ||
-                              !offsetDraftValid
-                            }
-                            onClick={() => void applyAlignment()}
-                            type="button"
-                          >
-                            {alignmentOperation === "apply"
-                              ? copy.alignmentApplying
-                              : copy.alignmentApply}
-                          </button>
-                          <button
-                            className="px-button px-button--secondary"
-                            disabled={
-                              pending || (!hasAlignmentEdits && !alignedAsset)
-                            }
-                            onClick={restoreOriginal}
-                            type="button"
-                          >
-                            {copy.alignmentRestore}
-                          </button>
                         </div>
-                        {alignmentNeedsApply && (
-                          <p role="status">{copy.alignmentUnapplied}</p>
+                        {selectedFrame !== null && selectedOffset && (
+                          <>
+                            <p role="status">
+                              {copy.alignmentPosition}: X {selectedOffset.x}, Y{" "}
+                              {selectedOffset.y}
+                            </p>
+                            <div className="character-converter__offset-fields">
+                              {(["x", "y"] as const).map((axis) => {
+                                const minimum =
+                                  axis === "x"
+                                    ? -(selectedBounds?.left ?? 0)
+                                    : -(selectedBounds?.top ?? 0);
+                                const maximum =
+                                  axis === "x"
+                                    ? CHARACTER_FRAME_SIZE -
+                                      (selectedBounds?.right ??
+                                        CHARACTER_FRAME_SIZE)
+                                    : CHARACTER_FRAME_SIZE -
+                                      (selectedBounds?.bottom ??
+                                        CHARACTER_FRAME_SIZE);
+                                return (
+                                  <label key={axis}>
+                                    <span>
+                                      {copy.stateLabels[previewState]} ·{" "}
+                                      {copy.alignmentFrame} {selectedFrame + 1}{" "}
+                                      · {axis.toUpperCase()}{" "}
+                                      {copy.alignmentPixels}
+                                    </span>
+                                    <input
+                                      aria-invalid={!offsetDraftValid}
+                                      className="px-field px-field--compact"
+                                      disabled={pending || disabled}
+                                      max={maximum}
+                                      min={minimum}
+                                      onBlur={() => {
+                                        if (!offsetDraftValid) {
+                                          setOffsetDraft({
+                                            x: String(selectedOffset.x),
+                                            y: String(selectedOffset.y),
+                                          });
+                                        }
+                                      }}
+                                      onChange={(event) =>
+                                        updateOffsetDraft(
+                                          axis,
+                                          event.target.value,
+                                        )
+                                      }
+                                      step={1}
+                                      type="number"
+                                      value={offsetDraft[axis]}
+                                    />
+                                  </label>
+                                );
+                              })}
+                            </div>
+                            {!offsetDraftValid && (
+                              <p role="alert">{copy.alignmentInvalid}</p>
+                            )}
+                            <div className="character-converter__nudge-controls">
+                              {(
+                                [
+                                  [copy.alignmentLeft, -1, 0],
+                                  [copy.alignmentRight, 1, 0],
+                                  [copy.alignmentUp, 0, -1],
+                                  [copy.alignmentDown, 0, 1],
+                                ] as const
+                              ).map(([label, dx, dy]) => (
+                                <button
+                                  className="px-button px-button--secondary"
+                                  disabled={pending || !canNudge(dx, dy)}
+                                  key={label}
+                                  onClick={() => nudgeFrame(dx, dy)}
+                                  type="button"
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              className="px-button px-button--secondary"
+                              onClick={() => setSelectedFrame(null)}
+                              type="button"
+                            >
+                              {copy.alignmentPlay}
+                            </button>
+                          </>
                         )}
-                      </>
-                    )}
-                  </section>
-                )}
-                <details className="character-converter__technical">
-                  <summary>{copy.technicalDetails}</summary>
-                  <h2>{copy.sheetPreview}</h2>
-                  <Base64PngCanvas
-                    failureText={copy.previewFailed}
-                    frameOffsets={previewOffsets}
-                    height={result.asset.height}
-                    label={copy.sheetPreview}
-                    pngBase64={previewAsset}
-                    pngUrl={previewAssetUrl}
-                    width={result.asset.width}
-                  />
-                  <h2>{copy.report}</h2>
-                  <dl>
-                    <div>
-                      <dt>{copy.sourceKind}</dt>
-                      <dd>{result.conversion.source_kind}</dd>
-                    </div>
-                    {result.conversion.source_path && (
-                      <div>
-                        <dt>{copy.sourcePath}</dt>
-                        <dd>{result.conversion.source_path}</dd>
+                      </details>
+                      <div className="character-converter__alignment-actions">
+                        <button
+                          className="px-button px-button--primary"
+                          disabled={
+                            pending ||
+                            disabled ||
+                            !alignmentNeedsApply ||
+                            !offsetDraftValid
+                          }
+                          onClick={() => void applyAlignment()}
+                          type="button"
+                        >
+                          {alignmentOperation === "apply"
+                            ? copy.alignmentApplying
+                            : copy.alignmentApply}
+                        </button>
+                        <button
+                          className="px-button px-button--secondary"
+                          disabled={
+                            pending || (!hasAlignmentEdits && !alignedAsset)
+                          }
+                          onClick={restoreOriginal}
+                          type="button"
+                        >
+                          {copy.alignmentRestore}
+                        </button>
                       </div>
-                    )}
-                    <div>
-                      <dt>{copy.dimensions}</dt>
-                      <dd>
-                        {result.asset.width}×{result.asset.height}
-                      </dd>
-                    </div>
-                  </dl>
-                  <h3>{copy.warnings}</h3>
-                  {result.conversion.warnings.length ? (
-                    <ul>
-                      {result.conversion.warnings.map((warning) => (
-                        <li key={warning.code}>
-                          <code>{warning.code}</code>
-                          {warning.items.length
-                            ? `: ${warning.items.join(", ")}`
-                            : ""}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p>{copy.noWarnings}</p>
+                      {alignmentNeedsApply && (
+                        <p role="status">{copy.alignmentUnapplied}</p>
+                      )}
+                    </>
                   )}
-                </details>
-                <label htmlFor="admin-character-filename">
-                  {copy.filename}
-                </label>
-                <input
-                  aria-describedby="admin-character-filename-help"
-                  disabled={pending}
-                  id="admin-character-filename"
-                  onChange={(event) => setFilename(event.target.value)}
-                  value={filename}
+                </section>
+              )}
+              <details className="character-converter__technical">
+                <summary>{copy.technicalDetails}</summary>
+                <h2>{copy.sheetPreview}</h2>
+                <Base64PngCanvas
+                  failureText={copy.previewFailed}
+                  frameOffsets={previewOffsets}
+                  height={result.asset.height}
+                  label={copy.sheetPreview}
+                  pngBase64={previewAsset}
+                  pngUrl={previewAssetUrl}
+                  width={result.asset.width}
                 />
-                <small id="admin-character-filename-help">
-                  {copy.filenameHelp}
-                </small>
-              </>
-            )}
-          </div>
+                <h2>{copy.report}</h2>
+                <dl>
+                  <div>
+                    <dt>{copy.sourceKind}</dt>
+                    <dd>{result.conversion.source_kind}</dd>
+                  </div>
+                  {result.conversion.source_path && (
+                    <div>
+                      <dt>{copy.sourcePath}</dt>
+                      <dd>{result.conversion.source_path}</dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>{copy.dimensions}</dt>
+                    <dd>
+                      {result.asset.width}×{result.asset.height}
+                    </dd>
+                  </div>
+                </dl>
+                <h3>{copy.warnings}</h3>
+                {result.conversion.warnings.length ? (
+                  <ul>
+                    {result.conversion.warnings.map((warning) => (
+                      <li key={warning.code}>
+                        <code>{warning.code}</code>
+                        {warning.items.length
+                          ? `: ${warning.items.join(", ")}`
+                          : ""}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>{copy.noWarnings}</p>
+                )}
+              </details>
+              <label htmlFor="admin-character-filename">{copy.filename}</label>
+              <input
+                aria-describedby="admin-character-filename-help"
+                disabled={pending}
+                id="admin-character-filename"
+                onChange={(event) => setFilename(event.target.value)}
+                value={filename}
+              />
+              <small id="admin-character-filename-help">
+                {copy.filenameHelp}
+              </small>
+            </div>
+          )}
         </div>
         {result && (
           <footer

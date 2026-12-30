@@ -24,7 +24,7 @@ it("uses only pixel tokens and keeps form content on the page around pinned acti
   expect(css).toContain("repeat(2, minmax(0, 1fr))");
   expect(css).toContain("grid-template-columns: minmax(0, 1fr)");
   expect(css).toMatch(
-    /\.p4-w2--contributions textarea,[^{]*\.p4-w2-claim textarea\s*\{\s*resize: vertical/s,
+    /\.p4-w2--contributions textarea\s*\{\s*resize: vertical/s,
   );
   expect(css).toMatch(/evidence--proposed-assertions\s*\{[^}]*padding: 0;/s);
   const shared = readFileSync(

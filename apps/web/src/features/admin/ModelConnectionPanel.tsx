@@ -549,7 +549,11 @@ export function ModelConnectionPanel({
       >
         {copy.refresh}
       </button>
-      {pending && <p role="status">{copy.pending}</p>}
+      {pending && (
+        <p className="visually-hidden" role="status">
+          {copy.pending}
+        </p>
+      )}
       {error && !editorOpen && (
         <OperationError
           copy={copy}

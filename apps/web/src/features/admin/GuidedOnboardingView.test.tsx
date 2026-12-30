@@ -2678,11 +2678,11 @@ describe("GuidedOnboardingView", () => {
           : chromeText(locale, "目前操作進行中，請稍候。");
       expect(markup.split(notice)).toHaveLength(2);
       expect(markup).toContain(
-        `id="guided-analysis-busy" role="status">${notice}</p>`,
+        `id="guided-onboarding-busy" role="status">${notice}</p>`,
       );
       expect(
         markup.match(
-          /<button[^>]*aria-describedby="guided-analysis-busy"[^>]*disabled/g,
+          /<button[^>]*aria-describedby="guided-onboarding-busy"[^>]*disabled/g,
         ),
       ).toHaveLength(7);
     },

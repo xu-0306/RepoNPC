@@ -121,9 +121,15 @@ export interface ModelInference {
   supporting_evidence_ids: string[];
 }
 
+/** The server's limits: a longer text is refused when it is saved or sent. */
+export const LOCALIZED_TEXT_MAX_LENGTH = 2000;
+export const OWNER_STATEMENT_MAX_LENGTH = 4000;
+
+export type ClaimKind = "role" | "responsibility" | "achievement" | "context";
+
 export interface SuggestedClaim {
   id: string;
-  kind: "role" | "responsibility" | "achievement" | "context";
+  kind: ClaimKind;
   statement: LocalizedText;
 }
 

@@ -2,7 +2,7 @@ import { adminCopy, copyFor } from "../../i18n/adminChrome";
 import type { LanguageTag } from "../../i18n/languages";
 import "../../p4-w3.css";
 import { useEffect, useRef, useState } from "react";
-import type { ClaimKind } from "./ClaimEditor";
+import type { ClaimKind } from "./guidedOnboarding";
 
 const noMatchLabels = {
   MODEL_INSUFFICIENT_EVIDENCE: {
@@ -464,6 +464,7 @@ export function CoverageFaqPanel({
             className="px-button px-button--secondary"
             type="button"
             disabled={busy || entry.needs_reconfirmation}
+            aria-expanded={variantsEntryId === entry.entry_id}
             onClick={() => {
               setVariantsEntryId(entry.entry_id);
               setVariantsText(entry.variants.join("\n"));
@@ -471,6 +472,28 @@ export function CoverageFaqPanel({
           >
             {copyFor(locale, "編輯替代問法", "Edit alternate questions")}
           </button>
+          <button
+            className="px-button px-button--secondary"
+            type="button"
+            disabled={busy || !repositories.length}
+            onClick={() =>
+              onAddClaim(repository || repositories[0], entry.claim_kind)
+            }
+          >
+            {copyFor(locale, "改寫為我的說明", "Rewrite as my note")}
+          </button>
+          {entry.coverage_status !== "answered" && entry.topic && (
+            <button
+              className="px-button px-button--secondary"
+              type="button"
+              disabled={busy || !repositories.length}
+              onClick={() =>
+                onAddClaim(repository || repositories[0], entry.claim_kind)
+              }
+            >
+              {copyFor(locale, "補一段說明", "Add a note to fill this gap")}
+            </button>
+          )}
           {variantsEntryId === entry.entry_id && (
             <div>
               <label htmlFor={`faq-variants-${entry.entry_id}`}>
@@ -534,28 +557,6 @@ export function CoverageFaqPanel({
                 {copyFor(locale, "取消", "Cancel")}
               </button>
             </div>
-          )}
-          <button
-            className="px-button px-button--secondary"
-            type="button"
-            disabled={busy || !repositories.length}
-            onClick={() =>
-              onAddClaim(repository || repositories[0], entry.claim_kind)
-            }
-          >
-            {copyFor(locale, "改寫為我的說明", "Rewrite as my note")}
-          </button>
-          {entry.coverage_status !== "answered" && entry.topic && (
-            <button
-              className="px-button px-button--secondary"
-              type="button"
-              disabled={busy || !repositories.length}
-              onClick={() =>
-                onAddClaim(repository || repositories[0], entry.claim_kind)
-              }
-            >
-              {copyFor(locale, "補一段說明", "Add a note to fill this gap")}
-            </button>
           )}
         </article>
       ))}

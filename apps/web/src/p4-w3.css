@@ -528,7 +528,8 @@
   padding-top: 20px;
 }
 .coverage-faq > button,
-.coverage-faq__entry > button {
+.coverage-faq__entry > button,
+.coverage-faq__entry > div > button {
   margin: 6px 12px 6px 0;
 }
 .coverage-faq__answer {

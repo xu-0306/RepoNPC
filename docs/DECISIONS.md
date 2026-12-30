@@ -109,6 +109,7 @@ Superseded by ADR-071 (2026-10-20). Full text: [legacy](../legacy/docs/DECISIONS
 
 ## ADR-014: Use one canonical 4-by-7 character sheet
 
+- **Playback amendment (2026-12-30, owner-approved).** At the default 160 ms setting, use a 3.2 s cycle for standing and sleeping on the visitor page and in admin previews. Hold the neutral standing pose and play brief expressions. Space the sleeping poses evenly. Other actions and custom speeds keep their existing timing. See SPRITE_FORMAT §5. Existing Pages exports need rebuilding. No configuration or sprite layout migration is required.
 - **Status:** Accepted for the 4-by-7 state protocol; frame/sheet dimensions superseded by ADR-040 before deployment.
 - **Decision:** Built-in composition and custom uploads both produce one transparent four-column/seven-row PNG with four frames for each ordered state: idle, walk, listen, think, talk, success, and offline. The historical `32x32`／`128x224` dimensions are not supported runtime formats after ADR-040; canonical dimensions are now `64x64`／`256x448`.
 - **Why:** One fixed format keeps animation, validation, card generation, preview, reduced motion, and custom assets interoperable.

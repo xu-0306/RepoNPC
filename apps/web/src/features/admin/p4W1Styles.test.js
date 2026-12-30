@@ -35,7 +35,7 @@ it("pins only step-level actions in equal cells and keeps each project's action 
     /\.guided-analysis > \.guided-analysis__actions\s*\{[^}]*display: grid;[^}]*repeat\(auto-fill, minmax\(min\(100%, 17rem\), 1fr\)\)/s,
   );
   expect(bar).toMatch(
-    /\.guided-analysis__actions > p\s*\{\s*grid-column: 1 \/ -1/,
+    /\.guided-analysis__notes\s*\{[^}]*grid-column: 1 \/ -1;[^}]*min-height: 1\.5rem;/s,
   );
   const rows = readFileSync(
     new URL("guidedAnalysis.css", import.meta.url),
@@ -48,4 +48,7 @@ it("pins only step-level actions in equal cells and keeps each project's action 
     /\.guided-analysis__repository-row > \.px-button\s*\{[^}]*min-width: 8rem/s,
   );
   expect(rows).not.toContain("guided-analysis__retry");
+  expect(rows).toMatch(
+    /@media \(max-width: 40rem\) \{[^}]*\.guided-analysis \[data-analysis-status\]\s*\{\s*min-height: 2lh;[^}]*\}[^}]*\.guided-analysis__notes\s*\{\s*min-height: 3rem;/s,
+  );
 });

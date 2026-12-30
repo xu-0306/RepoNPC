@@ -101,7 +101,8 @@ After conversion and any original/cleaned choice, the workspace automatically ex
 
 ## 5. Animation behavior
 
-- `character.animation.frame_duration_ms` accepts 80–1000 ms; the example uses 160 ms.
+- `character.animation.frame_duration_ms` accepts 80–1000 ms. At the default value of 160, the visitor stage, answer avatars and animated admin previews play `idle` and `offline` once every 3.2 seconds. The four standing poses last 2840/120/120/120 ms. Place the neutral pose first and a blink in a later cell. Sleeping poses last 800 ms each. The other five rows retain 160 ms per frame.
+- Any other configured value uses that duration for every frame in all seven rows. Selecting a single frame in the editor still pauses playback. Existing Pages sites need a fresh export to pick up the new player.
 - Each state loops columns 0 → 1 → 2 → 3 unless the state controller uses a short one-shot `success` sequence followed by idle.
 - State changes begin at column 0 to avoid nondeterministic visual jumps.
 - The visitor stage compares the bottom occupied scanline of the full resting row with the idle row. It lowers a shorter resting pose as a unit, preserving the spacing between frames. The stage shows a sleep cue and uses small animated cues for identical listening, thinking, speaking or success frames. The original pixels and exported sprite stay unchanged.

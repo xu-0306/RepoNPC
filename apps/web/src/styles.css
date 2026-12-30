@@ -127,107 +127,6 @@ button[aria-pressed="true"][aria-disabled="true"] {
 a {
   color: var(--px-accent);
 }
-.hero {
-  align-items: center;
-  display: grid;
-  gap: 2rem;
-  grid-template-columns: 1fr auto;
-}
-.eyebrow {
-  color: var(--px-accent);
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.subtitle {
-  font-size: 1.1rem;
-  line-height: 1.7;
-  max-width: 60ch;
-}
-.tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  list-style: none;
-  padding: 0;
-}
-.tags li {
-  background: var(--px-surface-alt);
-  border: 2px solid var(--px-line);
-  border-radius: 0;
-  padding: 0.25rem 0.55rem;
-}
-.conversation {
-  list-style: none;
-  margin: 1.5rem 0;
-  padding: 0;
-}
-.turn {
-  border-radius: 0;
-  line-height: 1.65;
-  margin-block: 0.75rem;
-  padding: 0.8rem 1rem;
-}
-.turn--user {
-  background: var(--px-surface-alt);
-  margin-left: clamp(1rem, 10vw, 8rem);
-}
-.turn--assistant {
-  background: var(--px-bg);
-  margin-right: clamp(1rem, 10vw, 8rem);
-}
-.citations {
-  border-top: 1px solid var(--px-line);
-  font-size: 0.92rem;
-  margin-top: 1rem;
-}
-.citations > summary {
-  cursor: pointer;
-  font-weight: 750;
-  min-height: 2.75rem;
-  padding-block: 0.65rem;
-}
-.citations > ul {
-  margin-block: 0.65rem 0;
-  padding-inline-start: 1.25rem;
-}
-.citations li + li {
-  margin-top: 0.85rem;
-}
-.citations p {
-  margin-block: 0.35rem;
-}
-.citations .citation-excerpt {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.citations dl {
-  display: grid;
-  gap: 0.25rem 0.75rem;
-  grid-template-columns: max-content minmax(0, 1fr);
-  margin: 0.5rem 0 0;
-}
-.citations dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.citations dt {
-  font-weight: 700;
-}
-.citations a {
-  color: var(--px-accent);
-  display: inline-block;
-  font-weight: 700;
-  min-block-size: 24px;
-  min-inline-size: 24px;
-}
-.answer-suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  list-style: none;
-  padding: 0;
-}
 form {
   display: grid;
   gap: 0.75rem;
@@ -382,24 +281,13 @@ input {
 }
 /* Confirmation dialog, also rendered in a portal on <body>. */
 .admin-confirm-overlay {
-  align-items: center;
-  background: color-mix(in srgb, var(--px-ink) 55%, transparent);
   display: flex;
   inset: 0;
   justify-content: center;
-  padding: 1rem;
   position: fixed;
   z-index: 1000;
 }
 .admin-confirm-modal {
-  background: var(--px-surface);
-  border: 2px solid var(--px-line);
-  border-radius: 0;
-  box-shadow: 4px 4px 0 var(--px-shadow);
-  color: var(--px-ink);
-  max-height: calc(100vh - 2rem);
-  max-width: 28rem;
-  overflow: auto;
   width: 100%;
 }
 .admin-confirm-dialog {
@@ -1056,7 +944,6 @@ input {
   flex-wrap: wrap;
 }
 .guided-onboarding__disabled-reason,
-.guided-onboarding__busy,
 .guided-onboarding__error,
 .guided-onboarding__confirmed {
   border-left: 0.3rem solid var(--px-warning);
@@ -1081,10 +968,7 @@ input {
   text-decoration: underline;
 }
 .admin-workspace__notice {
-  background: var(--px-warning-soft);
-  border: 2px solid var(--px-line);
   border-left: 0.35rem solid var(--px-warning);
-  border-radius: 0;
   line-height: 1.6;
   margin: 1rem 0;
   padding: 0.8rem 0.95rem;
@@ -1104,15 +988,12 @@ input {
   font-weight: 700;
 }
 .admin-auth-shell {
-  color: var(--px-ink);
   overflow-wrap: anywhere;
   min-width: 0;
   align-items: center;
-  background-color: var(--px-bg);
   display: grid;
   min-height: 100vh;
   min-height: 100svh;
-  padding: clamp(1rem, 5vw, 4rem);
 }
 .admin-auth-card {
   min-width: 0;
@@ -1268,13 +1149,6 @@ form button:not(.px-button):not(:disabled):not([aria-disabled="true"]) {
   .guided-onboarding__step {
     padding: 0.5rem;
   }
-  .hero {
-    grid-template-columns: 1fr;
-  }
-  .turn--user,
-  .turn--assistant {
-    margin-inline: 0;
-  }
   form button {
     width: 100%;
   }
@@ -1301,7 +1175,8 @@ form button:not(.px-button):not(:disabled):not([aria-disabled="true"]) {
     grid-template-columns: 1fr;
   }
 }
-.admin-success-toast {
+.admin-success-toast,
+.guided-onboarding__working {
   position: fixed;
   inset-block-start: 1rem;
   inset-inline: 1rem;
@@ -1313,15 +1188,18 @@ form button:not(.px-button):not(:disabled):not([aria-disabled="true"]) {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  border: 2px solid var(--px-success);
-  border-radius: 0;
-  background: var(--px-success-soft);
-  color: var(--px-success);
-  box-shadow: 4px 4px 0 var(--px-shadow);
   font-weight: 600;
   overflow-wrap: anywhere;
   pointer-events: none;
+}
+.admin-success-toast {
   animation: admin-notice-fade 5s ease forwards;
+}
+.guided-onboarding__working {
+  border: 2px solid var(--px-line);
+  background: var(--px-surface);
+  color: var(--px-ink);
+  box-shadow: 4px 4px 0 var(--px-shadow);
 }
 @keyframes admin-notice-fade {
   0%,
@@ -2212,10 +2090,6 @@ button.model-checklist__link[aria-disabled="true"] {
   background: var(--px-accent);
   color: var(--px-accent-ink);
 }
-.character-converter__editor[data-has-result="false"]
-  .character-converter__source-result {
-  order: -1;
-}
 .character-converter__thumbnail {
   display: block;
   height: 64px;
@@ -2461,21 +2335,17 @@ button.model-checklist__link[aria-disabled="true"] {
 }
 @media (min-width: 1024px) {
   .character-converter__editor {
-    grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+    grid-template-columns: minmax(280px, 1fr) minmax(0, 1.5fr);
+    grid-template-rows: auto 1fr;
     padding: 4px;
+    row-gap: 12px;
+  }
+  .character-converter__animation-preview {
+    grid-column: 2;
+    grid-row: 1 / span 2;
   }
   .character-converter__source-result {
-    border-left: 1px dashed var(--px-muted);
-    padding-left: 20px;
-  }
-  .character-converter__editor[data-has-result="false"] {
-    grid-template-columns: minmax(280px, 1fr) minmax(0, 1.5fr);
-  }
-  .character-converter__editor[data-has-result="false"]
-    .character-converter__source-result {
-    border-left: 0;
     border-right: 1px dashed var(--px-muted);
-    padding-left: 0;
     padding-right: 20px;
   }
 }

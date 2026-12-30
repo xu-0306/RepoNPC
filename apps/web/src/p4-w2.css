@@ -1,9 +1,3 @@
-/* Set F guided contribution, character card, review and draft interiors. */
-.guided-onboarding:has(.px-info[open])
-  :is(.p4-w1-confirm, .guided-analysis__actions, .p4-w2__confirm),
-.scene-appearance:has(.px-info[open]) .scene-appearance__actions {
-  position: static;
-}
 .p7-draft-yaml {
   box-sizing: border-box;
   flex-shrink: 0;
@@ -14,11 +8,7 @@
   white-space: pre;
   width: 100%;
 }
-@media (max-width: 760px) {
-  .guided-onboarding:has(.p4-w1-confirm[data-has-selection="true"]) {
-    padding-bottom: var(--px-owner-actions-space, 0px);
-  }
-}
+/* Set F guided contribution, character card, review and draft interiors. */
 .p4-w2.px-panel {
   background: var(--px-surface);
   box-shadow:
@@ -49,20 +39,17 @@
 .p4-w2 :is(h3, h4, h5, h6) {
   font-size: max(16px, 1rem);
 }
-.p4-w2 :is(label, legend),
-.p4-w2-claim :is(label, legend) {
+.p4-w2 :is(label, legend) {
   font-size: max(14px, 0.875rem);
 }
 .p4-w2 :is(input, textarea, select, button, summary, a) {
   scroll-margin-block: 16px 180px;
 }
-.p4-w2 :focus-visible,
-.p4-w2-claim :focus-visible {
+.p4-w2 :focus-visible {
   outline: 3px solid var(--px-focus);
   outline-offset: 4px;
 }
-.p4-w2 .p4-w2__fields,
-.p4-w2-claim.p4-w2__fields {
+.p4-w2 .p4-w2__fields {
   border: 0;
   border-radius: 0;
   display: grid;
@@ -143,7 +130,8 @@
   padding: 0;
 }
 .p4-w2 .p4-w2__confirm {
-  align-items: center;
+  /* The bar is pinned to the bottom: bottom-aligned buttons never move. */
+  align-items: flex-end;
   background: var(--px-surface-alt);
   border-top: 2px solid var(--px-line);
   bottom: 0;
@@ -158,13 +146,9 @@
   z-index: 2;
 }
 .p4-w2__confirm > .guided-onboarding__disabled-reason {
-  flex-basis: 100%;
-}
-.p4-w2 .p4-w2__next {
-  border-top: 1px dashed var(--px-muted);
-  display: grid;
-  gap: 8px;
-  padding-block: 16px;
+  align-self: center;
+  flex: 1 1 0;
+  min-width: 0;
 }
 .p4-w2 .guided-onboarding__proposal-actions {
   align-items: center;
@@ -269,7 +253,6 @@
     font-size: max(18px, 1.125rem);
   }
   .p4-w2 .p4-w2__fields,
-  .p4-w2-claim.p4-w2__fields,
   .p4-w2__review-repositories > li {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -281,6 +264,7 @@
   .p4-w2 .px-button {
     font-family: var(--px-font-body);
   }
+  .p4-w2__confirm > .guided-onboarding__disabled-reason,
   .p4-w2__confirm > .px-button,
   .p4-w2__confirm .guided-onboarding__proposal-actions,
   .p4-w2__confirm .guided-onboarding__draft-actions {
@@ -359,6 +343,12 @@
   flex: 1;
   min-width: 0;
 }
+/* Name, badge and chevron share the first row; the summary and the last line
+   each take a full row, so a long summary cannot squeeze the name. */
+.p5-contributions__project-heading > span:not([class]) {
+  flex-basis: 100%;
+  order: 1;
+}
 .p5-contributions__project-heading > .px-badge {
   flex-shrink: 0;
 }
@@ -376,8 +366,7 @@
 .p4-w2 .p4-w2__contribution {
   gap: 12px;
 }
-.p4-w2--contributions textarea,
-.p4-w2-claim textarea {
+.p4-w2--contributions textarea {
   resize: vertical;
 }
 .p4-w2 .p5-contribution__suggestion,

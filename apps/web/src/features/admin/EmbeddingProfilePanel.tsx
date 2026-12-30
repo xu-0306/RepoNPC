@@ -387,7 +387,11 @@ export function EmbeddingProfilePanel({
       >
         {copy.refresh}
       </button>
-      {pending && <p role="status">{copy.pending}</p>}
+      {pending && (
+        <p className="visually-hidden" role="status">
+          {copy.pending}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {profiles.length === 0 ? (

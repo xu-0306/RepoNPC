@@ -321,12 +321,17 @@ describe("Admin visual design system unification", () => {
   it("prevents mobile bottom bar occlusion on unselected repositories and analysis steps", () => {
     expect(w1Css).toContain("scroll-margin-block: 16px 200px;");
     const mobile = w1Css.slice(w1Css.indexOf("@media (max-width: 760px)"));
-    expect(mobile).toMatch(
-      /\.p4-w1-confirm,\s*\.guided-analysis__actions\s*\{[^}]*position:\s*static;/s,
+    // One mode at every width: the repository bar stays sticky.
+    expect(w1Css).toMatch(
+      /\.p4-w1-confirm,\s*\.guided-analysis__actions\s*\{[^}]*position:\s*sticky;/s,
     );
     expect(mobile).toMatch(
-      /\.p4-w1-confirm\[data-has-selection="true"\]\s*\{[^}]*position:\s*fixed;/s,
+      /\.guided-analysis__actions\s*\{\s*position:\s*static;/s,
     );
+    expect(mobile).not.toMatch(
+      /\.p4-w1-confirm[^{}]*\{[^}]*position:\s*(?:static|fixed)/s,
+    );
+    expect(w1Css + w2Css).not.toContain("data-has-selection");
     expect(mobile).not.toMatch(
       /\.guided-analysis__actions\s*\{[^}]*position:\s*fixed;/s,
     );
@@ -338,7 +343,6 @@ describe("Admin visual design system unification", () => {
       />,
     );
     expect(unselectedHtml).toContain('<footer class="p4-w1-confirm">');
-    expect(unselectedHtml).not.toContain('data-has-selection="true"');
 
     const selectedHtml = renderToStaticMarkup(
       <GuidedOnboardingView
@@ -375,12 +379,10 @@ describe("Admin visual design system unification", () => {
         }}
       />,
     );
-    expect(selectedHtml).toContain(
-      '<footer class="p4-w1-confirm" data-has-selection="true">',
-    );
+    expect(selectedHtml).toContain('<footer class="p4-w1-confirm">');
   });
 
-  it("shows character upload first before a sprite is loaded", () => {
+  it("keeps character controls first and the preview second in every state", () => {
     const html = renderToStaticMarkup(
       <CharacterAssetConverter
         locale="zh-TW"
@@ -388,12 +390,63 @@ describe("Admin visual design system unification", () => {
         onValidate={vi.fn()}
       />,
     );
-    expect(html).toContain(
-      '<div class="character-converter__editor" data-has-result="false">',
+    const controls = html.indexOf('class="character-converter__source-result"');
+    expect(controls).toBeGreaterThan(-1);
+    expect(controls).toBeLessThan(
+      html.indexOf('class="character-converter__animation-preview"'),
+    );
+    expect(html).not.toContain("data-has-result");
+    expect(stylesCss).not.toContain("data-has-result");
+    expect(stylesCss).not.toMatch(
+      /\.character-converter__source-result\s*\{[^}]*\border:/,
     );
     expect(stylesCss).toMatch(
-      /\.character-converter__editor\[data-has-result="false"\]\s+\.character-converter__source-result\s*\{\s*order:\s*-1;\s*\}/s,
+      /\.character-converter__editor\s*\{[^}]*grid-template-columns: minmax\(280px, 1fr\) minmax\(0, 1\.5fr\);/,
     );
+  });
+
+  it("keeps the contributions footer and its reason from moving the button", () => {
+    const html = renderToStaticMarkup(
+      <GuidedOnboardingView
+        {...baseGuidedProps}
+        state={{ ...baseGuidedProps.state, step: "contributions" }}
+      />,
+    );
+    expect(html).not.toContain("p4-w2__next");
+    expect(w2Css).not.toContain("p4-w2__next");
+    expect(html).toMatch(
+      /<footer class="p4-w2__confirm"><p class="guided-onboarding__disabled-reason" id="guided-contributions-continue-reason"[^>]*>[^<]*<\/p><button/,
+    );
+    expect(w2Css).toMatch(
+      /\.p4-w2 \.p4-w2__confirm\s*\{[^}]*align-items: flex-end;/s,
+    );
+  });
+
+  it("keeps the sticky action bars in place while a help box is open", () => {
+    expect(w2Css).not.toMatch(/:has\(\.px-info\[open\]\)/);
+  });
+
+  it("shows one busy message out of flow and hides per-control busy reasons", () => {
+    const html = renderToStaticMarkup(
+      <GuidedOnboardingView
+        {...baseGuidedProps}
+        busy
+        state={{ ...baseGuidedProps.state, step: "intro" }}
+      />,
+    );
+    expect(html).toContain(
+      '<p class="guided-onboarding__working" id="guided-onboarding-busy" role="status">目前操作進行中，請稍候。</p>',
+    );
+    expect(html).toContain(
+      '<p class="visually-hidden" id="guided-start-reason">',
+    );
+    expect(stylesCss).toMatch(
+      /\.guided-onboarding__working\s*\{\s*position: fixed;/s,
+    );
+  });
+
+  it("leaves visitor chat rules out of the admin stylesheet", () => {
+    expect(stylesCss).not.toMatch(/\.turn--(?:user|assistant)|\.citations/);
   });
 
   it("keeps GitHub share-guide illustration captions scalable and distinct while preserving mock controls", () => {

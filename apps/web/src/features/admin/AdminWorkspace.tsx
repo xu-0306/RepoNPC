@@ -487,29 +487,6 @@ export function AdminWorkspace({
       }}
       ref={(root) => {
         if (!root) return;
-        const actions = root.querySelectorAll<HTMLElement>(
-          ".p4-w1-confirm, .guided-analysis__actions",
-        );
-        const reserve = () => {
-          const height = Math.max(
-            0,
-            ...Array.from(actions, (bar) => {
-              const style = getComputedStyle(bar);
-              return style.position === "fixed"
-                ? bar.getBoundingClientRect().height +
-                    (parseFloat(style.bottom) || 0) +
-                    16
-                : 0;
-            }),
-          );
-          root.style.setProperty("--px-owner-actions-space", `${height}px`);
-        };
-        const observer =
-          typeof ResizeObserver === "undefined"
-            ? null
-            : new ResizeObserver(reserve);
-        actions.forEach((bar) => observer?.observe(bar));
-        reserve();
         const reveal = (event: Event) => {
           const target = event.target as HTMLDetailsElement;
           if (target.open && target.classList.contains("px-info"))
@@ -522,7 +499,6 @@ export function AdminWorkspace({
         root.addEventListener("toggle", reveal, true);
         return () => {
           root.removeEventListener("toggle", reveal, true);
-          observer?.disconnect();
         };
       }}
     >

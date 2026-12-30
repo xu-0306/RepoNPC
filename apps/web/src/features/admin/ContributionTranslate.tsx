@@ -266,7 +266,11 @@ export function ContributionTranslate({
           </button>
         )}
         <p
-          className="guided-onboarding__disabled-reason"
+          className={
+            !status && !reasonShownIn && busyReason
+              ? "visually-hidden"
+              : "guided-onboarding__disabled-reason"
+          }
           id={`${id}-status`}
           role="status"
         >
