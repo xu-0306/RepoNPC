@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 
-import { characterAnimationTiming } from "./characterTiming";
+import { characterFrameDelays } from "./characterTiming";
 import "./CharacterRenderer.css";
 
 export const CHARACTER_STATES = [
@@ -73,8 +73,9 @@ export function CharacterRenderer({
   }, [assetUrl, state]);
   const initialFrame = reducedMotion ? 0 : normalizeCharacterFrame(frame);
   const row = getCharacterStateRow(state);
-  const timing = characterAnimationTiming(state, frameDurationMs);
-  const cycle = `${timing.duration}ms`;
+  const delays = characterFrameDelays(state, frameDurationMs);
+  const cycle = `${delays.reduce((sum, ms) => sum + ms, 0)}ms`;
+  const uneven = delays.some((ms) => ms !== delays[0]);
   const configuredMovement = normalizeCharacterMovement(movement);
   const rendererClassName = ["character-renderer", className]
     .filter(Boolean)
@@ -89,9 +90,11 @@ export function CharacterRenderer({
     return `inset(${top}px ${right}px ${bottom}px ${left}px)`;
   }
   const spriteStyle = {
-    animationTimingFunction: timing.easing,
     "--character-animation-duration": cycle,
     "--character-crop-start": crop(initialFrame),
+    "--character-crop-2": crop(initialFrame + 1),
+    "--character-crop-3": crop(initialFrame + 2),
+    "--character-crop-4": crop(initialFrame + 3),
     "--character-crop-end": crop(initialFrame + CHARACTER_FRAME_COUNT),
     "--character-frame-end-x": `${
       -(initialFrame + CHARACTER_FRAME_COUNT) * CHARACTER_FRAME_SIZE
@@ -106,6 +109,7 @@ export function CharacterRenderer({
       className={rendererClassName}
       data-character-state={state}
       data-character-movement={state === "walk" ? configuredMovement : "none"}
+      data-character-timing={uneven ? "uneven" : undefined}
       data-reduced-motion={reducedMotion ? "true" : "false"}
       role="img"
       style={

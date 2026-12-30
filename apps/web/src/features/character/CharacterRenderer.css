@@ -29,6 +29,16 @@
     steps(4, end) infinite;
 }
 
+/* The default standing row holds its first pose. Its stops are keyframes, not a
+   linear() easing: Chrome and Edge step the sheet but slide its clip-path. */
+@media (prefers-reduced-motion: no-preference) {
+  .character-renderer[data-reduced-motion="false"][data-character-timing="uneven"]
+    .character-renderer__sheet {
+    animation-name: character-renderer-idle-frames;
+    animation-timing-function: step-end;
+  }
+}
+
 .character-renderer[data-reduced-motion="false"][data-character-movement="subtle"] {
   animation: character-renderer-walk var(--character-walk-duration) ease-in-out
     1;
@@ -57,6 +67,42 @@
     clip-path: var(--character-crop-end);
     transform: translate(
       var(--character-frame-end-x),
+      var(--character-row-offset-y)
+    );
+  }
+}
+
+/* 2840, 120, 120 and 120 ms of 3200: characterFrameDelays in characterTiming.ts. */
+@keyframes character-renderer-idle-frames {
+  0% {
+    clip-path: var(--character-crop-start);
+    transform: translate(
+      var(--character-frame-start-x),
+      var(--character-row-offset-y)
+    );
+  }
+
+  88.75% {
+    clip-path: var(--character-crop-2);
+    transform: translate(
+      calc(var(--character-frame-start-x) - 64px),
+      var(--character-row-offset-y)
+    );
+  }
+
+  92.5% {
+    clip-path: var(--character-crop-3);
+    transform: translate(
+      calc(var(--character-frame-start-x) - 128px),
+      var(--character-row-offset-y)
+    );
+  }
+
+  96.25%,
+  100% {
+    clip-path: var(--character-crop-4);
+    transform: translate(
+      calc(var(--character-frame-start-x) - 192px),
       var(--character-row-offset-y)
     );
   }

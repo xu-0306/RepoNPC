@@ -30,22 +30,3 @@ export function characterFrameDelays(
   }
   return [ms, ms, ms, ms];
 }
-
-/** Repeating a stop at each boundary jumps a whole cell without sliding. */
-export function characterAnimationTiming(
-  state: CharacterState,
-  frameDurationMs?: number,
-) {
-  const delays = characterFrameDelays(state, frameDurationMs);
-  const duration = delays.reduce((sum, ms) => sum + ms, 0);
-  if (delays.every((ms) => ms === delays[0])) {
-    return { duration, easing: undefined }; // Use the existing CSS steps(4, end).
-  }
-  let elapsed = 0;
-  const stops = delays.map((ms, i) => {
-    const start = (elapsed * 100) / duration;
-    elapsed += ms;
-    return `${i / delays.length} ${start}% ${(elapsed * 100) / duration}%`;
-  });
-  return { duration, easing: `linear(${stops.join(", ")})` };
-}

@@ -35,13 +35,11 @@ describe("character timing across the visitor stage and upload preview", () => {
     );
     const duration = expected.reduce((sum, ms) => sum + ms, 0);
     expect(markup).toContain(`--character-animation-duration:${duration}ms`);
-    if (state === "idle") {
-      expect(markup).toContain(
-        "animation-timing-function:linear(0 0% 88.75%, 0.25 88.75% 92.5%, 0.5 92.5% 96.25%, 0.75 96.25% 100%)",
-      );
-    } else {
-      expect(markup).not.toContain("animation-timing-function:");
-    }
+    expect(markup.includes('data-character-timing="uneven"')).toBe(
+      state === "idle",
+    );
+    // Browsers slide the crop under an uneven easing, so none may be inline.
+    expect(markup).not.toContain("animation-timing-function");
   });
 
   it.each([80, 159, 161, 240, 1000])(
@@ -122,7 +120,7 @@ describe("CharacterRenderer", () => {
           `--character-row-offset-y:${-64 * CHARACTER_STATES.indexOf(state)}px`,
         );
         expect(markup).toContain("--character-animation-duration:960ms");
-        expect(markup).not.toContain("animation-timing-function:");
+        expect(markup).not.toContain("data-character-timing");
         const still = renderToStaticMarkup(
           <CharacterRenderer {...props} reducedMotion frame={3} />,
         );
